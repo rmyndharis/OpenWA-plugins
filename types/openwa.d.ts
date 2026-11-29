@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.32.1 (v0.32.0 tag + fix/plugin-off-dispatch-net-and-context), verified
+// Last aligned against OpenWA core v0.33.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,26 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.32.1 -> 0.33.0: NO interface member changed — the whole delta is runtime behavior. Three changes a
+// plugin can observe:
+//   1. `message:persisted` and `message:deleted` are now PACED events for a sandboxed plugin: the host
+//      dispatches them at most 16 at a time (half the 32-capability-call bound), those naming the same
+//      stored row in the order they were fired, and does NOT hold the hook chain for the result — the
+//      chain always sees {continue:true}, so a returned `data` or `continue:false` on these two events
+//      is dropped by the bridge. Up to 10,000 dispatches or 64 MiB of serialized payloads may wait per
+//      event tally; past that a `message:persisted` is refused and lands on the plugin's health surface
+//      as "hook dispatch refused". A plugin that mirrors each persisted message through capability
+//      calls no longer loses most events of a reconnect backlog or a cleared chat — that is the fix —
+//      but a handler doing more than ~2 concurrent capability calls can still hit the inflight bound.
+//   2. When an ingress webhook dispatch hits its timeout, the host now rejects the handler's in-flight
+//      capability calls with the dispatch timeout instead of leaving them unanswered; previously 64
+//      such abandoned calls wedged the worker's unanswered-call bound and every later call was held.
+//   3. Sends and message targeting now follow the engine's RESOLVED chat id: a send to a number
+//      WhatsApp holds under other digits (e.g. a Brazilian mobile with or without its ninth digit) or
+//      under an @lid is stored under the resolved id, so a `message:sent` row's `chatId` may differ
+//      from the chatId the caller named. Revokes, edits, reactions, receipts and history tombstones
+//      also reach a row a `message:received`/`message:sent` handler refiled under another chat — and
+//      such a row that was deleted is re-delivered to the hook as an empty `revoked` placeholder.
 // 0.31.0 -> 0.32.1 (spanning 0.32.0 and 0.32.1):
 //   1. Pre-egress hooks (HOOK_PRE_EGRESS_FAIL_CLOSED) can run fail-closed, `sending-gate.ts` pins egress
 //      routing to the session chosen before send, and HookManager suppresses message:sent echoes
@@ -235,6 +255,11 @@ export type HookEvent =
   | 'message:received' | 'message:sending' | 'message:sent' | 'message:failed' | 'message:ack' | 'message:persisted'
   // v0.11.0: emitted when the host deletes a redundant echo row during send reconciliation. The payload
   // is `{ sessionId, message }` where `message` is the host's persisted DB row — NOT an IncomingMessage.
+  // v0.33.0: `message:persisted` and `message:deleted` are PACED for a sandboxed plugin — dispatched at
+  // most 16 at a time, in order per stored row, and the hook chain does not wait for the result, so a
+  // returned `continue:false` or modified `data` on these two events is ignored. Past 10,000 queued
+  // dispatches or 64 MiB of queued payloads per event, a dispatch is refused and recorded on the
+  // plugin's health surface.
   | 'message:deleted'
   | 'webhook:before' | 'webhook:queued' | 'webhook:delivered' | 'webhook:after' | 'webhook:error'
   | 'ingress:error';
