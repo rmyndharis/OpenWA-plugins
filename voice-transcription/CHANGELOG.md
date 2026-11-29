@@ -6,6 +6,12 @@ All notable changes to the Voice Note Transcription plugin are documented here. 
 
 ## [Unreleased]
 
+## [1.3.11] - 2026-11-29
+
+### Changed
+
+- Verify compatibility with OpenWA `0.33.0` and bump `testedOpenWAVersion`.
+
 ## [1.3.10] - 2026-11-24
 
 ### Changed
