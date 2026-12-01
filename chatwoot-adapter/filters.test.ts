@@ -61,3 +61,12 @@ test('channel and broadcast chats are never relayed, in either direction', () =>
     assert.equal(shouldRelayOwn({ ...base, chatId, fromMe: true }, 'Engine', true), true, `own ${chatId}`);
   }
 });
+
+test('HD dual-upload copies (hdCopyOf) are skipped in both directions', () => {
+  const stdPhoto = { ...base, type: 'image', body: 'receipt' };
+  const hdCopy = { ...stdPhoto, id: 'm1-hd', hdCopyOf: 'm1' };
+  assert.equal(shouldRelayInbound(stdPhoto, 'Engine', true), true);
+  assert.equal(shouldRelayInbound(hdCopy, 'Engine', true), false);
+  assert.equal(shouldRelayOwn({ ...stdPhoto, fromMe: true }, 'Engine', true), true);
+  assert.equal(shouldRelayOwn({ ...hdCopy, fromMe: true }, 'Engine', true), false);
+});

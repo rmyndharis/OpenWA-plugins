@@ -22,7 +22,9 @@ async function fetchHistory(deps: InboundDeps, sessionId: string, chatId: string
       deps.backfillLimit,
       deps.backfillLimit <= BACKFILL_MEDIA_MAX_LIMIT,
     );
-    return [...history].sort((a, b) => a.timestamp - b.timestamp);
+    // OpenWA 0.34.0 (Baileys): drop HD dual-upload copies here so both lazy backfill and bulk sweep
+    // ignore them (and bulk sweep never creates an empty conversation for a window with only HD copies).
+    return history.filter(m => !m.hdCopyOf).sort((a, b) => a.timestamp - b.timestamp);
   } catch (err) {
     deps.log(`history fetch failed for ${chatId}`, err);
     return null;

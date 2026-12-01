@@ -5,7 +5,7 @@ management/automation stays easy. Verified against OpenWA's plugin runtime (sand
 the same baseline as [`types/openwa.d.ts`](./types/openwa.d.ts) — re-check both together, since this
 document describes host behaviour that has moved repeatedly (per-session config in 0.7, boot re-enable
 in 0.10.5, the storage quota and `message:deleted` in 0.11.0, the `storage:use` gate in 0.17.0, hook
-result checks and sandboxed hook ordering in 0.23.6). The current baseline is OpenWA v0.33.0, including host-version floor enforcement and HTTPS origin grants for configured outbound endpoints (both 0.24.0), the secret rule for host overrides, `null` secret removal and the capped boot restore (0.26.0), outbound-only `message:ack`, edit-triggered `message:persisted`, query-aware empty-body ingress dedup and config push after `onEnable` (0.27.0), the 184 UTF-8 byte storage key limit, queued ingress dispatch timeout budget, `dedupBodyMismatchAsNew`, query-borne ingress `verified: false`, Baileys group `message:ack` progression and whatsapp-web.js system notice filtering (0.28.0/0.29.0), `isForwarded` / `forwardingScore` on `IncomingMessage` (0.29.1), the Baileys inbound media stream fix (0.30.0), `ChatSummary.phone` with an empty name for an unnamed privacy-id chat, effective handover on `ctx.mappings` reads, the session `linkPreview` default, the lone-surrogate storage key refusal, ingress manifest checks at install and update, worker bounds on log lines and unanswered capability calls, the code-less 409 that says a send may or may not have gone out (0.30.1 to 0.31.0), and, from 0.32.0 to 0.32.1, fail-closed pre-egress hooks, pinned egress routing, async `message:sent` echo suppression, webhook capability deadline clamping with retry send dedup, `AbortSignal` cancellation, 30 s idle worker ping/pong, single-part ZIP install uploads, strict `configUi` inline-only CSP, pre-result worker `dispatchId` clearing, and `PluginNetRequestInit.sessionId` plus host `netScopeId` scoping for off-dispatch fetches. In 0.33.0: `message:persisted` and `message:deleted` are paced for sandboxed plugins (at most 16 dispatches at a time, in order per stored row, results no longer read by the hook chain, refused past 10,000 queued or 64 MiB), an ingress webhook dispatch timeout now rejects the handler's in-flight capability calls, and sends are stored under the engine's resolved chat id (other-digit numbers, `@lid`).
+result checks and sandboxed hook ordering in 0.23.6). The current baseline is OpenWA v0.34.0, including host-version floor enforcement and HTTPS origin grants for configured outbound endpoints (both 0.24.0), the secret rule for host overrides, `null` secret removal and the capped boot restore (0.26.0), outbound-only `message:ack`, edit-triggered `message:persisted`, query-aware empty-body ingress dedup and config push after `onEnable` (0.27.0), the 184 UTF-8 byte storage key limit, queued ingress dispatch timeout budget, `dedupBodyMismatchAsNew`, query-borne ingress `verified: false`, Baileys group `message:ack` progression and whatsapp-web.js system notice filtering (0.28.0/0.29.0), `isForwarded` / `forwardingScore` on `IncomingMessage` (0.29.1), the Baileys inbound media stream fix (0.30.0), `ChatSummary.phone` with an empty name for an unnamed privacy-id chat, effective handover on `ctx.mappings` reads, the session `linkPreview` default, the lone-surrogate storage key refusal, ingress manifest checks at install and update, worker bounds on log lines and unanswered capability calls, the code-less 409 that says a send may or may not have gone out (0.30.1 to 0.31.0), and, from 0.32.0 to 0.32.1, fail-closed pre-egress hooks, pinned egress routing, async `message:sent` echo suppression, webhook capability deadline clamping with retry send dedup, `AbortSignal` cancellation, 30 s idle worker ping/pong, single-part ZIP install uploads, strict `configUi` inline-only CSP, pre-result worker `dispatchId` clearing, and `PluginNetRequestInit.sessionId` plus host `netScopeId` scoping for off-dispatch fetches. In 0.33.0: `message:persisted` and `message:deleted` are paced for sandboxed plugins (at most 16 dispatches at a time, in order per stored row, results no longer read by the hook chain, refused past 10,000 queued or 64 MiB), an ingress webhook dispatch timeout now rejects the handler's in-flight capability calls, and sends are stored under the engine's resolved chat id (other-digit numbers, `@lid`). In 0.34.0: Baileys adds `album` (`{ id, index? }`) and `hdCopyOf` (the standard-quality message id copied by an HD dual-upload) on `IncomingMessage`, and `send-album` runs `message:sending` per photo (`type: 'image'`) and emits `message:failed` with `type: 'album'` if the engine fails before any photo starts.
 
 ## Principles
 
@@ -69,7 +69,7 @@ OpenWA-plugins/
   "keywords": ["…"],
   "status": "stable",           // "stable" | "beta" | "development"
   "minOpenWAVersion": "0.7.0",  // enforced at install and boot load since OpenWA v0.24.0
-  "testedOpenWAVersion": "0.33.0" // newest host checked; describe the verification scope in the README
+  "testedOpenWAVersion": "0.34.0" // newest host checked; describe the verification scope in the README
 }
 ```
 
@@ -84,7 +84,7 @@ plugin:
 `catalog.mjs` only *warns* about i18n — a missing block, or a missing locale — but the test suite does
 not: `npm test` fails when a `stable` plugin is missing any supported locale, and when any plugin ships
 a locale that translates its name and description without translating every `configSchema` field. Treat
-i18n as gated; the warning is where you notice a gap, not where it is stopped. The shared locale list in `scripts/locales.mjs` matches OpenWA v0.33.0, including `id`; stable plugins must cover every non-English locale.
+i18n as gated; the warning is where you notice a gap, not where it is stopped. The shared locale list in `scripts/locales.mjs` matches OpenWA v0.34.0, including `id`; stable plugins must cover every non-English locale.
 
 ### `configSchema` field vocabulary (v0.7)
 
@@ -383,6 +383,14 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    default is `true`) a message of a chat that has a disappearing-messages timer is never persisted and never
    reaches `message:received`, on either engine. A plugin that has to see every inbound message (a logger, a
    relay, a transcriber) needs the host left at the default.
+17. **HD photos and videos can arrive twice on Baileys (`hdCopyOf`).** From OpenWA 0.34.0, a WhatsApp HD
+   dual-upload arrives as the standard-quality message first, followed by a second `IncomingMessage` with its
+   own `id` carrying `hdCopyOf` (the id of the standard-quality message it copies), including any caption in
+   `body`. Deduplicating on `msg.id` alone does not suppress the copy. Relays, bots, and command handlers that
+   want each picture or video once must skip messages where `msg.hdCopyOf` is set; event loggers may keep
+   recording both rows. On `send-album`, `message:sending` runs once per photo (`type: 'image'`) before any
+   photo leaves the gateway, and `message:failed` fires once with `type: 'album'` and `input: { chatId, items }`
+   if the engine fails before any photo starts (or `type: 'image'` for a photo failing after the header went out).
 
 **Permissions** — the seven values the host enforces, and what each unlocks. `scripts/catalog.mjs`
 rejects a manifest declaring anything outside this set, so adopting a new one is a deliberate edit

@@ -7,10 +7,11 @@ export const COLUMNS = [
 
 // `message:failed` used to fire only from sendText, so a hardcoded 'text' type and an `input.text` body
 // were accurate. It now fires from every sender (image, video, voice, audio, document, location, contact, poll,
-// sticker, reply, forward, bulk) through one shared failure path that carries the real `type`, and a
-// media send's DTO holds its caption in `caption`, not `text`. It does NOT fire from edit, which has no
-// failure path of its own — the `body` fallback below is future-proofing for one. A bulk item carries neither `chatId` nor
-// a per-recipient field: its payload is the shared content, so those columns are genuinely blank.
+// sticker, reply, forward, bulk, and from OpenWA 0.34.0 `album` when send-album fails before any photo starts)
+// through one shared failure path that carries the real `type`, and a media send's DTO holds its caption in
+// `caption`, not `text`. It does NOT fire from edit, which has no failure path of its own: the `body` fallback
+// below is future-proofing for one. A bulk item carries neither `chatId` nor a per-recipient field: its payload
+// is the shared content, so those columns are genuinely blank.
 type FailedPayload = {
   sessionId?: string;
   error?: string;

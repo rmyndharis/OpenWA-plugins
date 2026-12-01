@@ -113,3 +113,18 @@ test('drain: a channel entry queued by an earlier version is dropped, never rela
   const left = await d.store.listRetryKeys();
   assert.equal(left.length, 0, `the queue must be empty, got ${JSON.stringify(left)}`);
 });
+
+test('drain: a queued HD dual-upload copy (hdCopyOf) is dropped, never relayed', async () => {
+  const d = deps();
+  await d.store.enqueueRetry(
+    { sessionId: 'sess', chatId: '628111@c.us', msg: { ...msg('m1-hd', '628111@c.us'), type: 'image', hdCopyOf: 'm1' }, enqueuedAt: 1 },
+    500,
+  );
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '628111@c.us', msg: msg('m2', '628111@c.us'), enqueuedAt: 2 }, 500);
+
+  const calls: string[] = [];
+  const r = await drainRetries(d, async (s, c, m) => void calls.push(`${s}:${c}:${m.id}`), 5);
+  assert.deepEqual(calls, ['sess:628111@c.us:m2']);
+  assert.equal(r.deadLettered, 0);
+  assert.equal((await d.store.listRetryKeys()).length, 0);
+});

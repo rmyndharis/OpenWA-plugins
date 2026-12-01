@@ -6,6 +6,16 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-01
+
+### Fixed
+
+- Skip Baileys HD dual-upload copies (`hdCopyOf`) so one HD photo or video upload never drives two Typebot turns.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.34.0` and bump `testedOpenWAVersion`.
+
 ## [0.3.13] - 2026-11-29
 
 ### Changed

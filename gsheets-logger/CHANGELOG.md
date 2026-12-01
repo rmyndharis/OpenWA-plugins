@@ -8,6 +8,12 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-01
+
+### Changed
+
+- Verify compatibility with OpenWA `0.34.0` (including `album` failure rows and Baileys `hdCopyOf` events) and bump `testedOpenWAVersion`.
+
 ## [0.3.22] - 2026-11-29
 
 ### Changed

@@ -26,6 +26,9 @@ export function shouldRelayInbound(msg: IncomingMessage, source: string, relayGr
   return (
     source === 'Engine' &&
     !msg.fromMe &&
+    // OpenWA 0.34.0 (Baileys): an HD photo/video arrives as a second message carrying `hdCopyOf`
+    // pointing at the standard-quality copy already relayed under its own id.
+    !msg.hdCopyOf &&
     !!msg.chatId &&
     !isBroadcastChat(msg.chatId) &&
     (!msg.isGroup || relayGroups)
@@ -40,6 +43,8 @@ export function shouldRelayOwn(msg: IncomingMessage, source: string, relayGroups
   return (
     source === 'Engine' &&
     msg.fromMe &&
+    // OpenWA 0.34.0 (Baileys): skip the HD dual-upload copy of an own-sent photo/video.
+    !msg.hdCopyOf &&
     !!msg.chatId &&
     // Same exclusion as the inbound mirror: posting to a channel this account OWNS would otherwise
     // open a Chatwoot conversation for it, and an agent reply there goes nowhere useful.

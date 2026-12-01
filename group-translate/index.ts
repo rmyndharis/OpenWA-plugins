@@ -256,7 +256,9 @@ export class TranslationPlugin implements IPlugin {
     // translating it posts a quote-reply into the group and lets detection learn the member's language
     // from the seller's wording. A poll is deliberately NOT denied here: its question is human-typed
     // prose and squarely inside what this plugin exists to translate.
-    if (msg.type === "contact" || msg.type === "order" || msg.type === "product" || msg.type === "location") {
+    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video
+    // neither translates twice nor double-counts language learning.
+    if (msg.hdCopyOf || msg.type === "contact" || msg.type === "order" || msg.type === "product" || msg.type === "location") {
       return { continue: true };
     }
     // Resolve coordinator by per-session override (falling back to base slot when unmodified).

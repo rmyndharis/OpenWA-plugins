@@ -126,6 +126,7 @@ test('events that are not a live inbound message are never claimed or sent to th
     ['no chat id', msg({ chatId: '' })],
     ['sent by this account', msg({ fromMe: true })],
     ['forwarded message', msg({ isForwarded: true })],
+    ['HD dual-upload copy', msg({ type: 'image', body: 'is this in stock?', hdCopyOf: 'std-1' })],
     ['empty body', msg({ body: '' })],
     ['whitespace body', msg({ body: '  \n ' })],
     ['non-string body', msg({ body: 42 })],

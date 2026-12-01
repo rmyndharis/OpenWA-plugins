@@ -5,6 +5,16 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.23] - 2026-12-01
+
+### Fixed
+
+- Skip Baileys HD dual-upload copies (`hdCopyOf`) so a captioned HD photo or video cannot fire a configured HTTP action twice.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.34.0` and bump `testedOpenWAVersion`.
+
 ## [0.2.22] - 2026-11-29
 
 ### Changed

@@ -133,7 +133,8 @@ export default class AIResponder implements IPlugin {
     const pass = { continue: true };
     if (hook.source !== 'Engine' || !hook.sessionId) return pass;
     const m = (hook.data ?? {}) as Partial<IncomingMessage>;
-    if (m.fromMe || m.isForwarded || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return pass;
+    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never triggers two model calls.
+    if (m.fromMe || m.isForwarded || m.hdCopyOf || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return pass;
     // A contact card carries its vCard in the body, a poll its question, and from 0.23.5 a Baileys order
     // its note and a product card its title: text nobody typed at this bot, and a vCard would send a
     // contact's details to the provider. 'unknown' stays admitted, since business button and list

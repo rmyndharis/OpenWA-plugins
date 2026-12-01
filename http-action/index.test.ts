@@ -794,3 +794,31 @@ test('a POST accepted with HTTP 2xx whose reply cannot be shown records completi
   await handleMessage(empty201.d, 's1', msg('buat X', 'm-empty-post'));
   assert.match((empty201.sendCalls[0].env as { text: string }).text, notice);
 });
+
+test('an HD dual-upload copy (hdCopyOf) never triggers or claims an action', async () => {
+  let handler: HookHandler | undefined;
+  const ctx = makeCtx({ registerHook: (_e, h) => { handler = h; } });
+  await new HttpAction().onEnable(ctx as never);
+  const hdMsg: IncomingMessage = { ...msg('/stock ABC', 'm1-hd', 'image'), hdCopyOf: 'm1' };
+  const hookOut = await handler!({
+    event: 'message:received', source: 'Engine', sessionId: 's1', timestamp: new Date(), data: hdMsg,
+  });
+  assert.equal(hookOut.continue, true);
+
+  let fetched = 0;
+  const { d, sendCalls } = makeDeps({ body: JSON.stringify({ status: 'shipped' }) });
+  const baseFetch = d.fetch;
+  d.fetch = async (url, init) => { fetched++; return baseFetch(url, init); };
+  await handleMessage(d, 's1', { ...msg('cek INV-001', 'm2-hd', 'image'), hdCopyOf: 'm2' });
+  assert.equal(fetched, 0);
+  assert.equal(sendCalls.length, 0);
+
+  // Guard rail: a standard captioned image without hdCopyOf still triggers both hook and handleMessage.
+  const stdHook = await handler!({
+    event: 'message:received', source: 'Engine', sessionId: 's1', timestamp: new Date(), data: msg('/stock ABC', 'm1', 'image'),
+  });
+  assert.equal(stdHook.continue, false);
+  await handleMessage(d, 's1', msg('cek INV-001', 'm2', 'image'));
+  assert.equal(fetched, 1);
+  assert.equal(sendCalls.length, 1);
+});

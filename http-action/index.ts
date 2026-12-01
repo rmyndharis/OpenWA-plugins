@@ -85,7 +85,7 @@ export async function handleMessage(deps: HandleDeps, sessionId: string, msg: In
 }
 
 async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMessage): Promise<void> {
-  if (msg.isForwarded || msg.type === 'location') return;
+  if (msg.isForwarded || msg.hdCopyOf || msg.type === 'location') return;
   const hit = matchAction(deps.cfg.actions, msg.body);
   if (!hit) return; // no trigger matched → silent
 
@@ -260,7 +260,8 @@ export default class HttpActionPlugin implements IPlugin {
       // them as 'text' from 0.23.6), and that is a legitimate way to invoke an action. A Baileys
       // whole-catalog share is 'unknown' too, with the catalog title as the body, and cannot be told
       // apart from a button reply by type.
-      if (msg.isForwarded) return { continue: true };
+      // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video cannot fire an action twice.
+      if (msg.isForwarded || msg.hdCopyOf) return { continue: true };
       if (
         msg.type === 'contact' ||
         msg.type === 'poll' ||

@@ -510,3 +510,35 @@ test('a fallback send of unknown outcome keeps its cooldown after the failure ba
     mock.timers.reset();
   }
 });
+
+test('an HD dual-upload copy (hdCopyOf) never matches a rule or fallback', async () => {
+  const replies: string[] = [];
+  let handler: ((h: unknown) => Promise<{ continue: boolean }>) | undefined;
+  const ctx = makeCtx({
+    config: { rules, fallbackReply: 'tidak paham', fallbackCooldownSec: 0 },
+    registerHook: (_e, h) => { handler = h as (h2: unknown) => Promise<{ continue: boolean }>; },
+    reply: async (_s, _c, _q, text) => { replies.push(text); return { messageId: 'x', timestamp: 0 }; },
+  });
+  const { default: FaqBot } = await import('./index.ts');
+  await new FaqBot().onEnable(ctx as never);
+
+  const hdMatched = await handler!({
+    source: 'Engine', sessionId: 's1', timestamp: new Date(),
+    data: { id: 'm1-hd', chatId: 'c@x', body: 'hi there', type: 'image', hdCopyOf: 'm1', fromMe: false, isGroup: false },
+  });
+  const hdFallback = await handler!({
+    source: 'Engine', sessionId: 's1', timestamp: new Date(),
+    data: { id: 'm2-hd', chatId: 'c@x', body: 'unrelated', type: 'video', hdCopyOf: 'm2', fromMe: false, isGroup: false },
+  });
+  assert.equal(hdMatched.continue, true);
+  assert.equal(hdFallback.continue, true);
+  assert.deepEqual(replies, []);
+
+  // Guard rail: a standard captioned image without hdCopyOf still matches and replies.
+  const stdMatched = await handler!({
+    source: 'Engine', sessionId: 's1', timestamp: new Date(),
+    data: { id: 'm1', chatId: 'c@x', body: 'hi there', type: 'image', fromMe: false, isGroup: false },
+  });
+  assert.equal(stdMatched.continue, false);
+  assert.deepEqual(replies, ['hello']);
+});

@@ -462,3 +462,31 @@ test('a missing or non-positive send time falls back to now', async () => {
     assert.equal(await awayRepliesAt(openAtEpoch, 2 * HOUR * 1000, timestamp), 1, `timestamp ${timestamp}`);
   }
 });
+
+test('an HD dual-upload copy (hdCopyOf) draws no away reply even with cooldownSec 0', async () => {
+  let sent = 0;
+  let handler: ((hook: unknown) => Promise<{ continue: boolean }>) | undefined;
+  const ctx = makeCtx({
+    config: { ...closedNowConfig, cooldownSec: 0 },
+    registerHook: (_e, h) => { handler = h as (hook: unknown) => Promise<{ continue: boolean }>; },
+    reply: async () => { sent++; return { messageId: 'x', timestamp: 0 }; },
+  });
+  const { default: AfterHours } = await import('./index.ts');
+  await new AfterHours().onEnable(ctx as never);
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    const std = await handler!({
+      source: 'Engine', sessionId: 's1', timestamp: new Date(),
+      data: { id: 'm1', chatId: 'c@x', body: '', type: 'image', fromMe: false, isGroup: false },
+    });
+    const hd = await handler!({
+      source: 'Engine', sessionId: 's1', timestamp: new Date(),
+      data: { id: 'm1-hd', chatId: 'c@x', body: '', type: 'image', hdCopyOf: 'm1', fromMe: false, isGroup: false },
+    });
+    assert.equal(std.continue, false);
+    assert.equal(hd.continue, true);
+    assert.equal(sent, 1);
+  } finally {
+    mock.timers.reset();
+  }
+});

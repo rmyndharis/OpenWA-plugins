@@ -753,4 +753,20 @@ test("alternating per-session configs keep separate coordinator circuit breakers
   await getHook()!(engineCtx({ body: "lat,lon", type: "location" }));
   await settle();
   assert.equal(seenUrls.length, before);
+
+  // HD dual-upload copies (hdCopyOf) are ignored for both translation and /tr commands.
+  const hdChat = await getHook()!(engineCtx({ id: "m-hd", body: "hello", type: "image", hdCopyOf: "m-std" }));
+  const hdCmd = await getHook()!(engineCtx({ id: "m-hd-cmd", body: "/tr on", type: "image", hdCopyOf: "m-std-cmd" }));
+  await settle();
+  assert.equal(hdChat.continue, true);
+  assert.equal(hdCmd.continue, true);
+  assert.equal(seenUrls.length, before);
+
+  // Guard rail: a standard captioned image without hdCopyOf still translates and claims /tr commands.
+  const stdChat = await getHook()!(engineCtx({ id: "m-std", body: "hello", type: "image" }));
+  const stdCmd = await getHook()!(engineCtx({ id: "m-std-cmd", body: "/tr on", type: "image" }));
+  await settle();
+  assert.equal(stdChat.continue, true);
+  assert.equal(stdCmd.continue, false);
+  assert.ok(seenUrls.length > before);
 });

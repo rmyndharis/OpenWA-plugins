@@ -6,6 +6,16 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-01
+
+### Fixed
+
+- Skip Baileys HD dual-upload copies (`hdCopyOf`) in inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.34.0` and bump `testedOpenWAVersion`.
+
 ## [0.9.24] - 2026-11-29
 
 ### Changed

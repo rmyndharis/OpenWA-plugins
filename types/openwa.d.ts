@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.33.0, verified
+// Last aligned against OpenWA core v0.34.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,29 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.33.0 -> 0.34.0: no plugin runtime, sandbox, manifest, ingress, or i18n change. Two optional fields
+// added on `IncomingMessage` (Baileys only) plus album-send hook behavior:
+//   1. `IncomingMessage.album?: { id: string; index?: number }`: set on Baileys for photos/videos in a
+//      WhatsApp album (MEDIA_ALBUM). `id` is the album header's message id (the header carries no content
+//      and is neither stored nor announced); `index` (0-based) is set only on photos of an album sent by
+//      this gateway. Stored in `metadata.album` on the persisted DB row (`message:persisted`).
+//   2. `IncomingMessage.hdCopyOf?: string`: set on Baileys on an HD dual-upload copy of a photo or video
+//      (HD_IMAGE_DUAL_UPLOAD / HD_VIDEO_DUAL_UPLOAD), holding the id of the standard-quality message it
+//      copies, which arrives first under its own id. Carried on `message:received`, `message:sent`, and
+//      persisted in `metadata.hdCopyOf`. A consumer that wants each picture or video once skips any
+//      message carrying `hdCopyOf` (deduping on `msg.id` alone does not suppress it).
+//   3. Album sends (`POST /api/sessions/:sessionId/messages/send-album`, Baileys only): `message:sending`
+//      runs once per photo with `type: 'image'` and a single send-image input before anything goes out
+//      (a veto blocks the whole album with HTTP 400); `message:failed` fires once with `type: 'album'`
+//      and `input: { chatId, items }` when the engine fails before any photo starts, or with
+//      `type: 'image'` and that photo's input when a photo fails after the header went out; each sent
+//      photo emits both `message:sent` (`album: { id, index }`) and `message:persisted` (`metadata.album`
+//      with `{ id, index }`). Inbound and linked-phone albums carry `album: { id }` without `index`.
+//   4. Sending-gate rule (documented in 0.34.0, enforced since 0.32.0): a `message:sending` handler can
+//      rewrite content but cannot retarget a send (caller `chatId`, `toChatId`, `fromChatId`,
+//      `quotedMessageId`, `messageId`, and status `options.recipients` are restored or stripped).
+//   5. Host/engine-internal only (not on the sandbox capability router): `IWhatsAppEngine.sendAlbumMessage`,
+//      5 s paged group-list cache, `watchdog_probe_slow` liveness warning, and Puppeteer 25.19.0 / Chrome 158.
 // 0.32.1 -> 0.33.0: NO interface member changed — the whole delta is runtime behavior. Three changes a
 // plugin can observe:
 //   1. `message:persisted` and `message:deleted` are now PACED events for a sandboxed plugin: the host
@@ -251,7 +274,9 @@ export type HookEvent =
   // receipts on Baileys (and from 0.28.0 Baileys emits delivered/read for outbound group messages once
   // all members receive/read them); message:persisted also re-fires when an edit changes a stored
   // message's text; message:sending / message:failed report bulk voice notes (audio with ptt: true) as
-  // type 'voice'; and from 0.28.0 whatsapp-web.js no longer emits system notices as 'unknown' messages.
+  // type 'voice'; from 0.28.0 whatsapp-web.js no longer emits system notices as 'unknown' messages; and
+  // from 0.34.0 a Baileys send-album failure before the first photo starts emits message:failed once with
+  // type 'album' and input { chatId, items } (after the header goes out, a failing photo emits type 'image').
   | 'message:received' | 'message:sending' | 'message:sent' | 'message:failed' | 'message:ack' | 'message:persisted'
   // v0.11.0: emitted when the host deletes a redundant echo row during send reconciliation. The payload
   // is `{ sessionId, message }` where `message` is the host's persisted DB row — NOT an IncomingMessage.
@@ -940,6 +965,18 @@ export interface IncomingMessage {
   backgroundColor?: string;
   /** Styling of a text status/story: the WhatsApp font index. Only set by engines that expose it. */
   font?: number;
+  /**
+   * The WhatsApp album a photo or video belongs to (host 0.34.0+, Baileys only). `id` is the album
+   * header's message id (the header carries no content and is neither stored nor announced). `index`
+   * (0-based) is set only on photos of an album sent by this gateway.
+   */
+  album?: { id: string; index?: number };
+  /**
+   * Set on an HD dual-upload copy of a photo or video (host 0.34.0+, Baileys only): the id of the
+   * standard-quality message it copies, which arrives first under its own id. A consumer that wants
+   * each picture or video once skips any message carrying this field.
+   */
+  hdCopyOf?: string;
 }
 
 /**

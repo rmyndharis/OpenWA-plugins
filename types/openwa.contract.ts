@@ -15,3 +15,5 @@ type DedupBodyMismatchAsNew = Assert<Equal<PluginIngressRoute['dedupBodyMismatch
 type IsForwarded = Assert<Equal<IncomingMessage['isForwarded'], boolean | undefined>>;
 type ForwardingScore = Assert<Equal<IncomingMessage['forwardingScore'], number | undefined>>;
 type NetRequestSessionId = Assert<Equal<PluginNetRequestInit['sessionId'], string | undefined>>;
+type Album = Assert<Equal<IncomingMessage['album'], { id: string; index?: number } | undefined>>;
+type HdCopyOf = Assert<Equal<IncomingMessage['hdCopyOf'], string | undefined>>;

@@ -67,3 +67,8 @@ test('a channel or broadcast post is out of scope', () => {
   }
   assert.equal(inScope(base({ chatId: '628123456789@c.us' }), 'Engine', true), true);
 });
+
+test('inScope: HD dual-upload copies (hdCopyOf) are out of scope', () => {
+  assert.equal(inScope(base({ type: 'image', body: 'receipt' }), 'Engine', true), true);
+  assert.equal(inScope(base({ id: 'm1-hd', type: 'image', body: 'receipt', hdCopyOf: 'm1' }), 'Engine', true), false);
+});

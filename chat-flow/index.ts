@@ -118,7 +118,8 @@ export default class ChatFlow implements IPlugin {
     // so body alone no longer means "a human typed this". 'unknown' is deliberately admitted: business
     // button and list replies land there on whatsapp-web.js (Baileys sends them as 'text' from 0.23.6),
     // and a tapped menu button is exactly what this plugin wants.
-    if (m.isForwarded) return { continue: true };
+    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never advances the menu twice.
+    if (m.isForwarded || m.hdCopyOf) return { continue: true };
     if (
       m.type === 'contact' ||
       m.type === 'poll' ||

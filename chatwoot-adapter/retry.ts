@@ -69,7 +69,8 @@ export async function drainRetries(
     // and conversation that exclusion exists to prevent. Deleted rather than skipped: it can never
     // become relayable, and skipping would park it in the queue forever without ever dead-lettering,
     // since the attempt counter only advances on a real attempt.
-    if (isBroadcastChat(e.chatId)) {
+    // Same rule for OpenWA 0.34.0 Baileys HD dual-upload copies queued before upgrading: drop them cleanly.
+    if (isBroadcastChat(e.chatId) || e.msg?.hdCopyOf) {
       await deps.store.deleteRetry(e.key);
       continue;
     }

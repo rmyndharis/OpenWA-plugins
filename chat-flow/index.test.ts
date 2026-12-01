@@ -380,3 +380,40 @@ test('missing hook payload data returns continue: true without throwing', async 
     await plugin.onDisable();
   }
 });
+
+test('an HD dual-upload copy (hdCopyOf) never starts or advances the menu', async () => {
+  const ChatFlow = (await import('./index.ts')).default;
+  let replies = 0;
+  let handler!: (h: unknown) => Promise<{ continue: boolean }>;
+  const plugin = new ChatFlow();
+  const ctx = makeCtx({
+    config: { greeting: 'halo', trigger: '', options: [{ key: '1', text: 'satu' }] },
+    registerHook: (_e, h) => { handler = h as typeof handler; },
+  });
+  ctx.messages.reply = async () => {
+    replies++;
+    return { messageId: 'x', timestamp: 0 };
+  };
+  await plugin.onEnable(ctx as never);
+  try {
+    const hd = await handler({
+      source: 'Engine',
+      sessionId: 's1',
+      data: { id: 'm1-hd', chatId: 'c@wa', body: '1', type: 'image', hdCopyOf: 'm1', fromMe: false, isGroup: false },
+    });
+    assert.deepEqual(hd, { continue: true });
+    assert.equal(replies, 0);
+
+    // Guard rail: a standard captioned image without hdCopyOf still starts the flow.
+    const std = await handler({
+      source: 'Engine',
+      sessionId: 's1',
+      data: { id: 'm1', chatId: 'c@wa', body: '1', type: 'image', fromMe: false, isGroup: false },
+    });
+    assert.deepEqual(std, { continue: false });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(replies, 1);
+  } finally {
+    await plugin.onDisable();
+  }
+});

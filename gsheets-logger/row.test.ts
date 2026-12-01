@@ -249,3 +249,21 @@ test('ack and failure rows keep the handling time', () => {
   assert.equal(ack[0], T.toISOString());
   assert.equal(failed[0], T.toISOString());
 });
+
+test('a failed album send on OpenWA 0.34.0+ logs type album, recipient chatId, and error', () => {
+  const row = buildRow({
+    event: 'message:failed', sessionId: 's1', timestamp: T, source: 'MessageService',
+    data: {
+      sessionId: 's1',
+      type: 'album',
+      error: 'Media URL returned 404',
+      input: { chatId: '62812@c.us', items: [{ url: 'https://x/1.jpg' }, { url: 'https://x/2.jpg' }] },
+    },
+  } as never);
+  assert.equal(row[COLUMNS.indexOf('direction')], 'out');
+  assert.equal(row[COLUMNS.indexOf('chatId')], '62812@c.us');
+  assert.equal(row[COLUMNS.indexOf('to')], '62812@c.us');
+  assert.equal(row[COLUMNS.indexOf('type')], 'album');
+  assert.equal(row[COLUMNS.indexOf('body')], '');
+  assert.equal(row[COLUMNS.indexOf('error')], 'Media URL returned 404');
+});

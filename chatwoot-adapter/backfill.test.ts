@@ -374,3 +374,30 @@ test('bulk sweep titles an unnamed privacy-id chat by its phone and gives the co
   await backfillAllChats(deps, 'sessLid');
   assert.deepEqual(created, [{ name: '5491154759191', phone: '+5491154759191' }]);
 });
+
+test('backfillHistory skips HD dual-upload copies (hdCopyOf)', async () => {
+  const history: IncomingMessage[] = [
+    { ...hist('std1', 10, false, 'photo caption'), type: 'image' },
+    { ...hist('hd1', 11, false, 'photo caption'), type: 'image', hdCopyOf: 'std1' },
+    hist('m2', 20, true, 'thanks'),
+  ];
+  const { deps, posts, seen } = makeDeps({ engine: { getChatHistory: async () => history } });
+  assert.equal(await backfillHistory(deps, 'sess', 'c@c.us', 55), true);
+  assert.deepEqual(posts.map(p => p.body), ['photo caption', 'thanks']);
+  assert.equal(seen.has('hd1'), false);
+});
+
+test('backfillAllChats creates no conversation when the history window holds only HD copies', async () => {
+  const history: IncomingMessage[] = [
+    { ...hist('hd1', 11, false, 'photo caption'), type: 'image', hdCopyOf: 'std1' },
+  ];
+  const { deps, creates, posts } = makeDeps({
+    engine: {
+      getChats: async () => [{ id: 'c@c.us', name: 'C', isGroup: false }],
+      getChatHistory: async () => history,
+    },
+  });
+  await backfillAllChats(deps, 'sess-hd-only');
+  assert.equal(creates.length, 0);
+  assert.equal(posts.length, 0);
+});

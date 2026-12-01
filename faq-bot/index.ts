@@ -125,7 +125,8 @@ export default class FaqBot implements IPlugin {
     // list replies land there on whatsapp-web.js (Baileys delivers them as 'text' from 0.23.6, as
     // 'unknown' before) and are real answers to a question this bot asked. A Baileys whole-catalog share
     // also arrives as 'unknown' with the catalog title as the body, and cannot be told apart from those.
-    if (m.isForwarded) return false;
+    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never triggers a second reply.
+    if (m.isForwarded || m.hdCopyOf) return false;
     if (
       m.type === 'contact' ||
       m.type === 'poll' ||

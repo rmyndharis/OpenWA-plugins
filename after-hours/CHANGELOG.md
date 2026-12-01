@@ -8,6 +8,16 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-01
+
+### Fixed
+
+- Skip Baileys HD dual-upload copies (`hdCopyOf`) so a single HD photo or video does not draw a duplicate away reply.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.34.0` and bump `testedOpenWAVersion`.
+
 ## [0.2.18] - 2026-11-29
 
 ### Changed
