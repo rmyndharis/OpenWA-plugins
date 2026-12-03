@@ -32,7 +32,8 @@
 - **Standard Webhooks verification (host-side)** — `signature.scheme: "standard-webhooks"`; the host
   verifies `webhook-id` / `webhook-timestamp` / `webhook-signature` (base64 HMAC-SHA256 over
   `${webhook-id}.${webhook-timestamp}.${rawBody}`, constant-time, 5-min replay window) using the
-  instance secret before the plugin ever runs.
+  instance secret before the plugin ever runs. A delivery the host hands over unverified (an empty body
+  with a query string, which no signature covers) sends nothing.
 - **Configurable message** — `{appName}` and `{otp}` placeholders.
 - **Synchronous feedback** — the host verifies the signature (→ **401** on failure) and runs a
   `session-alive` preflight (→ **503** on a dead WhatsApp session) before accepting, returning

@@ -97,6 +97,18 @@ test('relays an outgoing agent reply with an explicit chatId', async () => {
   assert.deepEqual(sent, [{ sessionId: 'sess', chatId: 'c@wa', type: 'text', text: 'hi' }]);
 });
 
+test('a delivery the host could not verify neither sends nor changes handover', async () => {
+  // Signed routes never verify a query string, so an empty-bodied request with one reaches the handler
+  // with `verified: false`. The body here parses on purpose: the guard must not rely on parsing failing.
+  const { deps: d, sent } = deps();
+  const r = await handleOutbound(d, {
+    ...req({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'hi', inbox: { id: 7 }, conversation: { id: 55 } }),
+    verified: false,
+  });
+  assert.deepEqual(r, { status: 401 });
+  assert.deepEqual(sent, []);
+});
+
 test('a scoped webhook cannot send or change handover through another session legacy mapping', async () => {
   const store = new MappingStore(fakeStorage(), fakeMappings);
   await store.link('sessA', 'alice@wa', 'instA', { conversationId: 55, contactId: 1, sourceId: 'a' });

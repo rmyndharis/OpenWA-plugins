@@ -124,34 +124,44 @@
       "description": "Responde automáticamente a los mensajes entrantes de WhatsApp mediante una API de Chat Completions compatible con OpenAI. Una respuesta por mensaje, sin historial, con límites por chat y por sesión, y último en la cadena de respuestas.",
       "config": {
         "apiBaseUrl": {
-          "title": "URL base de la API"
+          "title": "URL base de la API",
+          "description": "URL base de una API compatible con OpenAI, p. ej., https://api.openai.com/v1 o https://api.groq.com/openai/v1. Debe ser https, y un host https configurado aquí se añade automáticamente a la lista de hosts permitidos de salida. Solo se acepta http para localhost, 127.0.0.1 o [::1], lo que además requiere SSRF_ALLOWED_HOSTS en el gateway."
         },
         "apiKey": {
-          "title": "Clave de API"
+          "title": "Clave de API",
+          "description": "Clave Bearer del proveedor. Se guarda como secreto y solo se envía a la URL base de la API."
         },
         "model": {
-          "title": "Modelo"
+          "title": "Modelo",
+          "description": "ID del modelo que se envía en cada solicitud."
         },
         "systemPrompt": {
-          "title": "Instrucciones del sistema"
+          "title": "Instrucciones del sistema",
+          "description": "Instrucciones opcionales sobre el tono y el alcance. No son secretas: cualquier contacto puede intentar que el modelo las revele o las ignore, así que nunca pongas datos confidenciales aquí."
         },
         "respondInGroups": {
-          "title": "Responder también en grupos"
+          "title": "Responder también en grupos",
+          "description": "Desactivado por defecto. Cuando está activado, todos los mensajes de todos los grupos en los que está la cuenta se envían al proveedor."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Máximo de respuestas por chat y hora"
+          "title": "Máximo de respuestas por chat y hora",
+          "description": "Mensajes respondidos por chat en cada hora del reloj. Los mensajes que superan el límite quedan para el resto de la cadena. El contador se guarda en memoria, así que un reinicio lo pone a cero."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Máximo de respuestas por sesión y hora"
+          "title": "Máximo de respuestas por sesión y hora",
+          "description": "Mensajes respondidos por sesión de WhatsApp en cada hora del reloj, sumando todos los chats. Limita el coste del proveedor. El contador se guarda en memoria, así que un reinicio lo pone a cero."
         },
         "maxInputChars": {
-          "title": "Máximo de caracteres de entrada"
+          "title": "Máximo de caracteres de entrada",
+          "description": "El texto del mensaje que se envía al proveedor se recorta a esta cantidad de caracteres."
         },
         "maxOutputTokens": {
-          "title": "Máximo de tokens de salida"
+          "title": "Máximo de tokens de salida",
+          "description": "Se envía como max_tokens y limita la longitud y el coste de cada respuesta."
         },
         "timeoutMs": {
-          "title": "Tiempo de espera de la solicitud (ms)"
+          "title": "Tiempo de espera de la solicitud (ms)",
+          "description": "Tiempo de espera de la solicitud al proveedor. Se limita a 1000-25000 ms, por debajo del tope de 30000 ms por llamada del host."
         }
       }
     },
@@ -160,34 +170,44 @@
       "description": "通过兼容 OpenAI 的 Chat Completions API 自动回复入站的 WhatsApp 消息。单轮回复，按聊天和会话限速，并在回复链中最后执行。",
       "config": {
         "apiBaseUrl": {
-          "title": "API 基础 URL"
+          "title": "API 基础 URL",
+          "description": "OpenAI 兼容 API 的基础 URL，例如 https://api.openai.com/v1 或 https://api.groq.com/openai/v1。必须使用 https，在此设置的 https 主机会自动加入出站允许列表。仅 localhost、127.0.0.1 或 [::1] 可以使用 http，且这种情况还需要在网关上配置 SSRF_ALLOWED_HOSTS。"
         },
         "apiKey": {
-          "title": "API 密钥"
+          "title": "API 密钥",
+          "description": "提供商的 Bearer 密钥。作为机密信息存储，且只会发送到 API 基础 URL。"
         },
         "model": {
-          "title": "模型"
+          "title": "模型",
+          "description": "随每次请求发送的模型 ID。"
         },
         "systemPrompt": {
-          "title": "系统提示词"
+          "title": "系统提示词",
+          "description": "可选，用于设定语气和范围的指令。此内容并非机密：任何联系人都可以尝试让模型泄露或忽略它，因此切勿在此放入机密数据。"
         },
         "respondInGroups": {
-          "title": "也在群组中回复"
+          "title": "也在群组中回复",
+          "description": "默认关闭。开启后，该账号所在的每个群组中的每条消息都会发送给提供商。"
         },
         "maxRepliesPerChatPerHour": {
-          "title": "每个聊天每小时最多回复数"
+          "title": "每个聊天每小时最多回复数",
+          "description": "每个聊天在每个自然小时内回复的消息数。超出上限的消息交由处理链中的其余环节处理。计数保存在内存中，重启后会重置。"
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "每个会话每小时最多回复数"
+          "title": "每个会话每小时最多回复数",
+          "description": "每个 WhatsApp 会话在每个自然小时内回复的消息数，所有聊天合计。用于限制提供商费用。计数保存在内存中，重启后会重置。"
         },
         "maxInputChars": {
-          "title": "最大输入字符数"
+          "title": "最大输入字符数",
+          "description": "发送给提供商的消息文本会被截断至此字符数。"
         },
         "maxOutputTokens": {
-          "title": "最大输出 Token 数"
+          "title": "最大输出 Token 数",
+          "description": "作为 max_tokens 发送，用于限制每条回复的长度和费用。"
         },
         "timeoutMs": {
-          "title": "请求超时（毫秒）"
+          "title": "请求超时（毫秒）",
+          "description": "提供商请求的超时时间。取值会被限制在 1000-25000 毫秒之间，低于宿主每次调用 30000 毫秒的上限。"
         }
       }
     },
@@ -196,34 +216,44 @@
       "description": "Antwortet über eine OpenAI-kompatible Chat-API mit Limits pro Chat und Sitzung, nach allen anderen Antwort-Plugins.",
       "config": {
         "apiBaseUrl": {
-          "title": "API-Basis-URL"
+          "title": "API-Basis-URL",
+          "description": "Basis-URL einer OpenAI-kompatiblen API, z. B. https://api.openai.com/v1 oder https://api.groq.com/openai/v1. Muss https verwenden; ein hier eingetragener https-Host wird automatisch zur Zulassungsliste für ausgehende Verbindungen hinzugefügt. http wird nur für localhost, 127.0.0.1 oder [::1] akzeptiert und erfordert dann zusätzlich SSRF_ALLOWED_HOSTS auf dem Gateway."
         },
         "apiKey": {
-          "title": "API-Schlüssel"
+          "title": "API-Schlüssel",
+          "description": "Bearer-Schlüssel für den Anbieter. Wird als geheimer Wert gespeichert und nur an die API-Basis-URL gesendet."
         },
         "model": {
-          "title": "Modell"
+          "title": "Modell",
+          "description": "Modell-ID, die mit jeder Anfrage gesendet wird."
         },
         "systemPrompt": {
-          "title": "Systemanweisung"
+          "title": "Systemanweisung",
+          "description": "Optionale Anweisungen zu Tonfall und Themenbereich. Nicht geheim: Jeder Kontakt kann versuchen, das Modell dazu zu bringen, sie preiszugeben oder zu ignorieren. Tragen Sie hier daher niemals vertrauliche Daten ein."
         },
         "respondInGroups": {
-          "title": "Auch in Gruppenchats antworten"
+          "title": "Auch in Gruppenchats antworten",
+          "description": "Standardmäßig deaktiviert. Wenn aktiviert, wird jede Nachricht in jeder Gruppe, der das Konto angehört, an den Anbieter gesendet."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Max. Antworten pro Chat und Stunde"
+          "title": "Max. Antworten pro Chat und Stunde",
+          "description": "Anzahl beantworteter Nachrichten pro Chat und Kalenderstunde. Nachrichten über dem Limit werden dem Rest der Kette überlassen. Wird im Arbeitsspeicher gehalten, daher setzt ein Neustart den Zähler zurück."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Max. Antworten pro Sitzung und Stunde"
+          "title": "Max. Antworten pro Sitzung und Stunde",
+          "description": "Anzahl beantworteter Nachrichten pro WhatsApp-Sitzung und Kalenderstunde, über alle Chats hinweg. Begrenzt die Kosten beim Anbieter. Wird im Arbeitsspeicher gehalten, daher setzt ein Neustart den Zähler zurück."
         },
         "maxInputChars": {
-          "title": "Max. Eingabezeichen"
+          "title": "Max. Eingabezeichen",
+          "description": "Der an den Anbieter gesendete Nachrichtentext wird auf diese Anzahl von Zeichen gekürzt."
         },
         "maxOutputTokens": {
-          "title": "Max. Ausgabetokens"
+          "title": "Max. Ausgabetokens",
+          "description": "Wird als max_tokens gesendet und begrenzt Länge und Kosten jeder Antwort."
         },
         "timeoutMs": {
-          "title": "Anfragezeitlimit (ms)"
+          "title": "Anfragezeitlimit (ms)",
+          "description": "Zeitlimit für Anfragen an den Anbieter. Wird auf 1000 bis 25000 ms begrenzt und bleibt damit unter der Obergrenze des Hosts von 30000 ms pro Aufruf."
         }
       }
     },
@@ -232,34 +262,44 @@
       "description": "Diğer yanıt eklentilerinden sonra, sohbet ve oturum sınırlarıyla OpenAI uyumlu bir API üzerinden yanıt verir.",
       "config": {
         "apiBaseUrl": {
-          "title": "API temel URL adresi"
+          "title": "API temel URL adresi",
+          "description": "OpenAI uyumlu bir API'nin temel URL adresi, örneğin https://api.openai.com/v1 veya https://api.groq.com/openai/v1. https olmalıdır; burada ayarlanan bir https sunucusu giden bağlantı izin listesine otomatik olarak eklenir. http yalnızca localhost, 127.0.0.1 veya [::1] için kabul edilir ve bu durumda ağ geçidinde SSRF_ALLOWED_HOSTS ayarı da gerekir."
         },
         "apiKey": {
-          "title": "API anahtarı"
+          "title": "API anahtarı",
+          "description": "Sağlayıcı için Bearer anahtarı. Gizli değer olarak saklanır ve yalnızca API temel URL adresine gönderilir."
         },
         "model": {
-          "title": "Model"
+          "title": "Model",
+          "description": "Her istekle gönderilen model kimliği."
         },
         "systemPrompt": {
-          "title": "Sistem istemi"
+          "title": "Sistem istemi",
+          "description": "Ton ve kapsam için isteğe bağlı talimatlar. Gizli tutulmaz: herhangi bir kişi modelin bunları açığa çıkarmasını veya yok saymasını sağlamaya çalışabilir; bu yüzden buraya asla gizli veri koymayın."
         },
         "respondInGroups": {
-          "title": "Grup sohbetlerinde de yanıtla"
+          "title": "Grup sohbetlerinde de yanıtla",
+          "description": "Varsayılan olarak kapalıdır. Açıkken hesabın üye olduğu her gruptaki her mesaj sağlayıcıya gönderilir."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Sohbet başına saatlik yanıt sınırı"
+          "title": "Sohbet başına saatlik yanıt sınırı",
+          "description": "Sohbet başına her takvim saatinde yanıtlanan mesaj sayısı. Sınırı aşan mesajlar zincirin geri kalanına bırakılır. Bellekte tutulduğu için yeniden başlatma sayacı sıfırlar."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Oturum başına saatlik yanıt sınırı"
+          "title": "Oturum başına saatlik yanıt sınırı",
+          "description": "Tüm sohbetler genelinde, WhatsApp oturumu başına her takvim saatinde yanıtlanan mesaj sayısı. Sağlayıcı maliyetini sınırlar. Bellekte tutulduğu için yeniden başlatma sayacı sıfırlar."
         },
         "maxInputChars": {
-          "title": "En fazla girdi karakteri"
+          "title": "En fazla girdi karakteri",
+          "description": "Sağlayıcıya gönderilen mesaj metni bu karakter sayısına kısaltılır."
         },
         "maxOutputTokens": {
-          "title": "En fazla çıktı belirteci"
+          "title": "En fazla çıktı belirteci",
+          "description": "max_tokens olarak gönderilir; her yanıtın uzunluğunu ve maliyetini sınırlar."
         },
         "timeoutMs": {
-          "title": "İstek zaman aşımı (ms)"
+          "title": "İstek zaman aşımı (ms)",
+          "description": "Sağlayıcı isteği zaman aşımı. 1000-25000 ms aralığıyla sınırlandırılır; bu aralık ana sistemin çağrı başına 30000 ms üst sınırının altındadır."
         }
       }
     },
@@ -268,34 +308,44 @@
       "description": "Responde por uma API compatível com OpenAI, com limites por conversa e sessão, após os demais plugins de resposta.",
       "config": {
         "apiBaseUrl": {
-          "title": "URL base da API"
+          "title": "URL base da API",
+          "description": "URL base de uma API compatível com OpenAI, ex.: https://api.openai.com/v1 ou https://api.groq.com/openai/v1. Deve ser https, e um host https definido aqui é adicionado automaticamente à lista de hosts de saída permitidos. Só é aceito http para localhost, 127.0.0.1 ou [::1], o que também exige SSRF_ALLOWED_HOSTS no gateway."
         },
         "apiKey": {
-          "title": "Chave da API"
+          "title": "Chave da API",
+          "description": "Chave Bearer do provedor. Armazenada como segredo e enviada somente para a URL base da API."
         },
         "model": {
-          "title": "Modelo"
+          "title": "Modelo",
+          "description": "ID do modelo enviado em cada requisição."
         },
         "systemPrompt": {
-          "title": "Instrução do sistema"
+          "title": "Instrução do sistema",
+          "description": "Instruções opcionais sobre tom e escopo. Não são secretas: qualquer contato pode tentar fazer o modelo revelá-las ou ignorá-las, então nunca coloque dados confidenciais aqui."
         },
         "respondInGroups": {
-          "title": "Responder também em grupos"
+          "title": "Responder também em grupos",
+          "description": "Desativado por padrão. Quando ativado, todas as mensagens de todos os grupos dos quais a conta participa são enviadas ao provedor."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Máx. de respostas por conversa por hora"
+          "title": "Máx. de respostas por conversa por hora",
+          "description": "Mensagens respondidas por conversa a cada hora do relógio. As mensagens acima do limite ficam para o restante da cadeia. O contador fica em memória, então uma reinicialização o zera."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Máx. de respostas por sessão por hora"
+          "title": "Máx. de respostas por sessão por hora",
+          "description": "Mensagens respondidas por sessão do WhatsApp a cada hora do relógio, somando todas as conversas. Limita o custo com o provedor. O contador fica em memória, então uma reinicialização o zera."
         },
         "maxInputChars": {
-          "title": "Máx. de caracteres de entrada"
+          "title": "Máx. de caracteres de entrada",
+          "description": "O texto da mensagem enviado ao provedor é truncado para este número de caracteres."
         },
         "maxOutputTokens": {
-          "title": "Máx. de tokens de saída"
+          "title": "Máx. de tokens de saída",
+          "description": "Enviado como max_tokens, limitando o tamanho e o custo de cada resposta."
         },
         "timeoutMs": {
-          "title": "Tempo limite da requisição (ms)"
+          "title": "Tempo limite da requisição (ms)",
+          "description": "Tempo limite da requisição ao provedor. Restrito a 1000-25000 ms, abaixo do teto de 30000 ms por chamada do host."
         }
       }
     },
@@ -304,34 +354,44 @@
       "description": "다른 응답 플러그인 다음에 OpenAI 호환 API로 응답하며 채팅 및 세션별 한도를 적용합니다.",
       "config": {
         "apiBaseUrl": {
-          "title": "API 기본 URL"
+          "title": "API 기본 URL",
+          "description": "OpenAI 호환 API의 기본 URL입니다. 예: https://api.openai.com/v1 또는 https://api.groq.com/openai/v1. https여야 하며, 여기에 설정한 https 호스트는 아웃바운드 허용 목록에 자동으로 추가됩니다. http는 localhost, 127.0.0.1 또는 [::1]에만 허용되며, 이 경우 게이트웨이에 SSRF_ALLOWED_HOSTS도 설정해야 합니다."
         },
         "apiKey": {
-          "title": "API 키"
+          "title": "API 키",
+          "description": "제공업체용 Bearer 키입니다. 비밀 값으로 저장되며 API 기본 URL로만 전송됩니다."
         },
         "model": {
-          "title": "모델"
+          "title": "모델",
+          "description": "모든 요청과 함께 전송되는 모델 ID입니다."
         },
         "systemPrompt": {
-          "title": "시스템 프롬프트"
+          "title": "시스템 프롬프트",
+          "description": "어조와 범위에 관한 선택적 지침입니다. 비밀 값이 아닙니다. 어떤 연락처든 모델이 이 내용을 드러내거나 무시하도록 만들려고 시도할 수 있으므로, 기밀 데이터는 절대 여기에 넣지 마십시오."
         },
         "respondInGroups": {
-          "title": "그룹 채팅에도 응답"
+          "title": "그룹 채팅에도 응답",
+          "description": "기본값은 꺼짐입니다. 켜면 이 계정이 속한 모든 그룹의 모든 메시지가 제공업체로 전송됩니다."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "채팅별 시간당 최대 응답 수"
+          "title": "채팅별 시간당 최대 응답 수",
+          "description": "채팅별로 매시 정각부터 1시간 단위로 응답하는 메시지 수입니다. 한도를 넘은 메시지는 체인의 나머지 부분으로 넘어갑니다. 메모리에 저장되므로 재시작하면 초기화됩니다."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "세션별 시간당 최대 응답 수"
+          "title": "세션별 시간당 최대 응답 수",
+          "description": "모든 채팅을 합산하여 WhatsApp 세션별로 매시 정각부터 1시간 단위로 응답하는 메시지 수입니다. 제공업체 비용을 제한합니다. 메모리에 저장되므로 재시작하면 초기화됩니다."
         },
         "maxInputChars": {
-          "title": "최대 입력 문자 수"
+          "title": "최대 입력 문자 수",
+          "description": "제공업체로 전송되는 메시지 텍스트가 이 문자 수로 잘립니다."
         },
         "maxOutputTokens": {
-          "title": "최대 출력 토큰 수"
+          "title": "최대 출력 토큰 수",
+          "description": "max_tokens로 전송되어 각 응답의 길이와 비용을 제한합니다."
         },
         "timeoutMs": {
-          "title": "요청 제한 시간 (ms)"
+          "title": "요청 제한 시간 (ms)",
+          "description": "제공업체 요청 제한 시간입니다. 1000-25000 ms 범위로 제한되며, 이는 호스트의 호출당 상한인 30000 ms보다 낮습니다."
         }
       }
     },
@@ -340,34 +400,44 @@
       "description": "Membalas melalui API yang kompatibel dengan OpenAI, dengan batas per chat dan sesi, setelah plugin penjawab lainnya.",
       "config": {
         "apiBaseUrl": {
-          "title": "URL dasar API"
+          "title": "URL dasar API",
+          "description": "URL dasar API yang kompatibel dengan OpenAI, misalnya https://api.openai.com/v1 atau https://api.groq.com/openai/v1. Wajib https, dan host https yang diatur di sini otomatis ditambahkan ke daftar host keluar yang diizinkan. http hanya diterima untuk localhost, 127.0.0.1, atau [::1], yang juga memerlukan SSRF_ALLOWED_HOSTS di gateway."
         },
         "apiKey": {
-          "title": "Kunci API"
+          "title": "Kunci API",
+          "description": "Kunci Bearer untuk penyedia. Disimpan sebagai rahasia dan hanya dikirim ke URL dasar API."
         },
         "model": {
-          "title": "Model"
+          "title": "Model",
+          "description": "ID model yang dikirim bersama setiap permintaan."
         },
         "systemPrompt": {
-          "title": "Instruksi sistem"
+          "title": "Instruksi sistem",
+          "description": "Instruksi opsional untuk nada dan cakupan. Bukan rahasia: kontak mana pun dapat mencoba membuat model mengungkapkan atau mengabaikannya, jadi jangan pernah menaruh data rahasia di sini."
         },
         "respondInGroups": {
-          "title": "Balas juga di chat grup"
+          "title": "Balas juga di chat grup",
+          "description": "Nonaktif secara bawaan. Jika diaktifkan, setiap pesan di setiap grup yang diikuti akun ini dikirim ke penyedia."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Maks. balasan per chat per jam"
+          "title": "Maks. balasan per chat per jam",
+          "description": "Jumlah pesan yang dijawab per chat dalam setiap jam kalender yang dimulai tepat di awal jam. Pesan yang melebihi batas diserahkan ke bagian rantai selanjutnya. Disimpan di memori, sehingga direset saat dimulai ulang."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Maks. balasan per sesi per jam"
+          "title": "Maks. balasan per sesi per jam",
+          "description": "Jumlah pesan yang dijawab per sesi WhatsApp, dari semua chat, dalam setiap jam kalender yang dimulai tepat di awal jam. Membatasi biaya penyedia. Disimpan di memori, sehingga direset saat dimulai ulang."
         },
         "maxInputChars": {
-          "title": "Maks. karakter masukan"
+          "title": "Maks. karakter masukan",
+          "description": "Teks pesan yang dikirim ke penyedia dipotong hingga jumlah karakter ini."
         },
         "maxOutputTokens": {
-          "title": "Maks. token keluaran"
+          "title": "Maks. token keluaran",
+          "description": "Dikirim sebagai max_tokens, membatasi panjang dan biaya setiap balasan."
         },
         "timeoutMs": {
-          "title": "Batas waktu permintaan (ms)"
+          "title": "Batas waktu permintaan (ms)",
+          "description": "Batas waktu permintaan ke penyedia. Dibatasi pada 1000-25000 ms, di bawah batas atas per panggilan milik host sebesar 30000 ms."
         }
       }
     },
@@ -376,34 +446,44 @@
       "description": "משיב דרך API תואם OpenAI, עם מגבלות לכל שיחה והפעלה, אחרי תוספי המענה האחרים.",
       "config": {
         "apiBaseUrl": {
-          "title": "כתובת בסיס של API"
+          "title": "כתובת בסיס של API",
+          "description": "כתובת הבסיס של API תואם OpenAI, לדוגמה https://api.openai.com/v1 או https://api.groq.com/openai/v1. הכתובת חייבת להיות https, ומארח https שמוגדר כאן נוסף אוטומטית לרשימת ההיתרים לבקשות יוצאות. http מתקבל רק עבור localhost, 127.0.0.1 או [::1], ובמקרה כזה נדרש גם SSRF_ALLOWED_HOSTS בשער."
         },
         "apiKey": {
-          "title": "מפתח API"
+          "title": "מפתח API",
+          "description": "מפתח Bearer עבור הספק. נשמר כסוד ונשלח רק לכתובת הבסיס של ה-API."
         },
         "model": {
-          "title": "מודל"
+          "title": "מודל",
+          "description": "מזהה המודל שנשלח עם כל בקשה."
         },
         "systemPrompt": {
-          "title": "הנחיית מערכת"
+          "title": "הנחיית מערכת",
+          "description": "הנחיות אופציונליות לטון ולהיקף. ההנחיה אינה סודית: כל איש קשר יכול לנסות לגרום למודל לחשוף אותה או להתעלם ממנה, ולכן לעולם אין לשים כאן מידע חסוי."
         },
         "respondInGroups": {
-          "title": "מענה גם בקבוצות"
+          "title": "מענה גם בקבוצות",
+          "description": "כבוי כברירת מחדל. כשהאפשרות מופעלת, כל הודעה בכל קבוצה שהחשבון חבר בה נשלחת לספק."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "מספר תשובות מרבי לשיחה בשעה"
+          "title": "מספר תשובות מרבי לשיחה בשעה",
+          "description": "מספר ההודעות שנענות בכל שיחה בכל שעה קלנדרית. הודעות מעבר למגבלה נשארות לשאר השרשרת. נשמר בזיכרון, ולכן אתחול מאפס אותו."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "מספר תשובות מרבי להפעלה בשעה"
+          "title": "מספר תשובות מרבי להפעלה בשעה",
+          "description": "מספר ההודעות שנענות בכל הפעלת WhatsApp בכל שעה קלנדרית, בכל השיחות יחד. מגביל את העלות אצל הספק. נשמר בזיכרון, ולכן אתחול מאפס אותו."
         },
         "maxInputChars": {
-          "title": "מספר תווי קלט מרבי"
+          "title": "מספר תווי קלט מרבי",
+          "description": "טקסט ההודעה שנשלח לספק נחתך למספר התווים הזה."
         },
         "maxOutputTokens": {
-          "title": "מספר טוקנים מרבי בפלט"
+          "title": "מספר טוקנים מרבי בפלט",
+          "description": "נשלח כ-max_tokens, ומגביל את האורך והעלות של כל תשובה."
         },
         "timeoutMs": {
-          "title": "זמן קצוב לבקשה (ms)"
+          "title": "זמן קצוב לבקשה (ms)",
+          "description": "זמן קצוב לבקשה לספק. מוגבל לטווח 1000-25000 ms, מתחת לתקרה של 30000 ms לכל קריאה בשרת המארח."
         }
       }
     },
@@ -412,34 +492,44 @@
       "description": "透過相容 OpenAI 的 API 回覆，設有每個對話及工作階段的限制，並在其他回覆外掛之後執行。",
       "config": {
         "apiBaseUrl": {
-          "title": "API 基礎網址"
+          "title": "API 基礎網址",
+          "description": "與 OpenAI 相容的 API 基礎網址，例如 https://api.openai.com/v1 或 https://api.groq.com/openai/v1。必須使用 https，在此設定的 https 主機會自動加入出站允許清單。只有 localhost、127.0.0.1 或 [::1] 可以使用 http，而這種情況亦需要在網關上設定 SSRF_ALLOWED_HOSTS。"
         },
         "apiKey": {
-          "title": "API 金鑰"
+          "title": "API 金鑰",
+          "description": "提供者的 Bearer 金鑰。以機密形式儲存，只會發送到 API 基礎網址。"
         },
         "model": {
-          "title": "模型"
+          "title": "模型",
+          "description": "每次請求都會附帶的模型 ID。"
         },
         "systemPrompt": {
-          "title": "系統提示"
+          "title": "系統提示",
+          "description": "可選，用來設定語氣及範圍的指示。此內容並非機密：任何聯絡人都可以嘗試令模型洩露或忽略它，所以切勿在此放入機密資料。"
         },
         "respondInGroups": {
-          "title": "同時回覆群組對話"
+          "title": "同時回覆群組對話",
+          "description": "預設關閉。開啟後，此帳號所在每個群組中的每則訊息都會發送給提供者。"
         },
         "maxRepliesPerChatPerHour": {
-          "title": "每個對話每小時最多回覆數"
+          "title": "每個對話每小時最多回覆數",
+          "description": "每個對話在每個整點小時內回覆的訊息數。超出上限的訊息會交由處理鏈中的其餘環節處理。計數保存在記憶體中，重新啟動後會重設。"
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "每個工作階段每小時最多回覆數"
+          "title": "每個工作階段每小時最多回覆數",
+          "description": "每個 WhatsApp 工作階段在每個整點小時內回覆的訊息數，所有對話合計。用來限制提供者費用。計數保存在記憶體中，重新啟動後會重設。"
         },
         "maxInputChars": {
-          "title": "最多輸入字元數"
+          "title": "最多輸入字元數",
+          "description": "發送給提供者的訊息文字會被截短至此字元數。"
         },
         "maxOutputTokens": {
-          "title": "最多輸出 token 數"
+          "title": "最多輸出 token 數",
+          "description": "以 max_tokens 發送，用來限制每則回覆的長度及費用。"
         },
         "timeoutMs": {
-          "title": "請求逾時 (ms)"
+          "title": "請求逾時 (ms)",
+          "description": "提供者請求的逾時時間。數值會被限制在 1000-25000 毫秒之間，低於宿主每次調用 30000 毫秒的上限。"
         }
       }
     },
@@ -448,34 +538,44 @@
       "description": "يرد عبر واجهة متوافقة مع OpenAI، بحدود لكل محادثة وجلسة، بعد إضافات الرد الأخرى.",
       "config": {
         "apiBaseUrl": {
-          "title": "عنوان API الأساسي"
+          "title": "عنوان API الأساسي",
+          "description": "العنوان الأساسي لواجهة API متوافقة مع OpenAI، مثل https://api.openai.com/v1 أو https://api.groq.com/openai/v1. يجب أن يستخدم https، ويُضاف مضيف https المحدد هنا تلقائياً إلى قائمة السماح للطلبات الصادرة. لا يُقبَل http إلا مع localhost أو 127.0.0.1 أو [::1]، وهذا يتطلب أيضاً SSRF_ALLOWED_HOSTS على البوابة."
         },
         "apiKey": {
-          "title": "مفتاح API"
+          "title": "مفتاح API",
+          "description": "مفتاح Bearer للمزوّد. يُخزَّن كقيمة سرّية ولا يُرسَل إلا إلى عنوان API الأساسي."
         },
         "model": {
-          "title": "النموذج"
+          "title": "النموذج",
+          "description": "معرّف النموذج الذي يُرسَل مع كل طلب."
         },
         "systemPrompt": {
-          "title": "تعليمات النظام"
+          "title": "تعليمات النظام",
+          "description": "تعليمات اختيارية للنبرة والنطاق. ليست سرّية: يمكن لأي جهة اتصال أن تحاول دفع النموذج إلى كشفها أو تجاهلها، لذا لا تضع هنا أي بيانات سرّية أبداً."
         },
         "respondInGroups": {
-          "title": "الرد في محادثات المجموعات أيضاً"
+          "title": "الرد في محادثات المجموعات أيضاً",
+          "description": "معطّل افتراضياً. عند تفعيله، تُرسَل إلى المزوّد كل رسالة في كل مجموعة يكون الحساب عضواً فيها."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "الحد الأقصى للردود لكل محادثة في الساعة"
+          "title": "الحد الأقصى للردود لكل محادثة في الساعة",
+          "description": "عدد الرسائل التي يُرَد عليها لكل محادثة في كل ساعة تقويمية. تُترك الرسائل التي تتجاوز الحد لبقية السلسلة. يُحفَظ في الذاكرة، لذا يُعاد ضبطه عند إعادة التشغيل."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "الحد الأقصى للردود لكل جلسة في الساعة"
+          "title": "الحد الأقصى للردود لكل جلسة في الساعة",
+          "description": "عدد الرسائل التي يُرَد عليها لكل جلسة WhatsApp في كل ساعة تقويمية، عبر جميع المحادثات. يحدّ من تكلفة المزوّد. يُحفَظ في الذاكرة، لذا يُعاد ضبطه عند إعادة التشغيل."
         },
         "maxInputChars": {
-          "title": "الحد الأقصى لأحرف الإدخال"
+          "title": "الحد الأقصى لأحرف الإدخال",
+          "description": "يُقصّ نص الرسالة المرسَل إلى المزوّد عند هذا العدد من الأحرف."
         },
         "maxOutputTokens": {
-          "title": "الحد الأقصى لرموز الإخراج"
+          "title": "الحد الأقصى لرموز الإخراج",
+          "description": "يُرسَل بوصفه max_tokens، ليحدّ من طول كل رد وتكلفته."
         },
         "timeoutMs": {
-          "title": "مهلة الطلب (ms)"
+          "title": "مهلة الطلب (ms)",
+          "description": "مهلة طلب المزوّد. تُحصَر ضمن النطاق 1000-25000 ms، أي أقل من الحد الأقصى البالغ 30000 ms لكل استدعاء على الخادم المضيف."
         }
       }
     },
@@ -484,34 +584,44 @@
       "description": "ఇతర ప్రత్యుత్తర ప్లగిన్‌ల తర్వాత, చాట్ మరియు సెషన్ పరిమితులతో OpenAI అనుకూల API ద్వారా బదులిస్తుంది.",
       "config": {
         "apiBaseUrl": {
-          "title": "API మూల URL"
+          "title": "API మూల URL",
+          "description": "OpenAI-అనుకూల API యొక్క మూల URL (ఉదా. https://api.openai.com/v1 లేదా https://api.groq.com/openai/v1). ఇది తప్పనిసరిగా https అయి ఉండాలి; ఇక్కడ సెట్ చేసిన https హోస్ట్ ఆటోమేటిక్‌గా అవుట్‌బౌండ్ అనుమతి జాబితాలో చేరుతుంది. http ను localhost, 127.0.0.1 లేదా [::1] కు మాత్రమే అంగీకరిస్తారు, దానికి గేట్‌వేలో SSRF_ALLOWED_HOSTS కూడా అవసరం."
         },
         "apiKey": {
-          "title": "API కీ"
+          "title": "API కీ",
+          "description": "ప్రొవైడర్ కోసం Bearer కీ. ఇది రహస్యంగా నిల్వ చేయబడుతుంది, API మూల URL కు మాత్రమే పంపబడుతుంది."
         },
         "model": {
-          "title": "మోడల్"
+          "title": "మోడల్",
+          "description": "ప్రతి అభ్యర్థనతో పంపబడే మోడల్ ID."
         },
         "systemPrompt": {
-          "title": "సిస్టమ్ సూచన"
+          "title": "సిస్టమ్ సూచన",
+          "description": "టోన్, పరిధి కోసం ఐచ్ఛిక సూచనలు. ఇది రహస్యం కాదు: ఏ కాంటాక్ట్ అయినా మోడల్ దీన్ని బయటపెట్టేలా లేదా విస్మరించేలా ప్రయత్నించవచ్చు, కాబట్టి ఇక్కడ ఎప్పుడూ గోప్యమైన డేటాను ఉంచవద్దు."
         },
         "respondInGroups": {
-          "title": "గ్రూప్ చాట్‌లలో కూడా బదులివ్వండి"
+          "title": "గ్రూప్ చాట్‌లలో కూడా బదులివ్వండి",
+          "description": "డిఫాల్ట్‌గా ఆఫ్. ఆన్ చేసినప్పుడు, ఈ అకౌంట్ ఉన్న ప్రతి గ్రూప్‌లోని ప్రతి సందేశం ప్రొవైడర్‌కు పంపబడుతుంది."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "చాట్‌కు గంటకు గరిష్ఠ ప్రత్యుత్తరాలు"
+          "title": "చాట్‌కు గంటకు గరిష్ఠ ప్రత్యుత్తరాలు",
+          "description": "ప్రతి చాట్‌కు, గడియారం ప్రకారం ప్రతి గంటలో ప్రత్యుత్తరం ఇచ్చే సందేశాల సంఖ్య. పరిమితి దాటిన సందేశాలను చైన్‌లోని మిగతా భాగానికి వదిలేస్తారు. ఈ లెక్క మెమరీలో ఉంటుంది, కాబట్టి రీస్టార్ట్ చేస్తే అది రీసెట్ అవుతుంది."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "సెషన్‌కు గంటకు గరిష్ఠ ప్రత్యుత్తరాలు"
+          "title": "సెషన్‌కు గంటకు గరిష్ఠ ప్రత్యుత్తరాలు",
+          "description": "ప్రతి WhatsApp సెషన్‌కు, అన్ని చాట్‌లు కలిపి, గడియారం ప్రకారం ప్రతి గంటలో ప్రత్యుత్తరం ఇచ్చే సందేశాల సంఖ్య. ఇది ప్రొవైడర్ ఖర్చును పరిమితం చేస్తుంది. ఈ లెక్క మెమరీలో ఉంటుంది, కాబట్టి రీస్టార్ట్ చేస్తే అది రీసెట్ అవుతుంది."
         },
         "maxInputChars": {
-          "title": "గరిష్ఠ ఇన్‌పుట్ అక్షరాలు"
+          "title": "గరిష్ఠ ఇన్‌పుట్ అక్షరాలు",
+          "description": "ప్రొవైడర్‌కు పంపే సందేశ టెక్స్ట్ ఇన్ని అక్షరాలకు కత్తిరించబడుతుంది."
         },
         "maxOutputTokens": {
-          "title": "గరిష్ఠ అవుట్‌పుట్ టోకెన్‌లు"
+          "title": "గరిష్ఠ అవుట్‌పుట్ టోకెన్‌లు",
+          "description": "max_tokens గా పంపబడుతుంది; దీంతో ప్రతి ప్రత్యుత్తరం పొడవు, ఖర్చు పరిమితమవుతాయి."
         },
         "timeoutMs": {
-          "title": "అభ్యర్థన గడువు (ms)"
+          "title": "అభ్యర్థన గడువు (ms)",
+          "description": "ప్రొవైడర్ అభ్యర్థన గడువు. ఇది 1000-25000 ms పరిధికి పరిమితం చేయబడుతుంది, ఇది హోస్ట్ ప్రతి కాల్‌కు విధించే 30000 ms గరిష్ఠ పరిమితి కంటే తక్కువ."
         }
       }
     },
@@ -520,34 +630,44 @@
       "description": "Répond via une API compatible OpenAI, avec des limites par conversation et session, après les autres extensions de réponse.",
       "config": {
         "apiBaseUrl": {
-          "title": "URL de base de l’API"
+          "title": "URL de base de l’API",
+          "description": "URL de base d’une API compatible OpenAI, par exemple https://api.openai.com/v1 ou https://api.groq.com/openai/v1. Doit être en https, et un hôte https défini ici est ajouté automatiquement à la liste des hôtes autorisés en sortie. Le protocole http n’est accepté que pour localhost, 127.0.0.1 ou [::1], ce qui nécessite aussi SSRF_ALLOWED_HOSTS sur la passerelle."
         },
         "apiKey": {
-          "title": "Clé API"
+          "title": "Clé API",
+          "description": "Clé Bearer du fournisseur. Stockée comme secret et envoyée uniquement à l’URL de base de l’API."
         },
         "model": {
-          "title": "Modèle"
+          "title": "Modèle",
+          "description": "Identifiant du modèle envoyé avec chaque requête."
         },
         "systemPrompt": {
-          "title": "Instruction système"
+          "title": "Instruction système",
+          "description": "Instructions facultatives sur le ton et le périmètre. Non secrètes : n’importe quel contact peut tenter d’amener le modèle à les révéler ou à les ignorer, donc n’y mettez jamais de données confidentielles."
         },
         "respondInGroups": {
-          "title": "Répondre aussi dans les groupes"
+          "title": "Répondre aussi dans les groupes",
+          "description": "Désactivée par défaut. Lorsqu’elle est activée, chaque message de chaque groupe dont le compte fait partie est envoyé au fournisseur."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Réponses maximales par conversation et par heure"
+          "title": "Réponses maximales par conversation et par heure",
+          "description": "Nombre de messages qui reçoivent une réponse, par conversation et par heure calendaire. Les messages au-delà de la limite sont laissés au reste de la chaîne. Le compteur est conservé en mémoire : un redémarrage le remet à zéro."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Réponses maximales par session et par heure"
+          "title": "Réponses maximales par session et par heure",
+          "description": "Nombre de messages qui reçoivent une réponse, par session WhatsApp et par heure calendaire, toutes conversations confondues. Limite les dépenses auprès du fournisseur. Le compteur est conservé en mémoire : un redémarrage le remet à zéro."
         },
         "maxInputChars": {
-          "title": "Caractères d’entrée maximum"
+          "title": "Caractères d’entrée maximum",
+          "description": "Le texte du message envoyé au fournisseur est tronqué à ce nombre de caractères."
         },
         "maxOutputTokens": {
-          "title": "Jetons de sortie maximum"
+          "title": "Jetons de sortie maximum",
+          "description": "Envoyé comme max_tokens, ce qui limite la longueur et le coût de chaque réponse."
         },
         "timeoutMs": {
-          "title": "Délai de la requête (ms)"
+          "title": "Délai de la requête (ms)",
+          "description": "Délai d’expiration des requêtes au fournisseur. Borné à 1000-25000 ms, sous le plafond de 30000 ms par appel de l’hôte."
         }
       }
     },
@@ -556,34 +676,44 @@
       "description": "Risponde tramite una API compatibile con OpenAI, con limiti per chat e sessione, dopo gli altri plugin di risposta.",
       "config": {
         "apiBaseUrl": {
-          "title": "URL di base API"
+          "title": "URL di base API",
+          "description": "URL di base di un'API compatibile con OpenAI, ad es. https://api.openai.com/v1 o https://api.groq.com/openai/v1. Deve essere https; un host https impostato qui viene aggiunto automaticamente all'elenco degli host consentiti in uscita. Il protocollo http è accettato solo per localhost, 127.0.0.1 o [::1], e in quel caso serve anche SSRF_ALLOWED_HOSTS sul gateway."
         },
         "apiKey": {
-          "title": "Chiave API"
+          "title": "Chiave API",
+          "description": "Chiave Bearer del provider. Memorizzata come segreto e inviata solo all'URL di base API."
         },
         "model": {
-          "title": "Modello"
+          "title": "Modello",
+          "description": "ID del modello inviato con ogni richiesta."
         },
         "systemPrompt": {
-          "title": "Istruzione di sistema"
+          "title": "Istruzione di sistema",
+          "description": "Istruzioni facoltative su tono e ambito. Non sono segrete: qualsiasi contatto può tentare di far sì che il modello le riveli o le ignori, quindi non inserire mai qui dati riservati."
         },
         "respondInGroups": {
-          "title": "Rispondi anche nelle chat di gruppo"
+          "title": "Rispondi anche nelle chat di gruppo",
+          "description": "Disattivato per impostazione predefinita. Quando è attivo, ogni messaggio di ogni gruppo di cui fa parte l'account viene inviato al provider."
         },
         "maxRepliesPerChatPerHour": {
-          "title": "Risposte massime per chat ogni ora"
+          "title": "Risposte massime per chat ogni ora",
+          "description": "Numero di messaggi a cui si risponde, per chat e per ora di calendario. I messaggi oltre il limite vengono lasciati al resto della catena. Il conteggio è tenuto in memoria, quindi un riavvio lo azzera."
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "Risposte massime per sessione ogni ora"
+          "title": "Risposte massime per sessione ogni ora",
+          "description": "Numero di messaggi a cui si risponde, per sessione WhatsApp e per ora di calendario, su tutte le chat. Limita i costi del provider. Il conteggio è tenuto in memoria, quindi un riavvio lo azzera."
         },
         "maxInputChars": {
-          "title": "Caratteri massimi in ingresso"
+          "title": "Caratteri massimi in ingresso",
+          "description": "Il testo del messaggio inviato al provider viene troncato a questo numero di caratteri."
         },
         "maxOutputTokens": {
-          "title": "Token massimi in uscita"
+          "title": "Token massimi in uscita",
+          "description": "Inviato come max_tokens: limita la lunghezza e il costo di ogni risposta."
         },
         "timeoutMs": {
-          "title": "Timeout della richiesta (ms)"
+          "title": "Timeout della richiesta (ms)",
+          "description": "Timeout delle richieste al provider. Limitato a 1000-25000 ms, sotto il tetto di 30000 ms per chiamata dell'host."
         }
       }
     },
@@ -592,34 +722,44 @@
       "description": "अन्य उत्तर प्लगइन के बाद, प्रति चैट और सत्र की सीमाओं के साथ OpenAI-संगत API से उत्तर देता है।",
       "config": {
         "apiBaseUrl": {
-          "title": "API आधार URL"
+          "title": "API आधार URL",
+          "description": "किसी OpenAI-संगत API का आधार URL (जैसे https://api.openai.com/v1 या https://api.groq.com/openai/v1)। यह https होना चाहिए; यहाँ सेट किया गया https होस्ट अपने-आप आउटबाउंड अनुमति-सूची में जुड़ जाता है। http केवल localhost, 127.0.0.1 या [::1] के लिए स्वीकार किया जाता है, और इसके लिए गेटवे पर SSRF_ALLOWED_HOSTS भी ज़रूरी है।"
         },
         "apiKey": {
-          "title": "API कुंजी"
+          "title": "API कुंजी",
+          "description": "प्रोवाइडर के लिए Bearer कुंजी। यह सीक्रेट के रूप में सहेजी जाती है और केवल API आधार URL पर भेजी जाती है।"
         },
         "model": {
-          "title": "मॉडल"
+          "title": "मॉडल",
+          "description": "हर अनुरोध के साथ भेजी जाने वाली मॉडल ID।"
         },
         "systemPrompt": {
-          "title": "सिस्टम निर्देश"
+          "title": "सिस्टम निर्देश",
+          "description": "लहजे और दायरे के लिए वैकल्पिक निर्देश। यह सीक्रेट नहीं है: कोई भी संपर्क मॉडल से इसे उजागर करवाने या अनदेखा करवाने की कोशिश कर सकता है, इसलिए यहाँ कभी भी गोपनीय डेटा न डालें।"
         },
         "respondInGroups": {
-          "title": "समूह चैट में भी उत्तर दें"
+          "title": "समूह चैट में भी उत्तर दें",
+          "description": "डिफ़ॉल्ट रूप से बंद। चालू करने पर, यह अकाउंट जिन भी समूहों में है, उन सभी का हर संदेश प्रोवाइडर को भेजा जाता है।"
         },
         "maxRepliesPerChatPerHour": {
-          "title": "प्रति चैट प्रति घंटे अधिकतम उत्तर"
+          "title": "प्रति चैट प्रति घंटे अधिकतम उत्तर",
+          "description": "प्रति चैट, घड़ी के हर घंटे में उत्तर दिए जाने वाले संदेशों की संख्या। सीमा से ऊपर के संदेश चेन के बाकी हिस्से के लिए छोड़ दिए जाते हैं। यह गिनती मेमोरी में रहती है, इसलिए रीस्टार्ट होने पर रीसेट हो जाती है।"
         },
         "maxRepliesPerSessionPerHour": {
-          "title": "प्रति सत्र प्रति घंटे अधिकतम उत्तर"
+          "title": "प्रति सत्र प्रति घंटे अधिकतम उत्तर",
+          "description": "प्रति WhatsApp सत्र, सभी चैट को मिलाकर, घड़ी के हर घंटे में उत्तर दिए जाने वाले संदेशों की संख्या। इससे प्रोवाइडर की लागत सीमित रहती है। यह गिनती मेमोरी में रहती है, इसलिए रीस्टार्ट होने पर रीसेट हो जाती है।"
         },
         "maxInputChars": {
-          "title": "अधिकतम इनपुट अक्षर"
+          "title": "अधिकतम इनपुट अक्षर",
+          "description": "प्रोवाइडर को भेजा जाने वाला संदेश टेक्स्ट इतने अक्षरों तक काट दिया जाता है।"
         },
         "maxOutputTokens": {
-          "title": "अधिकतम आउटपुट टोकन"
+          "title": "अधिकतम आउटपुट टोकन",
+          "description": "max_tokens के रूप में भेजा जाता है, जिससे हर उत्तर की लंबाई और लागत सीमित रहती है।"
         },
         "timeoutMs": {
-          "title": "अनुरोध समय सीमा (ms)"
+          "title": "अनुरोध समय सीमा (ms)",
+          "description": "प्रोवाइडर अनुरोध की समय सीमा। इसे 1000-25000 ms के दायरे में सीमित रखा जाता है, जो होस्ट की प्रति कॉल 30000 ms की ऊपरी सीमा से कम है।"
         }
       }
     }

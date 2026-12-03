@@ -13,6 +13,13 @@ The version here always matches `manifest.json`'s `version`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Delete undelivered and parked rows the plugin has not written for 30 days, checked when it is enabled and, for parked rows, hourly.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Re-apply the 5000-row and 4M-character buffer cap after a failed append or parking write, and log what was dropped.
 
 ## [0.3.23] - 2026-12-01
 

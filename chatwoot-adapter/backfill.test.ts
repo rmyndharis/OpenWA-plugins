@@ -264,7 +264,7 @@ test('bulk sweep isolates a failed chat: the rest of the sweep still creates and
   // to `ordered.length` (no optional chaining) would throw on the `null`, get caught by the surrounding
   // per-chat catch, and log a SECOND time -- misreporting an already-explained failed fetch as a crashed
   // bulk-backfill step.
-  assert.deepEqual(logs, ['history fetch failed for fail@c.us']);
+  assert.deepEqual(logs, ['history fetch failed']);
 });
 
 test('the bulk sweep records each imported chat so the lazy path does not refetch it', async () => {

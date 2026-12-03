@@ -13,6 +13,13 @@ The version here always matches `manifest.json`'s `version`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Keep chat ids out of debug log lines.
+- Correct the plugin description: the menu position resets after 15 minutes, while consumed message ids are kept for three days.
 
 ## [1.1.23] - 2026-12-01
 

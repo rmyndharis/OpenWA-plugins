@@ -35,17 +35,21 @@ The installed version is also visible in the OpenWA dashboard Plugins list, via
   one row per event with a fixed 14-column schema.
 - **Buffered batch writes** with retain-on-failure (rows are kept and retried on a Sheets error),
   at most 500 rows or ~500K characters per append (a larger backlog drains over successive flushes),
-  a 5000-row and ~4M-character cap (oldest dropped first, reported in the log), and persistence to
-  plugin storage so the buffer survives restarts.
-- **Destination-safe restarts:** persisted rows carry a destination fingerprint without credentials. Rows for a previous spreadsheet or service account are parked under `buffer:undelivered` before the new destination starts. A failed parking write preserves the backlog and blocks activation; legacy array buffers are read under the configured destination.
+  a 5000-row and ~4M-character cap (oldest dropped first, reported in the log, also after a failed
+  append), and persistence to plugin storage so the buffer survives restarts.
+- **Undelivered rows expire.** They carry message bodies, so rows left in storage are deleted, never
+  sent, when the plugin is enabled more than 30 days after it last wrote them (parked rows are also
+  checked hourly); the log says how many. A disabled plugin runs no code, so this check happens on the
+  next enable.
+- **Destination-safe restarts:** persisted rows carry a destination fingerprint without credentials. Rows for a previous spreadsheet or service account are parked under `buffer:undelivered` before the new destination starts; parked rows are never sent and fall under the same 30-day limit. A failed parking write preserves the backlog and blocks activation; legacy array buffers are read under the configured destination.
 - **Service-account auth** (JWT RS256) using only Node built-ins (`crypto` + `fetch`) — **zero runtime
   dependencies**, so the package is tiny.
 - **Formula-injection safe** — writes with `valueInputOption=RAW` and neutralizes CSV/Sheets formula
   triggers, while leaving legitimate `+`/`-` content (phone numbers) intact in free-text cells.
 - **Least privilege** — declares `net:fetch`, allowlisted to the two fixed Google hosts
   (`oauth2.googleapis.com`, `sheets.googleapis.com`) via `net.allow`; all outbound HTTP goes through the
-  host-proxied, SSRF-guarded `ctx.net.fetch`. It also declares `storage:use` for the single key holding
-  the pending row batch. It only reads hook events and writes to your sheet, never sends messages or
+  host-proxied, SSRF-guarded `ctx.net.fetch`. It also declares `storage:use` for the two keys holding
+  the pending rows (`buffer`) and the parked ones (`buffer:undelivered`). It only reads hook events and writes to your sheet, never sends messages or
   reads contacts.
 - **Self-reporting version** — surfaces its own version in logs and `healthCheck`.
 
@@ -289,6 +293,22 @@ Every cell is also capped at 50 000 characters (Google Sheets' per-cell limit), 
 message can't fail an append batch and stall logging.
 
 The service-account JSON is marked `secret` in the config schema, so OpenWA masks it on read.
+
+### Stored data
+
+Rows wait in plugin storage only until they reach the sheet. Each row holds what the sheet receives:
+chat id, sender and recipient ids, the sender's display name, the message body and its message id.
+
+- `buffer`: rows not yet appended, with a fingerprint of their destination (a hash, no credentials) and
+  the time they were stored. Rewritten after each successful append and on disable; deleted once empty.
+  At most 5000 rows and about 4M characters, oldest dropped first.
+- `buffer:undelivered`: rows that were still pending when the spreadsheet or the service account
+  changed, parked so they never reach the new sheet. They are never sent; they stay in the plugin's
+  storage directory on the server for an operator who wants to recover them. The same caps apply.
+
+Each key records when the plugin last wrote it. When the plugin is enabled more than 30 days after that,
+the rows in that key are deleted, never sent. Parked rows are also checked hourly while the plugin runs,
+since nothing writes that key again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

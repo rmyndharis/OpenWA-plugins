@@ -12,6 +12,20 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
 - Document that agent attachments need OpenWA `0.34.1` or later, the first host that follows the redirect a Chatwoot attachment link answers with.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Prefix the sender's name on a group message relayed as a placeholder, as on every other group message.
+- Cap dedup markers at 400 per bucket so a busy install stays inside its storage quota.
+- Drop an inbound message still in the retry queue after 7 days and count it as a dead letter, checked hourly whether or not any session is active.
+- Expire 3-day-old dedup markers hourly, including in buckets no new marker is written to.
+- Keep chat ids and message ids out of log lines.
+
+### Security
+
+- Reject a webhook delivery the host could not verify with `401`.
 
 ## [0.9.25] - 2026-12-01
 

@@ -11,6 +11,15 @@ All notable changes to the Voice Note Transcription plugin are documented here. 
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+- Correct the README on the order of the guards, on engine re-fires, which no longer call STT twice, and on in-chat delivery.
+
+### Fixed
+
+- Keep message ids out of log lines.
+- Forget a voice note's message id three days after it was recorded, checked when the plugin is enabled and hourly, instead of keeping the last 500 per session until uninstall.
+- Delete the per-note keys left by versions before 1.1.0 when the plugin is enabled, including those of a session that receives no further voice note.
 
 ## [1.3.12] - 2026-12-01
 

@@ -325,8 +325,8 @@ test('a concurrent burst of voice notes claims every id exactly once', async () 
   await Promise.all(ids.map(id => co.handle('s1', voiceMsg({ id }))));
 
   assert.equal(provider.calls.length, 4, 'each note transcribed once');
-  const seen = (await slow.get<string[]>('seen:s1')) ?? [];
-  assert.deepEqual([...seen].sort(), ids, 'every id retained — a lost one re-transcribes on redelivery');
+  const seen = (await slow.get<Array<[string, number]>>('seen:s1')) ?? [];
+  assert.deepEqual(seen.map(([id]) => id).sort(), ids, 'every id retained — a lost one re-transcribes on redelivery');
 
   // Replaying the burst must now be a complete no-op.
   await Promise.all(ids.map(id => co.handle('s1', voiceMsg({ id }))));
@@ -336,6 +336,20 @@ test('a concurrent burst of voice notes claims every id exactly once', async () 
 // The pre-1.1.0 rate counter was `rate:<sid>:<hour>` — one key per hour, also never deleted. Sweeping
 // only the `seen:` family would leave a year-old install with ~8760 counter keys: exactly the per-write
 // stat cost the sweep exists to remove.
+test('sweepAllLegacy clears the old keys of every session, including one that gets no further note', async () => {
+  const store = makeStore({
+    'seen:s1': ['m1'],
+    'rate:s1': { bucket: 1, count: 1 },
+    'seen:s1:old': 1,
+    'seen:s2:old': 1,
+    'rate:s2:400000': 5,
+    'other:x': 1,
+  });
+  const { co } = setup({ store });
+  await co.sweepAllLegacy();
+  assert.deepEqual(store.keys().sort(), ['other:x', 'rate:s1', 'seen:s1']);
+});
+
 test('the legacy sweep clears the old hourly rate keys too', async () => {
   const legacy: Record<string, unknown> = {};
   for (let i = 0; i < 30; i++) legacy[`seen:s1:old${i}`] = 1;
@@ -347,6 +361,52 @@ test('the legacy sweep clears the old hourly rate keys too', async () => {
   assert.equal(store.keys().filter(k => k.startsWith('rate:s1:')).length, 0, 'legacy rate keys gone');
   assert.ok(store.keys().includes('seen:s1'), 'the 1.1.0 dedup list survives');
   assert.ok(store.keys().includes('rate:s1'), 'the 1.1.0 rate key survives');
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+
+test('expireSeen forgets ids three days after they were recorded, in every session, with no further note', async () => {
+  let now = 1_758_000_000_000;
+  const store = makeStore({
+    'seen:s1': [['fresh', now - DAY], ['stale', now - 3 * DAY - 1]],
+    'seen:s2': [['gone', now - 4 * DAY]],
+    'seen:s3:legacy': 1,
+    'rate:s2': { bucket: 1, count: 1 },
+  });
+  const { co, provider } = setup({ store, now: () => now });
+  await co.expireSeen();
+  assert.deepEqual(await store.get('seen:s1'), [['fresh', now - DAY]]);
+  assert.ok(!store.keys().includes('seen:s2'), 'a list left empty is deleted');
+  assert.ok(store.keys().includes('seen:s3:legacy'), 'old-format keys are left to sweepAllLegacy');
+  assert.ok(store.keys().includes('rate:s2'), 'the rate counter holds no message id and stays');
+  await co.handle('s1', voiceMsg({ id: 'fresh' }));
+  assert.equal(provider.calls.length, 0, 'an id inside its window still dedups');
+  now += 2 * DAY + 1;
+  await co.expireSeen();
+  assert.ok(!store.keys().includes('seen:s1'));
+});
+
+test('a list written before ids carried a time still dedups, and its ids expire three days after the first sweep', async () => {
+  let now = 1_758_000_000_000;
+  const store = makeStore({ 'seen:s1': ['old-1', 'old-2'] });
+  const { co, provider } = setup({ store, now: () => now, config: { maxPerHour: 10_000 } });
+  await co.handle('s1', voiceMsg({ id: 'old-1' }));
+  assert.equal(provider.calls.length, 0, 'a redelivered note recorded by the previous version is not transcribed again');
+  await co.expireSeen();
+  assert.deepEqual(await store.get('seen:s1'), [['old-1', now], ['old-2', now]]);
+  now += 3 * DAY;
+  await co.expireSeen();
+  assert.ok(!store.keys().includes('seen:s1'));
+});
+
+test('the claim drops ids past their window and keeps the list in its dated form', async () => {
+  let now = 1_758_000_000_000;
+  const store = makeStore();
+  const { co } = setup({ store, now: () => now, config: { maxPerHour: 10_000 } });
+  await co.handle('s1', voiceMsg({ id: 'a' }));
+  now += 3 * DAY;
+  await co.handle('s1', voiceMsg({ id: 'b' }));
+  assert.deepEqual(await store.get('seen:s1'), [['b', now]]);
 });
 
 // The host's list() swallows its own errors and resolves []. Retiring on a single empty listing would
@@ -380,8 +440,8 @@ test('the dedup claim stays serialized across coordinator rebuilds', async () =>
   const ids = ['a', 'b', 'c', 'd'];
   // Every note handled by its OWN freshly built coordinator, as a per-session config override causes.
   await Promise.all(ids.map(id => setup({ store: slow, config: { maxPerHour: 10_000 } }).co.handle('s1', voiceMsg({ id }))));
-  const seen = (await slow.get<string[]>('seen:s1')) ?? [];
-  assert.deepEqual([...seen].sort(), ids, 'a rebuild must not reset the claim chain');
+  const seen = (await slow.get<Array<[string, number]>>('seen:s1')) ?? [];
+  assert.deepEqual(seen.map(([id]) => id).sort(), ids, 'a rebuild must not reset the claim chain');
 });
 
 // Regression: the sweep must never retire itself. The host's list() resolves [] on a read error, so an

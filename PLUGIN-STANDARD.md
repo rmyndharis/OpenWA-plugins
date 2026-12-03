@@ -83,7 +83,9 @@ plugin:
 
 `catalog.mjs` only *warns* about i18n — a missing block, or a missing locale — but the test suite does
 not: `npm test` fails when a `stable` plugin is missing any supported locale, and when any plugin ships
-a locale that translates its name and description without translating every `configSchema` field. Treat
+a locale that leaves a `configSchema` field without a translated `title`, or without a translated
+`description` where the English field has one, and when a field has no English `title` at all (the
+dashboard then shows its raw key). Treat
 i18n as gated; the warning is where you notice a gap, not where it is stopped. The shared locale list in `scripts/locales.mjs` matches OpenWA v0.35.0, including `id`; stable plugins must cover every non-English locale.
 
 ### `configSchema` field vocabulary (v0.7)
@@ -429,6 +431,32 @@ host's ingress validation runs `sdkVersion.split('.')`, so a JSON number throws 
 plugin needs landed in 0.8.6). Keep `testedOpenWAVersion` honest: it is the newest host the plugin was
 actually smoke-tested against.
 
+## Personal data
+
+A plugin handles other people's messages, so what it writes outside the conversation follows two rules.
+`scripts/personal-data.test.mjs` checks both as a tripwire: it reads the arguments of every logger call and
+log callback, and every `healthCheck()` body, for the names this data travels under in this repository, and
+it checks the README subsection below. A value renamed on its way to a log line passes the tripwire, so
+review still applies the rules.
+
+1. **Logs and health messages say what happened, never whose it was or what it said.** `ctx.logger.*` calls,
+   the log callbacks a plugin passes between its modules, and the `healthCheck()` message carry no message
+   content (text, captions, transcripts, media), no WhatsApp ids (chat, author, participant and message ids;
+   on whatsapp-web.js a message id embeds the chat's phone number), no phone numbers, no display names and
+   no credentials. Counts, session ids, the plugin's own identifiers (an action id, a Chatwoot conversation
+   id) and configuration values that are not secret are fine. Where an event must point at a chat, log a
+   masked form (supabase-otp-hook's `maskChatId`). An error raised by the host or a backend is logged as it
+   comes; do not add personal data to it.
+2. **Everything stored has a stated lifetime.** A plugin that declares `storage:use` ends its README's
+   Security section with a `### Stored data` subsection: each key or key family it writes, what it holds,
+   how long it is kept and what removes it. Personal data gets an expiry or a bound the plugin enforces. An
+   expiry must also reach data nothing writes again: apply it when the plugin is enabled (a disabled plugin
+   runs no code) and on a timer while it runs, never only when traffic reaches the same key. The exception
+   is data the plugin needs for as long as it runs, such as chatwoot-adapter's link from a WhatsApp chat to
+   its Chatwoot conversation or a choice a group admin made with a group-translate command: it may be kept
+   until uninstall when the subsection says so and why. From OpenWA 0.11.0, uninstalling a plugin deletes
+   its storage.
+
 ## `README.md` — required sections (in order)
 
 1. **Title + one-line tagline**, then a small badge row in this exact order:
@@ -452,7 +480,8 @@ actually smoke-tested against.
 8. **Compatibility** — version-specific behavior and known caveats. Include a `### Per-session config`
    subsection stating whether per-session config overrides are supported (and any caveat — see
    [Per-session config](#per-session-config-v07) above).
-9. **Security** — the threat model relevant to this plugin.
+9. **Security** — the threat model relevant to this plugin. A plugin that declares `storage:use` ends it with a `### Stored data`
+   subsection (see [Personal data](#personal-data)).
 10. **Changelog** — link to `CHANGELOG.md`.
 11. **License**.
 

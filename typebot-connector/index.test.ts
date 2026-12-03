@@ -155,6 +155,8 @@ test('a replayed backlog does not trigger the idle sweep', async () => {
   const ctx = makeCtx({ registerHook: (_e, h) => { handler = h; } });
   ctx.storage.list = async () => { lists++; return []; };
   await new Plugin().onEnable(ctx as never);
+  await new Promise(r => setImmediate(r));
+  lists = 0; // the sweep enable itself runs is not what this test is about
   const fire = (timestamp: number) => handler!({
     event: 'message:received', source: 'Engine', sessionId: 's1', timestamp: new Date(),
     data: { id: 'm', from: 'x@c.us', to: 'y', chatId: 'c@c.us', body: 'hi', type: 'chat', timestamp, fromMe: false, isGroup: false },
@@ -229,4 +231,25 @@ test('orphan sweep runs once per interval globally instead of once per active Wh
   const unscopedOrphanScans = listPrefixes.filter(p => p === 'sess:').length;
   assert.equal(unscopedOrphanScans, 1, `expected 1 global orphan scan across 4 sessions, got ${unscopedOrphanScans}`);
   assert.equal(listPrefixes.filter(p => p?.startsWith('sess:s')).length, 4, 'each session still runs its own scoped idle sweep');
+});
+
+test('enabling the plugin removes rows abandoned for more than 7 days, with no message needed', async () => {
+  const rows = new Map<string, unknown>([
+    ['sess:s1:old@c.us', { sessionId: 'tb-1', awaiting: null, lastActivity: Date.now() - 8 * 24 * 60 * 60 * 1000, seenIds: ['m1'] }],
+    ['sess:s1:live@c.us', { sessionId: 'tb-2', awaiting: null, lastActivity: Date.now() - 60_000, seenIds: ['m2'] }],
+  ]);
+  const ctx = {
+    ...makeCtx(),
+    storage: {
+      get: async (k: string) => rows.get(k) ?? null,
+      set: async (k: string, v: unknown) => void rows.set(k, v),
+      delete: async (k: string) => void rows.delete(k),
+      list: async (prefix?: string) => [...rows.keys()].filter(k => !prefix || k.startsWith(prefix)),
+    },
+  };
+  const plugin = new Plugin();
+  await plugin.onEnable(ctx as never);
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual([...rows.keys()], ['sess:s1:live@c.us']);
+  await plugin.onDisable();
 });

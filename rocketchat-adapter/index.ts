@@ -1,9 +1,10 @@
 import type { IPlugin, PluginContext, IncomingMessage } from '../types/openwa';
 import { readConfig, stateKey, type Config } from './config.ts';
 import { inboundText, MalformedWebhookError, withReadableId } from './protocol.ts';
-import { Bridge } from './bridge.ts';
+import { Bridge, expireStates, IDLE_RETENTION_MS } from './bridge.ts';
 
 export const HOOK_PRIORITY = 20;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 export default class RocketChatAdapter implements IPlugin {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -11,6 +12,8 @@ export default class RocketChatAdapter implements IPlugin {
   private active = false;
   private jobs = new Map<string, Bridge>();
   private failures = 0;
+  private lastSweepAt = 0;
+  private sweeping = false;
 
   async onEnable(ctx: PluginContext): Promise<void> {
     this.stop();
@@ -59,6 +62,7 @@ export default class RocketChatAdapter implements IPlugin {
     this.timer = setInterval(() => {
       const generation = this.generation;
       for (const bridge of this.jobs.values()) void bridge.pump().catch(() => this.failure(ctx, generation));
+      this.sweep(ctx);
     }, 10_000);
     this.timer.unref();
   }
@@ -86,6 +90,26 @@ export default class RocketChatAdapter implements IPlugin {
       );
     }
   }
+  // Retention over every namespace, configured or not: on the first tick after enable, then hourly.
+  private sweep(ctx: PluginContext): void {
+    const now = Date.now();
+    if (this.sweeping || now - this.lastSweepAt < SWEEP_INTERVAL_MS) return;
+    this.lastSweepAt = now;
+    this.sweeping = true;
+    void expireStates(ctx.storage, now)
+      .then(({ dead, idle }) => {
+        if (dead) ctx.logger.warn(`Rocket.Chat dead-letter retention removed ${dead} expired item(s)`);
+        if (idle) {
+          ctx.logger.warn(
+            `Rocket.Chat retention cleared queued messages and delivery history in ${idle} namespace(s) unused for ${IDLE_RETENTION_MS / 86_400_000} days`,
+          );
+        }
+      })
+      .catch((err) => ctx.logger.error('Rocket.Chat retention sweep failed', err))
+      .finally(() => {
+        this.sweeping = false;
+      });
+  }
   private failure(ctx: PluginContext, generation = this.generation): void {
     if (!this.active || generation !== this.generation) return;
     this.failures++;
@@ -99,6 +123,7 @@ export default class RocketChatAdapter implements IPlugin {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.jobs.clear();
+    this.lastSweepAt = 0;
   }
   async onConfigChange(ctx: PluginContext): Promise<void> {
     this.active = false;

@@ -28,8 +28,8 @@
 ## Features
 
 - **Typebot as the brain** — the first message in a chat starts a Typebot session (`startChat`); each
-  later message advances it (`continueChat`). Typebot holds the session state; this plugin stores only
-  the session id and what the bot is waiting for.
+  later message advances it (`continueChat`). Typebot holds the session state; this plugin stores the
+  session id, what the bot is waiting for and a few message ids (see **Stored data** under Security).
 - **Rich replies back to WhatsApp** — text bubbles are converted to WhatsApp formatting; image, video,
   and audio bubbles are sent as media; a `choice` step is shown as a numbered list and the contact's
   numeric reply is mapped back to the option.
@@ -50,9 +50,9 @@
 On each inbound message in scope, the plugin resumes (or starts) the contact's Typebot session, sends
 the message to Typebot's Chat API, and renders the bot's reply bubbles back into WhatsApp — text as
 formatted messages, media bubbles as media, and a `choice` step as a numbered list whose numeric reply
-is mapped back to the chosen option. Session state lives in Typebot; the plugin persists only the
-session id and the bot's expected next input. A chat resets when the flow ends or after the idle
-timeout.
+is mapped back to the chosen option. Session state lives in Typebot; the plugin persists the session
+id, the bot's expected next input and the ids of recent messages (see **Stored data** under Security).
+A chat resets when the flow ends or after the idle timeout.
 
 **Write your flow for chat, not for a web page.** WhatsApp has no input field, so a text input's
 **placeholder is sent to the contact as the prompt**. A placeholder written for a form ("Type here…")
@@ -154,8 +154,8 @@ Checked against the OpenWA v0.35.0 worker runtime with isolated services. This c
 `sessionTimeoutMinutes`, `passContactVariables`, `mediaHost`) may be overridden per WhatsApp session
 via the dashboard; an override takes effect on the next inbound message (config is re-read per event).
 For example, two sessions can connect to different Typebot bots. The per-session `apiHost`/`mediaHost`
-is auto-added to the outbound allowlist via `allowConfigHosts`. Flow state is keyed per `(session, chat)`
-in storage, so flows across sessions never interfere.
+is auto-added to the outbound allowlist via `allowConfigHosts`. Flow state is keyed per `(session, chat)`,
+plus the sender in a group, so flows across sessions never interfere.
 
 **Host overrides and the API token.** From OpenWA 0.26.0 a per-session override that points
 `apiHost` or `mediaHost` at another origin than the base config does not inherit the stored
@@ -170,8 +170,33 @@ only a public published bot accepts.
 - The `apiToken` is stored as a secret and sent only to your Typebot host (and only when set).
 - Bot replies originate from your Typebot flow (operator-trusted content); the plugin forwards them as
   outbound messages and declares `conversation:send` + `net:fetch`.
-- Per-conversation flow state (Typebot session id, awaited input, last activity) is kept in
-  `ctx.storage`, which the plugin declares with `storage:use`. No message content is stored.
+- Per-conversation flow state is kept in `ctx.storage`, which the plugin declares with `storage:use`;
+  **Stored data** below lists what it holds and when it goes. The contact's answers are not stored.
+
+### Stored data
+
+A conversation has a record while it is partway through a flow; in a group each sender has their own.
+The record is stored under `sess:<sessionId>:<chatId>` (the WhatsApp session id and the chat id),
+with `:<senderId>` (the sender's WhatsApp id) appended in a group. A direct chat's id and a sender's
+id carry the contact's phone number unless WhatsApp uses a `@lid` privacy id. The record holds the id
+of the contact's session on your Typebot server, the step the bot is waiting for (its block id,
+prompt, option or skip labels and input settings), the time of the last turn, the Typebot host and
+public id the session belongs to, and the ids of up to 50 recent messages that started or advanced
+the flow, so a redelivered message does not advance it twice. On whatsapp-web.js a message id
+contains the sender's phone number; on Baileys it is a random id. The contact's answers and uploads,
+and the `waNumber`, `waName` and `waChatId` values, are sent to your Typebot and not stored here. The
+stored prompt and labels are the text Typebot sent for the step, so they include anything your flow
+writes into them.
+
+The record is deleted when the flow ends or reaches a step the connector cannot handle. If the
+contact writes again after the idle timeout (`sessionTimeoutMinutes`, 30 by default), after `apiHost`
+or `publicId` has changed, or once Typebot no longer accepts the session, a new session starts and
+its record replaces the old one. A record abandoned mid-flow is removed by two sweeps. One runs when
+a message arrives (at most once an hour per WhatsApp session, and not for a message delivered late
+after a reconnect) and deletes that session's records idle longer than its timeout. The other deletes
+any record idle for more than 7 days; it runs when the plugin is enabled and about once an hour after
+that, whether or not messages arrive. A disabled plugin runs no code, so it next runs when the plugin
+is enabled again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

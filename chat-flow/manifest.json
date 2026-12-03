@@ -4,7 +4,7 @@
   "version": "1.1.24",
   "type": "extension",
   "main": "dist/index.js",
-  "description": "Interactive, stateful auto-reply: a trigger word starts a greeting + numbered menu, replies traverse a configurable menu tree, and per-chat state expires after 15 minutes.",
+  "description": "Interactive, stateful auto-reply: a trigger word starts a greeting + numbered menu, replies traverse a configurable menu tree, and the menu position resets after 15 minutes of inactivity.",
   "author": "Yudhi Armyndharis <yudhi@rmyndharis.com>",
   "license": "MIT",
   "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chat-flow",
@@ -102,16 +102,19 @@
       "description": "Auto-respuesta interactiva con estado: una palabra clave abre un saludo y un menú numerado; las respuestas recorren un árbol de menús configurable.",
       "config": {
         "trigger": {
-          "title": "Palabra clave"
+          "title": "Palabra clave",
+          "description": "La palabra que inicia el flujo (no distingue mayúsculas de minúsculas). Déjala vacía para iniciarlo con cualquier mensaje."
         },
         "greeting": {
-          "title": "Saludo + menú"
+          "title": "Saludo + menú",
+          "description": "Se envía cuando se inicia el flujo. Incluye aquí tu menú numerado."
         },
         "respondInGroups": {
           "title": "Responder también en grupos"
         },
         "options": {
-          "title": "Opciones del menú"
+          "title": "Opciones del menú",
+          "description": "El árbol del menú. Cada opción tiene una clave (lo que escribe el usuario, p. ej., \"1\"), el texto de respuesta y, opcionalmente, subopciones. Edítalo visualmente en el editor de flujos."
         }
       }
     },
@@ -120,16 +123,19 @@
       "description": "Réponse automatique interactive et avec état : un mot-clé ouvre un message d'accueil et un menu numéroté ; les réponses parcourent une arborescence de menus configurable.",
       "config": {
         "trigger": {
-          "title": "Mot-clé déclencheur"
+          "title": "Mot-clé déclencheur",
+          "description": "Le mot qui lance le flux (insensible à la casse). Laissez vide pour démarrer avec n'importe quel message."
         },
         "greeting": {
-          "title": "Message d'accueil + menu"
+          "title": "Message d'accueil + menu",
+          "description": "Envoyé au démarrage du flux. Incluez ici votre menu numéroté."
         },
         "respondInGroups": {
           "title": "Répondre aussi dans les groupes"
         },
         "options": {
-          "title": "Options du menu"
+          "title": "Options du menu",
+          "description": "L'arborescence du menu. Chaque option comporte une clé (ce que l'utilisateur tape, par exemple \"1\"), le texte de réponse et des sous-options facultatives. Modifiez-la visuellement dans l'éditeur de flux."
         }
       }
     },
@@ -138,16 +144,19 @@
       "description": "Risposta automatica interattiva e con stato: una parola chiave apre un saluto e un menu numerato; le risposte percorrono un albero di menu configurabile.",
       "config": {
         "trigger": {
-          "title": "Parola chiave"
+          "title": "Parola chiave",
+          "description": "La parola che avvia il flusso (senza distinzione tra maiuscole e minuscole). Lascia vuoto per avviarlo con qualsiasi messaggio."
         },
         "greeting": {
-          "title": "Saluto + menu"
+          "title": "Saluto + menu",
+          "description": "Inviato all'avvio del flusso. Includi qui il tuo menu numerato."
         },
         "respondInGroups": {
           "title": "Rispondi anche nei gruppi"
         },
         "options": {
-          "title": "Opzioni del menu"
+          "title": "Opzioni del menu",
+          "description": "L'albero del menu. Ogni opzione ha una chiave (ciò che l'utente digita, ad es. \"1\"), il testo di risposta e sotto-opzioni facoltative. Modificalo visivamente nell'editor del flusso."
         }
       }
     },
@@ -156,16 +165,19 @@
       "description": "رد تلقائي تفاعلي ذو حالة: كلمة مفتاحية تفتح تحية وقائمة مرقّمة؛ تتنقّل الردود عبر شجرة قوائم قابلة للتهيئة.",
       "config": {
         "trigger": {
-          "title": "الكلمة المفتاحية"
+          "title": "الكلمة المفتاحية",
+          "description": "الكلمة التي تبدأ التدفق (دون تمييز بين الأحرف الكبيرة والصغيرة). اتركها فارغة لبدء التدفق مع أي رسالة."
         },
         "greeting": {
-          "title": "التحية + القائمة"
+          "title": "التحية + القائمة",
+          "description": "تُرسَل عند بدء التدفق. ضع قائمتك المرقّمة هنا."
         },
         "respondInGroups": {
           "title": "الرد في المجموعات أيضًا"
         },
         "options": {
-          "title": "خيارات القائمة"
+          "title": "خيارات القائمة",
+          "description": "شجرة القائمة. لكل خيار مفتاح (ما يكتبه المستخدم، مثل \"1\")، ونص الرد، وخيارات فرعية اختيارية. حرّرها مرئياً في محرر التدفق."
         }
       }
     },
@@ -174,16 +186,19 @@
       "description": "מענה אוטומטי אינטראקטיבי עם מצב: מילת מפתח פותחת ברכה ותפריט ממוספר; התשובות עוברות בעץ תפריטים הניתן להגדרה.",
       "config": {
         "trigger": {
-          "title": "מילת מפתח"
+          "title": "מילת מפתח",
+          "description": "המילה שמתחילה את הזרימה (ללא הבחנה בין אותיות רישיות לקטנות). יש להשאיר ריק כדי להתחיל בכל הודעה."
         },
         "greeting": {
-          "title": "ברכה + תפריט"
+          "title": "ברכה + תפריט",
+          "description": "נשלחת כשהזרימה מתחילה. יש לכלול כאן את התפריט הממוספר שלך."
         },
         "respondInGroups": {
           "title": "מענה גם בקבוצות"
         },
         "options": {
-          "title": "אפשרויות התפריט"
+          "title": "אפשרויות התפריט",
+          "description": "עץ התפריט. לכל אפשרות יש מפתח (מה שהמשתמש מקליד, לדוגמה \"1\"), טקסט התשובה ואפשרויות משנה אופציונליות. ניתן לערוך אותו באופן חזותי בעורך הזרימה."
         }
       }
     },
@@ -192,16 +207,19 @@
       "description": "ఇంటరాక్టివ్, స్థితి ఆధారిత ఆటో-రిప్లై: ఒక ట్రిగ్గర్ పదం స్వాగతం + నంబర్ మెనూను తెరుస్తుంది; జవాబులు కాన్ఫిగర్ చేయదగిన మెనూ ట్రీలో ప్రయాణిస్తాయి.",
       "config": {
         "trigger": {
-          "title": "ట్రిగ్గర్ పదం"
+          "title": "ట్రిగ్గర్ పదం",
+          "description": "ఫ్లోను ప్రారంభించే పదం (పెద్ద, చిన్న అక్షరాల తేడా పరిగణించబడదు). ఏ సందేశంతోనైనా ప్రారంభించడానికి ఖాళీగా వదిలేయండి."
         },
         "greeting": {
-          "title": "స్వాగతం + మెనూ"
+          "title": "స్వాగతం + మెనూ",
+          "description": "ఫ్లో ప్రారంభమైనప్పుడు పంపబడుతుంది. మీ సంఖ్యలతో కూడిన మెనూను ఇక్కడే చేర్చండి."
         },
         "respondInGroups": {
           "title": "గ్రూపుల్లోనూ స్పందించు"
         },
         "options": {
-          "title": "మెనూ ఎంపికలు"
+          "title": "మెనూ ఎంపికలు",
+          "description": "మెనూ ట్రీ. ప్రతి ఎంపికకు ఒక కీ (యూజర్ టైప్ చేసేది, ఉదా. \"1\"), జవాబు టెక్స్ట్, ఐచ్ఛిక ఉప-ఎంపికలు ఉంటాయి. ఫ్లో ఎడిటర్‌లో దీన్ని విజువల్‌గా సవరించండి."
         }
       }
     },
@@ -210,16 +228,19 @@
       "description": "交互式有状态自动回复：触发词打开问候语和带编号的菜单；回复会沿可配置的菜单树前进。",
       "config": {
         "trigger": {
-          "title": "触发词"
+          "title": "触发词",
+          "description": "启动流程的词（不区分大小写）。留空则任何消息都会启动流程。"
         },
         "greeting": {
-          "title": "问候语 + 菜单"
+          "title": "问候语 + 菜单",
+          "description": "流程启动时发送。请在此加入你的编号菜单。"
         },
         "respondInGroups": {
           "title": "也在群组中回复"
         },
         "options": {
-          "title": "菜单选项"
+          "title": "菜单选项",
+          "description": "菜单树。每个选项包含一个键（用户输入的内容，例如 \"1\"）、回复文本，以及可选的子选项。可在 Flow editor 中以可视化方式编辑。"
         }
       }
     },
@@ -228,124 +249,145 @@
       "description": "互動式有狀態自動回覆：觸發詞開啟問候語和編號選單；回覆會沿可設定的選單樹前進。",
       "config": {
         "trigger": {
-          "title": "觸發詞"
+          "title": "觸發詞",
+          "description": "啟動流程的詞語（不區分大小寫）。留空則任何訊息都會啟動流程。"
         },
         "greeting": {
-          "title": "問候語 + 選單"
+          "title": "問候語 + 選單",
+          "description": "流程啟動時發送。請在此加入你的編號選單。"
         },
         "respondInGroups": {
           "title": "亦在群組中回覆"
         },
         "options": {
-          "title": "選單選項"
+          "title": "選單選項",
+          "description": "選單樹。每個選項包含一個鍵（用戶輸入的內容，例如 \"1\"）、回覆文字，以及可選的子選項。可在 Flow editor 中以視覺化方式編輯。"
         }
       }
     },
     "hi": {
       "name": "चैट फ्लो",
-      "description": "इंटरएक्टिव, स्टेटफुल ऑटो-रिप्लाई: एक ट्रिगर शब्द ग्रीटिंग + क्रमांकित मेनू को शुरू करता है, रिप्लाई एक कॉन्फ़िगर किए जा सकने वाले मेनू ट्री में आगे बढ़ते हैं, और प्रति-चैट स्टेट 15 मिनट के बाद समाप्त हो जाता है।",
+      "description": "इंटरएक्टिव, स्टेटफुल ऑटो-रिप्लाई: एक ट्रिगर शब्द ग्रीटिंग + क्रमांकित मेनू को शुरू करता है, रिप्लाई एक कॉन्फ़िगर किए जा सकने वाले मेनू ट्री में आगे बढ़ते हैं, और 15 मिनट तक कोई गतिविधि न होने पर मेनू की स्थिति रीसेट हो जाती है।",
       "config": {
         "trigger": {
-          "title": "ट्रिगर शब्द"
+          "title": "ट्रिगर शब्द",
+          "description": "वह शब्द जिससे फ़्लो शुरू होता है (बड़े-छोटे अक्षरों का भेद नहीं किया जाता)। किसी भी संदेश पर शुरू करने के लिए खाली छोड़ें।"
         },
         "greeting": {
-          "title": "ग्रीटिंग + मेनू"
+          "title": "ग्रीटिंग + मेनू",
+          "description": "फ़्लो शुरू होने पर भेजा जाता है। अपना नंबर वाला मेनू यहीं शामिल करें।"
         },
         "respondInGroups": {
           "title": "ग्रुप चैट्स में भी रिप्लाई करें"
         },
         "options": {
-          "title": "मेनू विकल्प"
+          "title": "मेनू विकल्प",
+          "description": "मेनू ट्री। हर विकल्प में एक कुंजी (यूज़र जो टाइप करता है, जैसे \"1\"), रिप्लाई टेक्स्ट और वैकल्पिक उप-विकल्प होते हैं। इसे फ़्लो एडिटर में विज़ुअल रूप से संपादित करें।"
         }
       }
     },
     "de": {
       "name": "Chat-Menü",
-      "description": "Ein Auslösewort startet ein konfigurierbares Menü. Der Gesprächsstatus läuft nach 15 Minuten ab.",
+      "description": "Ein Auslösewort startet ein konfigurierbares Menü. Die Menüposition wird nach 15 Minuten Inaktivität zurückgesetzt.",
       "config": {
         "trigger": {
-          "title": "Auslösewort"
+          "title": "Auslösewort",
+          "description": "Das Wort, das den Flow startet (Groß-/Kleinschreibung wird nicht beachtet). Lassen Sie das Feld leer, um bei jeder Nachricht zu starten."
         },
         "greeting": {
-          "title": "Begrüßung und Menü"
+          "title": "Begrüßung und Menü",
+          "description": "Wird gesendet, wenn der Flow startet. Fügen Sie hier Ihr nummeriertes Menü ein."
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten"
         },
         "options": {
-          "title": "Menüoptionen"
+          "title": "Menüoptionen",
+          "description": "Der Menübaum. Jede Option hat einen Schlüssel (das, was der Benutzer eingibt, z. B. \"1\"), den Antworttext und optionale Unteroptionen. Bearbeiten Sie ihn visuell im Flow-Editor."
         }
       }
     },
     "tr": {
       "name": "Sohbet Akışı",
-      "description": "Bir tetikleyici sözcük yapılandırılabilir bir menüyü başlatır. Sohbet durumu 15 dakika sonra sona erer.",
+      "description": "Bir tetikleyici sözcük yapılandırılabilir bir menüyü başlatır. 15 dakika boyunca etkinlik olmazsa menü konumu sıfırlanır.",
       "config": {
         "trigger": {
-          "title": "Tetikleyici sözcük"
+          "title": "Tetikleyici sözcük",
+          "description": "Akışı başlatan sözcük (büyük/küçük harf duyarsız). Her mesajda başlatmak için boş bırakın."
         },
         "greeting": {
-          "title": "Karşılama ve menü"
+          "title": "Karşılama ve menü",
+          "description": "Akış başladığında gönderilir. Numaralı menünüzü buraya ekleyin."
         },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla"
         },
         "options": {
-          "title": "Menü seçenekleri"
+          "title": "Menü seçenekleri",
+          "description": "Menü ağacı. Her seçeneğin bir anahtarı (kullanıcının yazdığı değer, örneğin \"1\"), yanıt metni ve isteğe bağlı alt seçenekleri vardır. Akış düzenleyicisinde (Flow editor) görsel olarak düzenleyin."
         }
       }
     },
     "pt-BR": {
       "name": "Fluxo de conversa",
-      "description": "Uma palavra inicia um menu configurável. O estado da conversa expira após 15 minutos.",
+      "description": "Uma palavra inicia um menu configurável. A posição no menu é reiniciada após 15 minutos de inatividade.",
       "config": {
         "trigger": {
-          "title": "Palavra de ativação"
+          "title": "Palavra de ativação",
+          "description": "A palavra que inicia o fluxo (não diferencia maiúsculas de minúsculas). Deixe em branco para iniciar com qualquer mensagem."
         },
         "greeting": {
-          "title": "Saudação e menu"
+          "title": "Saudação e menu",
+          "description": "Enviada quando o fluxo começa. Inclua aqui o seu menu numerado."
         },
         "respondInGroups": {
           "title": "Responder também em grupos"
         },
         "options": {
-          "title": "Opções do menu"
+          "title": "Opções do menu",
+          "description": "A árvore do menu. Cada opção tem uma chave (o que o usuário digita, ex.: \"1\"), o texto da resposta e, opcionalmente, subopções. Edite visualmente no editor de fluxos."
         }
       }
     },
     "ko": {
       "name": "채팅 흐름",
-      "description": "시작 단어로 설정 가능한 메뉴를 열며 대화 상태는 15분 후 만료됩니다.",
+      "description": "시작 단어로 설정 가능한 메뉴를 열며 15분 동안 활동이 없으면 메뉴 위치가 초기화됩니다.",
       "config": {
         "trigger": {
-          "title": "시작 단어"
+          "title": "시작 단어",
+          "description": "플로우를 시작하는 단어입니다(대소문자 구분 없음). 비워 두면 모든 메시지에서 시작됩니다."
         },
         "greeting": {
-          "title": "인사말 및 메뉴"
+          "title": "인사말 및 메뉴",
+          "description": "플로우가 시작될 때 전송됩니다. 번호를 매긴 메뉴를 여기에 포함하십시오."
         },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답"
         },
         "options": {
-          "title": "메뉴 항목"
+          "title": "메뉴 항목",
+          "description": "메뉴 트리입니다. 각 항목에는 키(사용자가 입력하는 값, 예: \"1\"), 응답 텍스트, 선택적 하위 항목이 있습니다. 플로우 편집기에서 시각적으로 편집하십시오."
         }
       }
     },
     "id": {
       "name": "Alur Percakapan",
-      "description": "Kata pemicu memulai menu yang dapat dikonfigurasi. Status percakapan kedaluwarsa setelah 15 menit.",
+      "description": "Kata pemicu memulai menu yang dapat dikonfigurasi. Posisi menu diatur ulang setelah 15 menit tanpa aktivitas.",
       "config": {
         "trigger": {
-          "title": "Kata pemicu"
+          "title": "Kata pemicu",
+          "description": "Kata yang memulai alur (tidak membedakan huruf besar/kecil). Kosongkan untuk memulai pada pesan apa pun."
         },
         "greeting": {
-          "title": "Sapaan dan menu"
+          "title": "Sapaan dan menu",
+          "description": "Dikirim saat alur dimulai. Sertakan menu bernomor Anda di sini."
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup"
         },
         "options": {
-          "title": "Pilihan menu"
+          "title": "Pilihan menu",
+          "description": "Pohon menu. Setiap pilihan memiliki kunci (yang diketik pengguna, misalnya \"1\"), teks balasan, dan sub-pilihan opsional. Edit secara visual di editor alur."
         }
       }
     }

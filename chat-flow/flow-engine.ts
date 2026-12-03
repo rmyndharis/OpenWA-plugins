@@ -196,7 +196,7 @@ export class FlowEngine {
     const sent = new Date((sentAt ?? 0) * 1000);
     const at = sent.getTime() > 0 ? sent.getTime() : Date.now();
     if (state && Date.now() - at > this.LATE_AFTER_MS && state.lastActive - at > this.LATE_AFTER_MS) {
-      context.logger.debug('[FlowEngine] Message sent before the current menu. Ignoring.', { stateKey });
+      context.logger.debug('[FlowEngine] Message sent before the current menu. Ignoring.');
       await save(state, true);
       return true;
     }

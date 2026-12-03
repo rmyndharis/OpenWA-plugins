@@ -73,6 +73,13 @@ export const SEEN_PRUNE_INTERVAL_MS = 60 * 60 * 1000; // hourly
 // entries when it is written, so no global scan is needed to bound growth. More shards means more (tiny)
 // files to stat per write but smaller values to parse; 256 keeps both trivial.
 export const SEEN_SHARDS = 256;
+// The TTL alone does not bound a bucket: at a sustained 2 messages a second it holds 2,000 or more, and every
+// marker write parses and rewrites its whole bucket. So each bucket also keeps only its newest markers. A
+// marker is ~160 bytes at worst (destination and session scope JSON, a whatsapp-web.js message id and the
+// timestamp), so 256 x 400 x 160 B is ~16 MiB, the same budget the retry queue takes (retry.ts), leaving the
+// rest of the 50 MiB quota to the chat mappings. 400 markers per bucket still cover about 14 hours at 1
+// message a second (up to two markers each), far longer than an echo or a reconnect redelivery takes.
+export const SEEN_MAX_PER_SHARD = 400;
 
 // FNV-1a (32-bit). Only needs to spread ids evenly across buckets — not to resist collisions, since a
 // bucket stores the full logical id as its entry key and a collision merely shares a file.
@@ -335,29 +342,45 @@ export class MappingStore {
     // round-trip to the host, so the window is wide, not theoretical.
     await this.bucketLock.run(key, async () => {
       const bucket = (await this.storage.get<SeenBucket>(key)) ?? {};
-      // Age the bucket out on write, so growth is bounded without a global scan. A bucket that stops
-      // receiving writes keeps its last window of ids — bounded, and harmless (they only ever match ids
-      // that will never recur).
+      // Age the bucket out on write and keep its newest SEEN_MAX_PER_SHARD markers, so growth is bounded
+      // without a global scan, by count as well as by time. A bucket that stops receiving writes is aged out
+      // by pruneSeen's hourly sweep instead: its ids are WhatsApp message ids, which on whatsapp-web.js
+      // carry a phone number.
       const next: SeenBucket = { [logicalId]: nowMs };
-      for (const [k, t] of Object.entries(bucket)) {
-        if (k !== logicalId && nowMs - t <= SEEN_TTL_MS) next[k] = t;
-      }
+      const kept = Object.entries(bucket)
+        .filter(([k, t]) => k !== logicalId && nowMs - t <= SEEN_TTL_MS)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, SEEN_MAX_PER_SHARD - 1);
+      for (const [k, t] of kept) next[k] = t;
       await this.storage.set(key, next);
     });
   }
 
-  // Drain the pre-0.6.0 per-message `seen:` markers. Since 0.6.0 nothing writes them — new markers go into
-  // the sharded `seenb:` buckets, which age themselves out on write — so this only empties the leftovers
-  // from an upgraded install, and clearing the last one retires hasSeen's legacy read.
+  // Expire the sharded `seenb:` buckets nobody writes to any more, then drain the pre-0.6.0 per-message
+  // `seen:` markers. Since 0.6.0 nothing writes those, so that part only empties the leftovers from an
+  // upgraded install, and clearing the last one retires hasSeen's legacy read.
   // Streams keys one at a time (matching the drain's OOM-safe discipline). A pre-0.5.2 marker stored as a
   // bare `1` has no timestamp: it is ADOPTED (stamped with the current time) rather than deleted, so it can
   // never re-post a duplicate and ages out one TTL from here. Touches only `seen:`-prefixed keys — the
   // list() prefix is filtered defensively (a fake ignoring the arg would otherwise return every key), and
   // `seenb:` buckets do not match that prefix, which is exactly why they use a different one.
   async pruneSeen(nowMs: number, ttlMs: number): Promise<{ pruned: number; adopted: number }> {
-    const keys = (await this.storage.list('seen:')).filter(k => k.startsWith('seen:'));
     let pruned = 0;
     let adopted = 0;
+    for (const key of (await this.storage.list('seenb:')).filter(k => k.startsWith('seenb:'))) {
+      // Under markSeen's own lock for that bucket, so a marker written meanwhile is never lost.
+      await this.bucketLock.run(key, async () => {
+        const bucket = await this.storage.get<SeenBucket>(key);
+        if (!bucket) return;
+        const kept = Object.entries(bucket).filter(([, t]) => nowMs - t <= ttlMs);
+        const expired = Object.keys(bucket).length - kept.length;
+        if (expired === 0) return;
+        pruned += expired;
+        if (kept.length) await this.storage.set(key, Object.fromEntries(kept));
+        else await this.storage.delete(key);
+      });
+    }
+    const keys = (await this.storage.list('seen:')).filter(k => k.startsWith('seen:'));
     for (const key of keys) {
       const v = await this.storage.get<unknown>(key);
       if (v == null) continue; // vanished since the scan — nothing to do
@@ -407,13 +430,13 @@ export class MappingStore {
   }
 
   // Enqueue a failed inbound relay. No-op if this message id is already queued (never resets its attempt
-  // count). Evict the oldest entries as needed to keep `maxPending`, including an older oversized queue.
-  // Return their message ids so the caller can log the loss. `attempts` starts at 0.
-  async enqueueRetry(entry: Omit<RetryEntry, 'attempts'>, maxPending: number): Promise<string | null> {
+  // count). Evict the oldest entries as needed to keep `maxPending`, including an older oversized queue,
+  // and return how many were dropped so the caller can log the loss. `attempts` starts at 0.
+  async enqueueRetry(entry: Omit<RetryEntry, 'attempts'>, maxPending: number): Promise<number> {
     return this.bucketLock.run('retry-queue', async () => {
       const retryId = entry.msg.id || `${entry.chatId}:${entry.enqueuedAt}:${randomBytes(4).toString('hex')}`;
       const key = this.retryKey(entry.sessionId, retryId);
-      if (entry.msg.id && await this.storage.get(key)) return null;
+      if (entry.msg.id && await this.storage.get(key)) return 0;
       const keys = await this.retryKeys();
       const evicted = keys.length < maxPending ? [] : (await this.readRetries(keys))
         .sort((a, b) => a.enqueuedAt - b.enqueuedAt)
@@ -427,7 +450,24 @@ export class MappingStore {
         await this.storage.delete(key);
         throw err;
       }
-      return evicted.length ? evicted.map(e => e.msg.id || e.chatId).join(', ') : null;
+      return evicted.length;
+    });
+  }
+
+  // Delete every queued message older than maxAgeMs, whatever its session. The drain applies the same limit,
+  // but it only runs once a session has dispatched since enable; this keeps an idle plugin from holding a
+  // message's content longer. Returns how many were deleted.
+  async expireRetries(nowMs: number, maxAgeMs: number): Promise<number> {
+    return this.bucketLock.run('retry-queue', async () => {
+      let expired = 0;
+      for (const key of await this.retryKeys()) {
+        const e = await this.storage.get<RetryEntry>(key);
+        if (e && !(nowMs - e.enqueuedAt <= maxAgeMs)) {
+          await this.storage.delete(key);
+          expired++;
+        }
+      }
+      return expired;
     });
   }
 

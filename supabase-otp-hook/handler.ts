@@ -107,6 +107,13 @@ const SEND_FAILFAST_MS = 1500;
 export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Promise<void> {
   const cfg = deps.config;
 
+  // The host refuses an unsigned request, but one with an empty body and a query string arrives with
+  // `verified: false`: no signature scheme covers the query. Nothing unverified may send an OTP.
+  if (!req.verified) {
+    deps.log('supabase-otp-hook: unverified delivery; not retrying');
+    return;
+  }
+
   let payload: SupabaseSmsPayload;
   try {
     payload = JSON.parse(req.body) as SupabaseSmsPayload;

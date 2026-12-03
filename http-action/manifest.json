@@ -55,6 +55,7 @@
       },
       "authType": {
         "type": "string",
+        "title": "Auth type",
         "enum": [
           "none",
           "bearer",
@@ -70,20 +71,24 @@
       },
       "apiKeyHeader": {
         "type": "string",
+        "title": "API key header",
         "default": "X-API-Key",
         "description": "Header name to use when authType=apikey."
       },
       "respondInGroups": {
         "type": "boolean",
+        "title": "Also reply in group chats",
         "default": false
       },
       "timeoutMs": {
         "type": "number",
+        "title": "Request timeout (ms)",
         "default": 3000,
         "min": 500
       },
       "cooldownSeconds": {
         "type": "number",
+        "title": "Cooldown (seconds)",
         "default": 3,
         "min": 0
       },
@@ -101,16 +106,19 @@
       "description": "Ejecuta solicitudes seguras a API REST desde comandos de WhatsApp y muestra las respuestas JSON en el chat.",
       "config": {
         "baseUrl": {
-          "title": "URL base"
+          "title": "URL base",
+          "description": "Origen HTTPS, p. ej., https://erp.example.com. Su host se añade automáticamente a la lista de hosts permitidos de salida (allowConfigHosts). No puede estar vacío: sin él, todas las solicitudes se bloquean en silencio y no hacen nada."
         },
         "authType": {
           "title": "Tipo de autenticación"
         },
         "authToken": {
-          "title": "Token / clave de API"
+          "title": "Token / clave de API",
+          "description": "Token Bearer o clave de API (según authType). Se enmascara como ***."
         },
         "apiKeyHeader": {
-          "title": "Encabezado de clave de API"
+          "title": "Encabezado de clave de API",
+          "description": "Nombre del encabezado que se usa cuando authType=apikey."
         },
         "respondInGroups": {
           "title": "Responder en grupos"
@@ -122,7 +130,8 @@
           "title": "Enfriamiento (segundos)"
         },
         "actions": {
-          "title": "Acciones (array JSON)"
+          "title": "Acciones (array JSON)",
+          "description": "Array JSON de acciones. Ejemplo: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Se analiza en tiempo de configuración. Los valores dentro de request.headers NO se enmascaran: este campo guarda todas las acciones como una sola cadena JSON, y marcarlo como secreto ocultaría las propias definiciones de las acciones, así que GET /plugins devuelve en texto plano todo lo que se escriba en un encabezado de acción. Pon las credenciales en «Token / clave de API»."
         }
       }
     },
@@ -131,16 +140,19 @@
       "description": "Déclenche des requêtes API REST sécurisées depuis des commandes WhatsApp et affiche les réponses JSON dans le chat.",
       "config": {
         "baseUrl": {
-          "title": "URL de base"
+          "title": "URL de base",
+          "description": "Origine HTTPS, par exemple https://erp.example.com. Son hôte est ajouté automatiquement à la liste des hôtes autorisés en sortie (allowConfigHosts). Ne doit pas être vide : sans cette valeur, chaque requête devient silencieusement une opération sans effet."
         },
         "authType": {
           "title": "Type d'authentification"
         },
         "authToken": {
-          "title": "Jeton / clé API"
+          "title": "Jeton / clé API",
+          "description": "Jeton Bearer ou clé API (selon authType). Valeur masquée (***)."
         },
         "apiKeyHeader": {
-          "title": "En-tête de clé API"
+          "title": "En-tête de clé API",
+          "description": "Nom de l'en-tête à utiliser lorsque authType=apikey."
         },
         "respondInGroups": {
           "title": "Répondre dans les groupes"
@@ -152,7 +164,8 @@
           "title": "Temps de recharge (secondes)"
         },
         "actions": {
-          "title": "Actions (tableau JSON)"
+          "title": "Actions (tableau JSON)",
+          "description": "Tableau JSON d'actions. Exemple : [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Analysé au moment de la configuration. Les valeurs de request.headers ne sont PAS masquées : ce champ contient toutes les actions sous la forme d'une seule chaîne JSON, et le marquer comme secret masquerait les définitions d'actions elles-mêmes ; tout ce qui est saisi dans un en-tête d'action est donc renvoyé en clair par GET /plugins. Placez les identifiants dans « Jeton / clé API »."
         }
       }
     },
@@ -161,16 +174,19 @@
       "description": "Esegue richieste sicure a API REST dai comandi WhatsApp e mostra le risposte JSON nella chat.",
       "config": {
         "baseUrl": {
-          "title": "URL di base"
+          "title": "URL di base",
+          "description": "Origine HTTPS, ad es. https://erp.example.com. Il suo host viene aggiunto automaticamente all'elenco degli host consentiti in uscita (allowConfigHosts). Il campo non può essere vuoto: senza questo valore ogni richiesta diventa silenziosamente un'operazione nulla."
         },
         "authType": {
           "title": "Tipo di autenticazione"
         },
         "authToken": {
-          "title": "Token / chiave API"
+          "title": "Token / chiave API",
+          "description": "Token Bearer o chiave API (in base a authType). Valore mascherato (***)."
         },
         "apiKeyHeader": {
-          "title": "Header della chiave API"
+          "title": "Header della chiave API",
+          "description": "Nome dell'header da usare quando authType=apikey."
         },
         "respondInGroups": {
           "title": "Rispondi nei gruppi"
@@ -182,7 +198,8 @@
           "title": "Tempo di attesa (secondi)"
         },
         "actions": {
-          "title": "Azioni (array JSON)"
+          "title": "Azioni (array JSON)",
+          "description": "Array JSON di azioni. Esempio: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Analizzato al momento della configurazione. I valori in request.headers NON sono mascherati: questo campo contiene tutte le azioni come un'unica stringa JSON e contrassegnarlo come segreto nasconderebbe le definizioni stesse delle azioni, quindi tutto ciò che viene inserito nell'header di un'azione viene restituito in chiaro da GET /plugins. Inserisci le credenziali in “Token / chiave API”."
         }
       }
     },
@@ -191,16 +208,19 @@
       "description": "يشغّل طلبات REST API آمنة من أوامر WhatsApp ويعرض استجابات JSON في المحادثة.",
       "config": {
         "baseUrl": {
-          "title": "الرابط الأساسي"
+          "title": "الرابط الأساسي",
+          "description": "أصل HTTPS، مثل https://erp.example.com. يُضاف مضيفه تلقائياً إلى قائمة السماح للطلبات الصادرة (allowConfigHosts). يجب ألا يكون فارغاً؛ فبدونه تُحجَب كل عملية جلب بصمت وتتحول إلى عملية لا تفعل شيئاً."
         },
         "authType": {
           "title": "نوع المصادقة"
         },
         "authToken": {
-          "title": "الرمز / مفتاح API"
+          "title": "الرمز / مفتاح API",
+          "description": "رمز Bearer أو مفتاح API (بحسب authType). يظهر مخفياً بالشكل ***."
         },
         "apiKeyHeader": {
-          "title": "ترويسة مفتاح API"
+          "title": "ترويسة مفتاح API",
+          "description": "اسم الترويسة المستخدمة عندما يكون authType=apikey."
         },
         "respondInGroups": {
           "title": "الرد في المجموعات"
@@ -212,7 +232,8 @@
           "title": "فترة التهدئة (بالثواني)"
         },
         "actions": {
-          "title": "الإجراءات (مصفوفة JSON)"
+          "title": "الإجراءات (مصفوفة JSON)",
+          "description": "مصفوفة JSON من الإجراءات. مثال: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. تُحلَّل عند ضبط الإعدادات. القيم داخل request.headers لا تُخفى إطلاقاً: فهذا الحقل يحمل كل الإجراءات كسلسلة JSON واحدة، وتعليمه كسرّي سيُخفي تعريفات الإجراءات نفسها، لذا فإن أي شيء يُكتَب في ترويسة إجراء يُعيده GET /plugins كنص صريح. ضع بيانات الاعتماد في «الرمز / مفتاح API»."
         }
       }
     },
@@ -221,16 +242,19 @@
       "description": "מפעיל בקשות REST API בטוחות מפקודות WhatsApp ומציג תגובות JSON חזרה בצ'אט.",
       "config": {
         "baseUrl": {
-          "title": "כתובת בסיס"
+          "title": "כתובת בסיס",
+          "description": "כתובת מקור HTTPS, לדוגמה https://erp.example.com. המארח שלה נוסף אוטומטית לרשימת ההיתרים לבקשות יוצאות (allowConfigHosts). השדה חייב להכיל ערך: בלעדיו כל בקשה נחסמת בשקט והופכת לפעולה שאינה עושה דבר."
         },
         "authType": {
           "title": "סוג אימות"
         },
         "authToken": {
-          "title": "אסימון / מפתח API"
+          "title": "אסימון / מפתח API",
+          "description": "אסימון Bearer או מפתח API (לפי authType). הערך מוסתר ומוצג כ-***."
         },
         "apiKeyHeader": {
-          "title": "כותרת מפתח API"
+          "title": "כותרת מפתח API",
+          "description": "שם הכותרת שבה יש להשתמש כאשר authType=apikey."
         },
         "respondInGroups": {
           "title": "השב בקבוצות"
@@ -242,7 +266,8 @@
           "title": "צינון (שניות)"
         },
         "actions": {
-          "title": "פעולות (מערך JSON)"
+          "title": "פעולות (מערך JSON)",
+          "description": "מערך JSON של פעולות. דוגמה: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. מנותח בזמן ההגדרה. ערכים בתוך request.headers אינם מוסתרים כלל: השדה הזה מחזיק את כל הפעולות כמחרוזת JSON אחת, וסימונו כסודי היה מסתיר את הגדרות הפעולות עצמן, ולכן כל מה שמוקלד בכותרת של פעולה מוחזר כטקסט גלוי על ידי GET /plugins. את פרטי ההזדהות יש להזין בשדה \"אסימון / מפתח API\"."
         }
       }
     },
@@ -251,16 +276,19 @@
       "description": "WhatsApp కమాండ్‌ల నుండి సురక్షిత REST API అభ్యర్థనలను ట్రిగర్ చేసి, JSON ప్రతిస్పందనలను చాట్‌లో చూపిస్తుంది.",
       "config": {
         "baseUrl": {
-          "title": "బేస్ URL"
+          "title": "బేస్ URL",
+          "description": "HTTPS ఆరిజిన్ (ఉదా. https://erp.example.com). దీని హోస్ట్ ఆటోమేటిక్‌గా అవుట్‌బౌండ్ అనుమతి జాబితాలో (allowConfigHosts) చేరుతుంది. ఇది ఖాళీగా ఉండకూడదు; అది లేకుంటే ప్రతి fetch నిశ్శబ్దంగా నిలిపివేయబడి ఏమీ చేయదు (no-op)."
         },
         "authType": {
           "title": "ప్రామాణీకరణ రకం"
         },
         "authToken": {
-          "title": "టోకెన్ / API కీ"
+          "title": "టోకెన్ / API కీ",
+          "description": "Bearer టోకెన్ లేదా API కీ (authType ప్రకారం). *** గా మాస్క్ చేయబడుతుంది."
         },
         "apiKeyHeader": {
-          "title": "API కీ హెడర్"
+          "title": "API కీ హెడర్",
+          "description": "authType=apikey అయినప్పుడు ఉపయోగించే హెడర్ పేరు."
         },
         "respondInGroups": {
           "title": "గ్రూపులలో స్పందించు"
@@ -272,7 +300,8 @@
           "title": "కూల్‌డౌన్ (సెకన్లు)"
         },
         "actions": {
-          "title": "చర్యలు (JSON శ్రేణి)"
+          "title": "చర్యలు (JSON శ్రేణి)",
+          "description": "చర్యల JSON శ్రేణి. ఉదాహరణ: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. కాన్ఫిగరేషన్ సమయంలో పార్స్ చేయబడుతుంది. request.headers లోని విలువలు అస్సలు మాస్క్ చేయబడవు: ఈ ఫీల్డ్ అన్ని చర్యలను ఒకే JSON స్ట్రింగ్‌గా ఉంచుతుంది, దీన్ని రహస్యంగా గుర్తిస్తే చర్యల నిర్వచనాలే దాగిపోతాయి; కాబట్టి ఏదైనా చర్య హెడర్‌లో టైప్ చేసినదంతా GET /plugins ద్వారా సాదా టెక్స్ట్‌గా తిరిగి వస్తుంది. క్రెడెన్షియల్స్‌ను 'టోకెన్ / API కీ' లో ఉంచండి."
         }
       }
     },
@@ -281,16 +310,19 @@
       "description": "从 WhatsApp 命令触发安全的 REST API 请求，并将 JSON 响应展示回聊天中。",
       "config": {
         "baseUrl": {
-          "title": "基础 URL"
+          "title": "基础 URL",
+          "description": "HTTPS 源地址，例如 https://erp.example.com。其主机会自动加入出站允许列表（allowConfigHosts）。不能为空：否则每次请求都会被静默拦截，成为空操作。"
         },
         "authType": {
           "title": "认证类型"
         },
         "authToken": {
-          "title": "令牌 / API 密钥"
+          "title": "令牌 / API 密钥",
+          "description": "Bearer 令牌或 API 密钥（取决于 authType）。以 *** 掩码显示。"
         },
         "apiKeyHeader": {
-          "title": "API 密钥请求头"
+          "title": "API 密钥请求头",
+          "description": "authType=apikey 时使用的请求头名称。"
         },
         "respondInGroups": {
           "title": "在群组中回复"
@@ -302,7 +334,8 @@
           "title": "冷却时间（秒）"
         },
         "actions": {
-          "title": "动作（JSON 数组）"
+          "title": "动作（JSON 数组）",
+          "description": "动作的 JSON 数组。示例：[{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]。在配置时解析。请注意，request.headers 中的值并不会被掩码：此字段把所有动作保存为同一个 JSON 字符串，若将其标记为机密，就会连动作定义本身也一并隐藏，因此在动作请求头中填写的任何内容，都会由 GET /plugins 以明文返回。凭据请填写在“令牌 / API 密钥”中。"
         }
       }
     },
@@ -311,16 +344,19 @@
       "description": "從 WhatsApp 指令觸發安全的 REST API 請求，並將 JSON 回應顯示回對話中。",
       "config": {
         "baseUrl": {
-          "title": "基礎 URL"
+          "title": "基礎 URL",
+          "description": "HTTPS 來源網址，例如 https://erp.example.com。其主機會自動加入出站允許清單（allowConfigHosts）。不可留空：否則每次請求都會被靜默攔截，變成空操作。"
         },
         "authType": {
           "title": "認證類型"
         },
         "authToken": {
-          "title": "權杖 / API 金鑰"
+          "title": "權杖 / API 金鑰",
+          "description": "Bearer 權杖或 API 金鑰（視乎 authType 而定）。以 *** 遮蔽顯示。"
         },
         "apiKeyHeader": {
-          "title": "API 金鑰標頭"
+          "title": "API 金鑰標頭",
+          "description": "authType=apikey 時使用的標頭名稱。"
         },
         "respondInGroups": {
           "title": "在群組中回覆"
@@ -332,7 +368,8 @@
           "title": "冷卻時間（秒）"
         },
         "actions": {
-          "title": "動作（JSON 陣列）"
+          "title": "動作（JSON 陣列）",
+          "description": "動作的 JSON 陣列。範例：[{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]。於設定時解析。請注意，request.headers 內的值並不會被遮蔽：此欄位把所有動作儲存為同一個 JSON 字串，若將它標記為機密，連動作定義本身亦會一併隱藏，因此在動作標頭中輸入的任何內容，都會由 GET /plugins 以明文傳回。請將憑證放在「權杖 / API 金鑰」中。"
         }
       }
     },
@@ -341,16 +378,19 @@
       "description": "WhatsApp कमांड्स से सुरक्षित REST API अनुरोधों को ट्रिगर करता है और JSON रिस्पॉन्स को वापस चैट में रेंडर करता है।",
       "config": {
         "baseUrl": {
-          "title": "बेस URL"
+          "title": "बेस URL",
+          "description": "HTTPS ओरिजिन (जैसे https://erp.example.com)। इसका होस्ट अपने-आप आउटबाउंड अनुमति-सूची (allowConfigHosts) में जुड़ जाता है। यह खाली नहीं होना चाहिए; इसके बिना हर fetch चुपचाप रोक दिया जाता है और कुछ नहीं करता (no-op)।"
         },
         "authType": {
           "title": "प्रमाणीकरण प्रकार"
         },
         "authToken": {
-          "title": "टोकन / API कुंजी"
+          "title": "टोकन / API कुंजी",
+          "description": "Bearer टोकन या API कुंजी (authType के अनुसार)। *** के रूप में मास्क किया जाता है।"
         },
         "apiKeyHeader": {
-          "title": "API कुंजी हेडर"
+          "title": "API कुंजी हेडर",
+          "description": "authType=apikey होने पर इस्तेमाल होने वाले हेडर का नाम।"
         },
         "respondInGroups": {
           "title": "ग्रुप चैट्स में रिप्लाई करें"
@@ -362,7 +402,8 @@
           "title": "कूलडाउन (सेकंड)"
         },
         "actions": {
-          "title": "एक्शन्स (JSON ऐरे)"
+          "title": "एक्शन्स (JSON ऐरे)",
+          "description": "एक्शन्स का JSON ऐरे। उदाहरण: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]। कॉन्फ़िगरेशन के समय पार्स किया जाता है। request.headers के अंदर के मान बिल्कुल भी मास्क नहीं किए जाते: यह फ़ील्ड सभी एक्शन्स को एक ही JSON स्ट्रिंग के रूप में रखता है, और इसे सीक्रेट चिह्नित करने पर एक्शन्स की परिभाषाएँ ही छिप जाएँगी, इसलिए किसी एक्शन हेडर में टाइप की गई कोई भी चीज़ GET /plugins द्वारा सादे टेक्स्ट में लौटाई जाती है। क्रेडेंशियल्स 'टोकन / API कुंजी' में रखें।"
         }
       }
     },
@@ -371,16 +412,19 @@
       "description": "Führt sichere REST-Anfragen aus WhatsApp-Befehlen aus und sendet die JSON-Ergebnisse zurück.",
       "config": {
         "baseUrl": {
-          "title": "Basis-URL"
+          "title": "Basis-URL",
+          "description": "HTTPS-Ursprung, z. B. https://erp.example.com. Der zugehörige Host wird automatisch zur Zulassungsliste für ausgehende Verbindungen (allowConfigHosts) hinzugefügt. Darf nicht leer sein: Ohne diesen Wert wird jeder Abruf stillschweigend unterbunden und bewirkt nichts."
         },
         "authType": {
           "title": "Authentifizierungstyp"
         },
         "authToken": {
-          "title": "Token / API-Schlüssel"
+          "title": "Token / API-Schlüssel",
+          "description": "Bearer-Token oder API-Schlüssel (je nach authType). Wird als *** maskiert."
         },
         "apiKeyHeader": {
-          "title": "API-Schlüssel-Header"
+          "title": "API-Schlüssel-Header",
+          "description": "Name des Headers, der bei authType=apikey verwendet wird."
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten"
@@ -392,7 +436,8 @@
           "title": "Wartezeit (Sekunden)"
         },
         "actions": {
-          "title": "Aktionen (JSON-Array)"
+          "title": "Aktionen (JSON-Array)",
+          "description": "JSON-Array mit Aktionen. Beispiel: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Wird beim Konfigurieren geparst. Werte in request.headers werden NICHT maskiert: Dieses Feld enthält alle Aktionen als einen einzigen JSON-String, und es als geheim zu markieren, würde die Aktionsdefinitionen selbst verbergen. Daher gibt GET /plugins alles, was in einen Aktions-Header eingegeben wird, im Klartext zurück. Tragen Sie Zugangsdaten unter „Token / API-Schlüssel“ ein."
         }
       }
     },
@@ -401,16 +446,19 @@
       "description": "WhatsApp komutlarından güvenli REST istekleri çalıştırır ve JSON sonuçlarını sohbete gönderir.",
       "config": {
         "baseUrl": {
-          "title": "Temel URL adresi"
+          "title": "Temel URL adresi",
+          "description": "HTTPS adresi (origin), örneğin https://erp.example.com. Bu adresin sunucusu giden bağlantı izin listesine (allowConfigHosts) otomatik olarak eklenir. Boş bırakılmamalıdır: bu değer olmadan her istek sessizce engellenir ve hiçbir şey yapmaz."
         },
         "authType": {
           "title": "Kimlik doğrulama türü"
         },
         "authToken": {
-          "title": "Belirteç / API anahtarı"
+          "title": "Belirteç / API anahtarı",
+          "description": "Bearer belirteci veya API anahtarı (authType değerine göre). *** olarak maskelenir."
         },
         "apiKeyHeader": {
-          "title": "API anahtarı başlığı"
+          "title": "API anahtarı başlığı",
+          "description": "authType=apikey olduğunda kullanılacak başlık adı."
         },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla"
@@ -422,7 +470,8 @@
           "title": "Bekleme süresi (saniye)"
         },
         "actions": {
-          "title": "Eylemler (JSON dizisi)"
+          "title": "Eylemler (JSON dizisi)",
+          "description": "Eylemlerden oluşan JSON dizisi. Örnek: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Yapılandırma sırasında ayrıştırılır. request.headers içindeki değerler MASKELENMEZ: bu alan tüm eylemleri tek bir JSON metni olarak tutar ve alanı gizli olarak işaretlemek eylem tanımlarının kendisini de gizler; bu yüzden bir eylem başlığına yazılan her şey GET /plugins tarafından düz metin olarak döndürülür. Kimlik bilgilerini “Belirteç / API anahtarı” alanına girin."
         }
       }
     },
@@ -431,16 +480,19 @@
       "description": "Executa requisições REST seguras a partir de comandos do WhatsApp e envia os resultados JSON à conversa.",
       "config": {
         "baseUrl": {
-          "title": "URL base"
+          "title": "URL base",
+          "description": "Origem HTTPS, ex.: https://erp.example.com. O host dessa origem é adicionado automaticamente à lista de hosts de saída permitidos (allowConfigHosts). Não pode ficar vazia: sem ela, toda requisição é bloqueada silenciosamente e não faz nada."
         },
         "authType": {
           "title": "Tipo de autenticação"
         },
         "authToken": {
-          "title": "Token / chave da API"
+          "title": "Token / chave da API",
+          "description": "Token Bearer ou chave da API (conforme authType). Mascarado como ***."
         },
         "apiKeyHeader": {
-          "title": "Cabeçalho da chave da API"
+          "title": "Cabeçalho da chave da API",
+          "description": "Nome do cabeçalho a ser usado quando authType=apikey."
         },
         "respondInGroups": {
           "title": "Responder também em grupos"
@@ -452,7 +504,8 @@
           "title": "Intervalo (segundos)"
         },
         "actions": {
-          "title": "Ações (array JSON)"
+          "title": "Ações (array JSON)",
+          "description": "Array JSON de ações. Exemplo: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Analisado em tempo de configuração. Os valores dentro de request.headers NÃO são mascarados: este campo guarda todas as ações como uma única string JSON, e marcá-lo como secreto ocultaria as próprias definições das ações; por isso, tudo o que for digitado em um cabeçalho de ação é retornado em texto puro por GET /plugins. Coloque as credenciais em “Token / chave da API”."
         }
       }
     },
@@ -461,16 +514,19 @@
       "description": "WhatsApp 명령으로 안전한 REST 요청을 실행하고 JSON 결과를 채팅으로 보냅니다.",
       "config": {
         "baseUrl": {
-          "title": "기본 URL"
+          "title": "기본 URL",
+          "description": "HTTPS 원본 주소입니다. 예: https://erp.example.com. 해당 호스트는 아웃바운드 허용 목록(allowConfigHosts)에 자동으로 추가됩니다. 반드시 입력해야 합니다. 비어 있으면 모든 요청이 아무 알림 없이 차단되어 아무 동작도 하지 않습니다."
         },
         "authType": {
           "title": "인증 유형"
         },
         "authToken": {
-          "title": "토큰 / API 키"
+          "title": "토큰 / API 키",
+          "description": "Bearer 토큰 또는 API 키입니다(authType에 따름). ***로 마스킹됩니다."
         },
         "apiKeyHeader": {
-          "title": "API 키 헤더"
+          "title": "API 키 헤더",
+          "description": "authType=apikey일 때 사용할 헤더 이름입니다."
         },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답"
@@ -482,7 +538,8 @@
           "title": "대기 시간 (초)"
         },
         "actions": {
-          "title": "작업 (JSON 배열)"
+          "title": "작업 (JSON 배열)",
+          "description": "작업의 JSON 배열입니다. 예: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. 설정 시점에 파싱됩니다. request.headers 안의 값은 '마스킹되지 않습니다'. 이 필드는 모든 작업을 하나의 JSON 문자열로 저장하며, 이를 비밀로 지정하면 작업 정의 자체가 가려지기 때문입니다. 따라서 작업 헤더에 입력한 모든 내용은 GET /plugins에서 평문으로 반환됩니다. 자격 증명은 \"토큰 / API 키\"에 넣으십시오."
         }
       }
     },
@@ -491,16 +548,19 @@
       "description": "Menjalankan permintaan REST yang aman dari perintah WhatsApp dan mengirim hasil JSON kembali ke chat.",
       "config": {
         "baseUrl": {
-          "title": "URL dasar"
+          "title": "URL dasar",
+          "description": "Asal HTTPS, misalnya https://erp.example.com. Host-nya otomatis ditambahkan ke daftar host keluar yang diizinkan (allowConfigHosts). Wajib diisi; tanpa nilai ini, setiap permintaan diam-diam ditahan sehingga tidak melakukan apa pun."
         },
         "authType": {
           "title": "Jenis autentikasi"
         },
         "authToken": {
-          "title": "Token / kunci API"
+          "title": "Token / kunci API",
+          "description": "Token Bearer atau kunci API (sesuai authType). Disamarkan menjadi ***."
         },
         "apiKeyHeader": {
-          "title": "Header kunci API"
+          "title": "Header kunci API",
+          "description": "Nama header yang digunakan saat authType=apikey."
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup"
@@ -512,7 +572,8 @@
           "title": "Jeda (detik)"
         },
         "actions": {
-          "title": "Aksi (array JSON)"
+          "title": "Aksi (array JSON)",
+          "description": "Array JSON berisi aksi. Contoh: [{\"id\":\"check-order\",\"match\":{\"type\":\"prefix\",\"value\":\"cek-order \"},\"request\":{\"method\":\"GET\",\"path\":\"/orders/{{args.0}}\"},\"replyTemplate\":\"Order {{response.orderId}}: {{response.status}}\"}]. Diurai pada waktu konfigurasi. Nilai di dalam request.headers TIDAK disamarkan: kolom ini menyimpan semua aksi sebagai satu string JSON, dan menandainya sebagai rahasia akan menyembunyikan definisi aksi itu sendiri, sehingga apa pun yang diketik di header aksi dikembalikan sebagai teks biasa oleh GET /plugins. Simpan kredensial di \"Token / kunci API\"."
         }
       }
     }

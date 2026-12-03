@@ -82,10 +82,12 @@
       "description": "Registra eventos de mensajes de WhatsApp en una hoja de Google Sheets mediante una cuenta de servicio.",
       "config": {
         "serviceAccountJson": {
-          "title": "JSON de cuenta de servicio"
+          "title": "JSON de cuenta de servicio",
+          "description": "JSON completo de la clave de la cuenta de servicio. Comparte la hoja de destino con el client_email de esta cuenta (Editor)."
         },
         "spreadsheetId": {
-          "title": "ID de hoja de cálculo"
+          "title": "ID de hoja de cálculo",
+          "description": "El ID que aparece en la URL de la hoja: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Nombre de la pestaña"
@@ -103,10 +105,12 @@
       "description": "Enregistre les événements de messages WhatsApp dans une feuille Google Sheets via un compte de service.",
       "config": {
         "serviceAccountJson": {
-          "title": "JSON du compte de service"
+          "title": "JSON du compte de service",
+          "description": "JSON complet de la clé du compte de service. Partagez la feuille cible avec le client_email de ce compte (en tant qu'éditeur)."
         },
         "spreadsheetId": {
-          "title": "ID de la feuille de calcul"
+          "title": "ID de la feuille de calcul",
+          "description": "L'ID figurant dans l'URL de la feuille : /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Nom de l'onglet"
@@ -124,10 +128,12 @@
       "description": "Registra gli eventi dei messaggi WhatsApp in un foglio Google Sheets tramite un account di servizio.",
       "config": {
         "serviceAccountJson": {
-          "title": "JSON dell'account di servizio"
+          "title": "JSON dell'account di servizio",
+          "description": "JSON completo della chiave dell'account di servizio. Condividi il foglio di destinazione con il client_email di questo account (come editor)."
         },
         "spreadsheetId": {
-          "title": "ID del foglio di calcolo"
+          "title": "ID del foglio di calcolo",
+          "description": "L'ID presente nell'URL del foglio: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Nome della scheda"
@@ -145,10 +151,12 @@
       "description": "يسجّل أحداث رسائل WhatsApp في جدول بيانات Google Sheets عبر حساب خدمة.",
       "config": {
         "serviceAccountJson": {
-          "title": "JSON حساب الخدمة"
+          "title": "JSON حساب الخدمة",
+          "description": "مفتاح حساب الخدمة الكامل بصيغة JSON. شارك جدول البيانات المستهدف مع client_email الخاص بهذا الحساب (بصلاحية محرِّر)."
         },
         "spreadsheetId": {
-          "title": "معرّف جدول البيانات"
+          "title": "معرّف جدول البيانات",
+          "description": "المعرّف الموجود في رابط جدول البيانات: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "اسم علامة التبويب"
@@ -166,10 +174,12 @@
       "description": "מתעד אירועי הודעות WhatsApp בגיליון Google Sheets דרך חשבון שירות.",
       "config": {
         "serviceAccountJson": {
-          "title": "JSON של חשבון השירות"
+          "title": "JSON של חשבון השירות",
+          "description": "מפתח חשבון השירות המלא בפורמט JSON. יש לשתף את גיליון היעד עם ה-client_email של החשבון הזה (בהרשאת עורך)."
         },
         "spreadsheetId": {
-          "title": "מזהה הגיליון"
+          "title": "מזהה הגיליון",
+          "description": "המזהה מכתובת הגיליון: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "שם הלשונית"
@@ -187,10 +197,12 @@
       "description": "సర్వీస్ అకౌంట్ ద్వారా WhatsApp సందేశ ఈవెంట్‌లను Google Sheets లో నమోదు చేస్తుంది.",
       "config": {
         "serviceAccountJson": {
-          "title": "సర్వీస్ అకౌంట్ JSON"
+          "title": "సర్వీస్ అకౌంట్ JSON",
+          "description": "పూర్తి సర్వీస్-అకౌంట్ కీ JSON. లక్ష్య షీట్‌ను ఈ అకౌంట్ client_email తో (Editor గా) షేర్ చేయండి."
         },
         "spreadsheetId": {
-          "title": "స్ప్రెడ్‌షీట్ ID"
+          "title": "స్ప్రెడ్‌షీట్ ID",
+          "description": "షీట్ URL లోని ID: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "షీట్ ట్యాబ్ పేరు"
@@ -208,10 +220,12 @@
       "description": "通过服务账号将 WhatsApp 消息事件记录到 Google Sheets。",
       "config": {
         "serviceAccountJson": {
-          "title": "服务账号 JSON"
+          "title": "服务账号 JSON",
+          "description": "完整的服务账号密钥 JSON。请将目标表格共享给此账号的 client_email（Editor 权限）。"
         },
         "spreadsheetId": {
-          "title": "电子表格 ID"
+          "title": "电子表格 ID",
+          "description": "表格 URL 中的 ID：/spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "工作表标签名称"
@@ -229,10 +243,12 @@
       "description": "透過服務帳號將 WhatsApp 訊息事件記錄到 Google Sheets。",
       "config": {
         "serviceAccountJson": {
-          "title": "服務帳號 JSON"
+          "title": "服務帳號 JSON",
+          "description": "完整的服務帳號金鑰 JSON。請將目標試算表與此帳號的 client_email 共用（Editor 權限）。"
         },
         "spreadsheetId": {
-          "title": "試算表 ID"
+          "title": "試算表 ID",
+          "description": "試算表網址中的 ID：/spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "工作表標籤名稱"
@@ -250,10 +266,12 @@
       "description": "सर्विस अकाउंट के माध्यम से WhatsApp संदेश इवेंट्स को Google Sheets में लॉग करता है।",
       "config": {
         "serviceAccountJson": {
-          "title": "सर्विस अकाउंट JSON"
+          "title": "सर्विस अकाउंट JSON",
+          "description": "पूरी सर्विस-अकाउंट कुंजी का JSON। लक्ष्य शीट को इस अकाउंट के client_email के साथ (Editor के रूप में) शेयर करें।"
         },
         "spreadsheetId": {
-          "title": "स्प्रेडशीट ID"
+          "title": "स्प्रेडशीट ID",
+          "description": "शीट URL से ली गई ID: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "शीट टैब नाम"
@@ -271,10 +289,12 @@
       "description": "Protokolliert WhatsApp-Nachrichtenereignisse über ein Dienstkonto in Google Sheets.",
       "config": {
         "serviceAccountJson": {
-          "title": "Dienstkonto (JSON)"
+          "title": "Dienstkonto (JSON)",
+          "description": "Vollständiger Dienstkontoschlüssel als JSON. Geben Sie die Zieltabelle für die client_email dieses Kontos frei (Editor)."
         },
         "spreadsheetId": {
-          "title": "Tabellen-ID"
+          "title": "Tabellen-ID",
+          "description": "Die ID aus der Tabellen-URL: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Tabellenblattname"
@@ -292,10 +312,12 @@
       "description": "WhatsApp mesaj olaylarını bir hizmet hesabıyla Google E-Tablolar dosyasına kaydeder.",
       "config": {
         "serviceAccountJson": {
-          "title": "Hizmet hesabı (JSON)"
+          "title": "Hizmet hesabı (JSON)",
+          "description": "Hizmet hesabı anahtarının tam JSON içeriği. Hedef e-tabloyu bu hesabın client_email adresiyle paylaşın (Editor)."
         },
         "spreadsheetId": {
-          "title": "E-tablo kimliği"
+          "title": "E-tablo kimliği",
+          "description": "E-tablo URL adresindeki kimlik: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Sayfa sekmesi adı"
@@ -313,10 +335,12 @@
       "description": "Registra eventos de mensagens do WhatsApp no Google Sheets usando uma conta de serviço.",
       "config": {
         "serviceAccountJson": {
-          "title": "Conta de serviço (JSON)"
+          "title": "Conta de serviço (JSON)",
+          "description": "JSON completo da chave da conta de serviço. Compartilhe a planilha de destino com o client_email desta conta (Editor)."
         },
         "spreadsheetId": {
-          "title": "ID da planilha"
+          "title": "ID da planilha",
+          "description": "O ID que aparece na URL da planilha: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Nome da aba"
@@ -334,10 +358,12 @@
       "description": "서비스 계정으로 WhatsApp 메시지 이벤트를 Google Sheets에 기록합니다.",
       "config": {
         "serviceAccountJson": {
-          "title": "서비스 계정 (JSON)"
+          "title": "서비스 계정 (JSON)",
+          "description": "서비스 계정 키 JSON 전체입니다. 대상 시트를 이 계정의 client_email과 공유하십시오(편집자)."
         },
         "spreadsheetId": {
-          "title": "스프레드시트 ID"
+          "title": "스프레드시트 ID",
+          "description": "시트 URL에 있는 ID입니다: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "시트 탭 이름"
@@ -355,10 +381,12 @@
       "description": "Mencatat peristiwa pesan WhatsApp ke Google Sheets menggunakan akun layanan.",
       "config": {
         "serviceAccountJson": {
-          "title": "Akun layanan (JSON)"
+          "title": "Akun layanan (JSON)",
+          "description": "JSON kunci akun layanan secara lengkap. Bagikan spreadsheet tujuan ke client_email akun ini (Editor)."
         },
         "spreadsheetId": {
-          "title": "ID spreadsheet"
+          "title": "ID spreadsheet",
+          "description": "ID dari URL spreadsheet: /spreadsheets/d/<ID>/edit"
         },
         "sheetTab": {
           "title": "Nama tab sheet"

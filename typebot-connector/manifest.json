@@ -96,25 +96,32 @@
       "description": "Ejecuta un flujo de Typebot como el cerebro de un bot de WhatsApp: los mensajes entrantes alimentan una sesión de chat de Typebot a través de la Chat API en vivo, y las respuestas del bot —texto, multimedia e inputs de opción numerada— se devuelven a WhatsApp. Inicia automáticamente cada chat, gestiona los pasos de subida de archivos y se reinicia cuando el flujo termina o tras un tiempo de inactividad. Se ejecuta en sandbox dentro del worker de plugins; no requiere URL pública ni webhook.",
       "config": {
         "apiHost": {
-          "title": "URL del host de Typebot"
+          "title": "URL del host de Typebot",
+          "description": "URL https pública de tu Typebot (Cloud https://typebot.io o una instalación autoalojada con dominio público). Su host se añade automáticamente a la lista de hosts permitidos de salida de este plugin. No se admiten hosts privados ni de LAN."
         },
         "publicId": {
-          "title": "ID público de Typebot"
+          "title": "ID público de Typebot",
+          "description": "El identificador público del bot publicado (en su configuración de Compartir). El bot debe estar publicado."
         },
         "apiToken": {
-          "title": "Token de API"
+          "title": "Token de API",
+          "description": "Solo es necesario para un bot restringido o de vista previa. Déjalo vacío para un bot público publicado."
         },
         "respondInGroups": {
-          "title": "Responder en chats de grupo"
+          "title": "Responder en chats de grupo",
+          "description": "Ejecuta el flujo también en chats de grupo. Cada remitente de un grupo tiene su propio flujo; las respuestas se envían citando el mensaje."
         },
         "sessionTimeoutMinutes": {
-          "title": "Reinicio por inactividad (minutos)"
+          "title": "Reinicio por inactividad (minutos)",
+          "description": "Si un chat permanece inactivo durante este tiempo, el siguiente mensaje inicia un flujo nuevo."
         },
         "passContactVariables": {
-          "title": "Pasar variables de contacto"
+          "title": "Pasar variables de contacto",
+          "description": "Envía al flujo el número, el nombre y el ID de chat del contacto como variables precargadas llamadas waNumber, waName y waChatId."
         },
         "mediaHost": {
-          "title": "Host de medios/subida"
+          "title": "Host de medios/subida",
+          "description": "Solo para versiones antiguas de Typebot autoalojado que suben archivos a un host S3/MinIO independiente. Déjalo vacío para Typebot main (proxy de subida en el mismo origen)."
         }
       }
     },
@@ -123,25 +130,32 @@
       "description": "Exécute un flux Typebot comme cerveau d'un bot WhatsApp : les messages entrants alimentent une session de chat Typebot via la Chat API en direct, et les réponses du bot — texte, médias et choix numérotés — sont renvoyées vers WhatsApp. Démarre automatiquement chaque chat, gère les étapes de téléversement de fichiers et se réinitialise à la fin du flux ou après un délai d'inactivité. S'exécute en sandbox dans le worker de plugins ; aucune URL publique ni webhook requis.",
       "config": {
         "apiHost": {
-          "title": "URL de l'hôte Typebot"
+          "title": "URL de l'hôte Typebot",
+          "description": "URL https publique de votre Typebot (Cloud https://typebot.io, ou installation auto-hébergée sur un domaine public). Son hôte est ajouté automatiquement à la liste des hôtes autorisés en sortie de ce plugin. Les hôtes privés/LAN ne sont pas pris en charge."
         },
         "publicId": {
-          "title": "ID public Typebot"
+          "title": "ID public Typebot",
+          "description": "L'identifiant public du bot publié (indiqué dans ses paramètres de partage). Le bot doit être publié."
         },
         "apiToken": {
-          "title": "Jeton API"
+          "title": "Jeton API",
+          "description": "Nécessaire uniquement pour un bot restreint ou en préversion. Laissez vide pour un bot public publié."
         },
         "respondInGroups": {
-          "title": "Répondre dans les chats de groupe"
+          "title": "Répondre dans les chats de groupe",
+          "description": "Exécuter aussi le flux dans les chats de groupe. Chaque expéditeur d'un groupe a son propre flux ; les réponses citent le message d'origine."
         },
         "sessionTimeoutMinutes": {
-          "title": "Réinitialisation après inactivité (minutes)"
+          "title": "Réinitialisation après inactivité (minutes)",
+          "description": "Si un chat reste inactif pendant cette durée, le message suivant lance un nouveau flux."
         },
         "passContactVariables": {
-          "title": "Transmettre les variables de contact"
+          "title": "Transmettre les variables de contact",
+          "description": "Transmettre au flux le numéro, le nom et l'ID de chat du contact sous forme de variables préremplies nommées waNumber, waName, waChatId."
         },
         "mediaHost": {
-          "title": "Hôte média/téléversement"
+          "title": "Hôte média/téléversement",
+          "description": "Uniquement pour les anciennes versions auto-hébergées de Typebot qui téléversent les fichiers vers un hôte S3/MinIO distinct. Laissez vide pour Typebot main (proxy de téléversement de même origine)."
         }
       }
     },
@@ -150,25 +164,32 @@
       "description": "Esegue un flusso Typebot come cervello di un bot WhatsApp: i messaggi in arrivo alimentano una sessione di chat Typebot tramite la Chat API live, e le risposte del bot — testo, media e scelte numerate — vengono rinviate a WhatsApp. Avvia automaticamente ogni chat, gestisce i passaggi di caricamento file e si reimposta quando il flusso termina o dopo un timeout di inattività. Eseguito in sandbox nel worker dei plugin; non richiede URL pubblico né webhook.",
       "config": {
         "apiHost": {
-          "title": "URL dell'host Typebot"
+          "title": "URL dell'host Typebot",
+          "description": "URL https pubblico del tuo Typebot (Cloud https://typebot.io, oppure un'installazione self-hosted su un dominio pubblico). Il suo host viene aggiunto automaticamente all'elenco degli host consentiti in uscita di questo plugin. Gli host privati/LAN non sono supportati."
         },
         "publicId": {
-          "title": "ID pubblico Typebot"
+          "title": "ID pubblico Typebot",
+          "description": "L'identificativo pubblico del bot pubblicato (indicato nelle sue impostazioni di condivisione). Il bot deve essere pubblicato."
         },
         "apiToken": {
-          "title": "Token API"
+          "title": "Token API",
+          "description": "Necessario solo per un bot con restrizioni o in anteprima. Lascia vuoto per un bot pubblico pubblicato."
         },
         "respondInGroups": {
-          "title": "Rispondi nelle chat di gruppo"
+          "title": "Rispondi nelle chat di gruppo",
+          "description": "Esegui il flusso anche nelle chat di gruppo. Ogni mittente in un gruppo ha il proprio flusso; le risposte citano il messaggio originale."
         },
         "sessionTimeoutMinutes": {
-          "title": "Reset per inattività (minuti)"
+          "title": "Reset per inattività (minuti)",
+          "description": "Se una chat resta inattiva per questo tempo, il messaggio successivo avvia un nuovo flusso."
         },
         "passContactVariables": {
-          "title": "Passa le variabili di contatto"
+          "title": "Passa le variabili di contatto",
+          "description": "Passa al flusso numero, nome e ID chat del contatto come variabili precompilate denominate waNumber, waName, waChatId."
         },
         "mediaHost": {
-          "title": "Host media/caricamento"
+          "title": "Host media/caricamento",
+          "description": "Solo per versioni self-hosted meno recenti di Typebot che caricano i file su un host S3/MinIO separato. Lascia vuoto per Typebot main (proxy di caricamento sulla stessa origine)."
         }
       }
     },
@@ -177,25 +198,32 @@
       "description": "يشغّل تدفق Typebot كعقل لبوت WhatsApp: تغذّي الرسائل الواردة جلسة دردشة Typebot عبر Chat API المباشرة، وتُعاد ردود البوت — نصوص ووسائط وخيارات مرقّمة — إلى WhatsApp. يبدأ كل محادثة تلقائيًا، ويتعامل مع خطوات رفع الملفات، ويعيد الضبط عند انتهاء التدفق أو بعد مهلة خمول. يعمل في بيئة معزولة داخل عامل الإضافات؛ لا يتطلب رابطًا عامًا أو webhook.",
       "config": {
         "apiHost": {
-          "title": "رابط مضيف Typebot"
+          "title": "رابط مضيف Typebot",
+          "description": "رابط https العام لـ Typebot الخاص بك (النسخة السحابية https://typebot.io، أو تثبيت مستضاف ذاتياً على نطاق عام). يُضاف مضيفه تلقائياً إلى قائمة السماح للطلبات الصادرة لهذه الإضافة. لا يُدعَم استخدام مضيف خاص أو مضيف على شبكة LAN."
         },
         "publicId": {
-          "title": "المعرّف العام لـ Typebot"
+          "title": "المعرّف العام لـ Typebot",
+          "description": "المعرّف العام للبوت المنشور (من إعدادات المشاركة الخاصة به). يجب أن يكون البوت منشوراً."
         },
         "apiToken": {
-          "title": "رمز API"
+          "title": "رمز API",
+          "description": "مطلوب فقط لبوت مقيَّد أو بوت معاينة. اتركه فارغاً لبوت عام منشور."
         },
         "respondInGroups": {
-          "title": "الرد في محادثات المجموعات"
+          "title": "الرد في محادثات المجموعات",
+          "description": "تشغيل التدفق في محادثات المجموعات أيضاً. يحصل كل مرسِل في المجموعة على تدفقه الخاص، وتُرسَل الردود بصيغة الاقتباس."
         },
         "sessionTimeoutMinutes": {
-          "title": "إعادة الضبط بعد الخمول (بالدقائق)"
+          "title": "إعادة الضبط بعد الخمول (بالدقائق)",
+          "description": "إذا ظلت المحادثة خاملة طوال هذه المدة، تبدأ الرسالة التالية تدفقاً جديداً."
         },
         "passContactVariables": {
-          "title": "تمرير متغيرات جهة الاتصال"
+          "title": "تمرير متغيرات جهة الاتصال",
+          "description": "إرسال رقم جهة الاتصال واسمها ومعرّف المحادثة إلى التدفق كمتغيرات معبّأة مسبقاً بالأسماء waNumber وwaName وwaChatId."
         },
         "mediaHost": {
-          "title": "مضيف الوسائط/الرفع"
+          "title": "مضيف الوسائط/الرفع",
+          "description": "فقط لإصدارات Typebot القديمة المستضافة ذاتياً التي ترفع الملفات إلى مضيف S3/MinIO منفصل. اتركه فارغاً مع Typebot main (وكيل رفع من الأصل نفسه)."
         }
       }
     },
@@ -204,25 +232,32 @@
       "description": "מריץ זרימת Typebot כמוח של בוט WhatsApp: הודעות נכנסות מזינות סשן צ'אט של Typebot דרך ה-Chat API החי, ותשובות הבוט — טקסט, מדיה ובחירות ממוספרות — נשלחות חזרה ל-WhatsApp. מתחיל כל צ'אט אוטומטית, מטפל בשלבי העלאת קבצים, ומתאפס כשהזרימה מסתיימת או לאחר פסק זמן חוסר פעילות. רץ בארגז חול בתוך עובד התוספים; לא נדרשת כתובת ציבורית או webhook.",
       "config": {
         "apiHost": {
-          "title": "כתובת המארח של Typebot"
+          "title": "כתובת המארח של Typebot",
+          "description": "כתובת https ציבורית של ה-Typebot שלך (גרסת הענן https://typebot.io, או התקנה באירוח עצמי על דומיין ציבורי). המארח שלה נוסף אוטומטית לרשימת ההיתרים לבקשות יוצאות של התוסף הזה. מארחים פרטיים או מארחי LAN אינם נתמכים."
         },
         "publicId": {
-          "title": "מזהה ציבורי של Typebot"
+          "title": "מזהה ציבורי של Typebot",
+          "description": "המזהה הציבורי של הבוט שפורסם (מהגדרות השיתוף שלו). הבוט חייב להיות מפורסם."
         },
         "apiToken": {
-          "title": "אסימון API"
+          "title": "אסימון API",
+          "description": "נדרש רק לבוט מוגבל או לבוט בתצוגה מקדימה. יש להשאיר ריק עבור בוט ציבורי שפורסם."
         },
         "respondInGroups": {
-          "title": "השב בצ'אטים קבוצתיים"
+          "title": "השב בצ'אטים קבוצתיים",
+          "description": "הרצת הזרימה גם בצ'אטים קבוצתיים. כל שולח בקבוצה מקבל זרימה משלו; התשובות נשלחות עם ציטוט."
         },
         "sessionTimeoutMinutes": {
-          "title": "איפוס חוסר פעילות (דקות)"
+          "title": "איפוס חוסר פעילות (דקות)",
+          "description": "אם צ'אט לא פעיל במשך הזמן הזה, ההודעה הבאה מתחילה זרימה חדשה."
         },
         "passContactVariables": {
-          "title": "העבר משתני איש קשר"
+          "title": "העבר משתני איש קשר",
+          "description": "שליחת המספר/השם/מזהה הצ'אט של איש הקשר לזרימה כמשתנים ממולאים מראש בשמות waNumber, waName, waChatId."
         },
         "mediaHost": {
-          "title": "מארח מדיה/העלאה"
+          "title": "מארח מדיה/העלאה",
+          "description": "רק לגרסאות ישנות של Typebot באירוח עצמי שמעלות קבצים למארח S3/MinIO נפרד. יש להשאיר ריק עבור Typebot main (פרוקסי העלאה מאותו מקור)."
         }
       }
     },
@@ -231,25 +266,32 @@
       "description": "Typebot ఫ్లోను WhatsApp బాట్ యొక్క మెదడుగా నడుపుతుంది: ఇన్‌బౌండ్ సందేశాలు లైవ్ Chat API ద్వారా Typebot చాట్ సెషన్‌ను నడుపుతాయి, మరియు బాట్ ప్రత్యుత్తరాలు — టెక్స్ట్, మీడియా మరియు సంఖ్యా-ఎంపిక ఇన్‌పుట్‌లు — తిరిగి WhatsApp కు పంపబడతాయి. ప్రతి చాట్‌ను స్వయంచాలకంగా ప్రారంభిస్తుంది, ఫైల్-అప్‌లోడ్ దశలను నిర్వహిస్తుంది, మరియు ఫ్లో ముగిసినప్పుడు లేదా ఐడిల్ టైమ్‌అవుట్ తర్వాత రీసెట్ అవుతుంది. ప్లగిన్ వర్కర్‌లో శ్యాండ్‌బాక్స్‌లో నడుస్తుంది; పబ్లిక్ URL లేదా webhook అవసరం లేదు.",
       "config": {
         "apiHost": {
-          "title": "Typebot హోస్ట్ URL"
+          "title": "Typebot హోస్ట్ URL",
+          "description": "మీ Typebot యొక్క పబ్లిక్ https URL (Cloud: https://typebot.io, లేదా పబ్లిక్ డొమైన్‌లో సెల్ఫ్-హోస్ట్ చేసిన ఇన్‌స్టాలేషన్). దీని హోస్ట్ ఆటోమేటిక్‌గా ఈ ప్లగిన్ అవుట్‌బౌండ్ అనుమతి జాబితాలో చేరుతుంది. ప్రైవేట్/LAN హోస్ట్‌లకు మద్దతు లేదు."
         },
         "publicId": {
-          "title": "Typebot పబ్లిక్ ID"
+          "title": "Typebot పబ్లిక్ ID",
+          "description": "పబ్లిష్ చేసిన బాట్ యొక్క పబ్లిక్ ఐడెంటిఫైయర్ (దాని Share సెట్టింగ్‌ల నుంచి). బాట్ తప్పనిసరిగా పబ్లిష్ అయి ఉండాలి."
         },
         "apiToken": {
-          "title": "API టోకెన్"
+          "title": "API టోకెన్",
+          "description": "పరిమితం చేసిన లేదా ప్రివ్యూ బాట్‌కు మాత్రమే అవసరం. పబ్లిక్‌గా పబ్లిష్ చేసిన బాట్‌కు ఖాళీగా వదిలేయండి."
         },
         "respondInGroups": {
-          "title": "గ్రూప్ చాట్‌లలో స్పందించు"
+          "title": "గ్రూప్ చాట్‌లలో స్పందించు",
+          "description": "గ్రూప్ చాట్‌లలో కూడా ఫ్లోను నడుపుతుంది. గ్రూప్‌లో పంపే ప్రతి ఒక్కరికీ వారి సొంత ఫ్లో ఉంటుంది; జవాబులు కోట్ చేసి పంపబడతాయి."
         },
         "sessionTimeoutMinutes": {
-          "title": "ఐడిల్ రీసెట్ (నిమిషాలు)"
+          "title": "ఐడిల్ రీసెట్ (నిమిషాలు)",
+          "description": "ఒక చాట్ ఇంత సేపు ఐడిల్‌గా ఉంటే, తదుపరి సందేశం కొత్త ఫ్లోను ప్రారంభిస్తుంది."
         },
         "passContactVariables": {
-          "title": "కాంటాక్ట్ వేరియబుల్‌లను పంపు"
+          "title": "కాంటాక్ట్ వేరియబుల్‌లను పంపు",
+          "description": "కాంటాక్ట్ నంబర్/పేరు/చాట్ ID ని waNumber, waName, waChatId అనే ముందుగా నింపిన వేరియబుల్‌లుగా ఫ్లోకు పంపుతుంది."
         },
         "mediaHost": {
-          "title": "మీడియా/అప్‌లోడ్ హోస్ట్"
+          "title": "మీడియా/అప్‌లోడ్ హోస్ట్",
+          "description": "ఫైళ్లను వేరే S3/MinIO హోస్ట్‌కు అప్‌లోడ్ చేసే పాత సెల్ఫ్-హోస్ట్ Typebot కోసం మాత్రమే. Typebot main (అదే ఆరిజిన్ అప్‌లోడ్ ప్రాక్సీ) కోసం ఖాళీగా వదిలేయండి."
         }
       }
     },
@@ -258,25 +300,32 @@
       "description": "将 Typebot 流程作为 WhatsApp 机器人的大脑运行：传入消息通过实时 Chat API 驱动 Typebot 聊天会话，机器人的回复——文本、媒体和编号选项输入——被发送回 WhatsApp。自动开始每个会话，处理文件上传步骤，并在流程结束或空闲超时后重置。在插件工作器中以沙箱方式运行；无需公共 URL 或 webhook。",
       "config": {
         "apiHost": {
-          "title": "Typebot 主机 URL"
+          "title": "Typebot 主机 URL",
+          "description": "你的 Typebot 的公网 https URL（云端版 https://typebot.io，或使用公网域名的自托管部署）。其主机会自动加入此插件的出站允许列表。不支持私有/LAN 主机。"
         },
         "publicId": {
-          "title": "Typebot 公共 ID"
+          "title": "Typebot 公共 ID",
+          "description": "已发布机器人的公共标识符（可在其 Share 设置中找到）。机器人必须已发布。"
         },
         "apiToken": {
-          "title": "API 令牌"
+          "title": "API 令牌",
+          "description": "仅受限机器人或预览机器人需要。公开发布的机器人请留空。"
         },
         "respondInGroups": {
-          "title": "在群聊中回复"
+          "title": "在群聊中回复",
+          "description": "也在群聊中运行流程。群聊中的每位发送者各有独立的流程；回复时会引用对方的消息。"
         },
         "sessionTimeoutMinutes": {
-          "title": "空闲重置（分钟）"
+          "title": "空闲重置（分钟）",
+          "description": "如果聊天空闲达到此时长，下一条消息将开始新的流程。"
         },
         "passContactVariables": {
-          "title": "传递联系人变量"
+          "title": "传递联系人变量",
+          "description": "将联系人的号码/名称/聊天 ID 作为预填变量发送给流程，变量名分别为 waNumber、waName、waChatId。"
         },
         "mediaHost": {
-          "title": "媒体/上传主机"
+          "title": "媒体/上传主机",
+          "description": "仅适用于将文件上传到独立 S3/MinIO 主机的旧版自托管 Typebot。使用 Typebot main（同源上传代理）时请留空。"
         }
       }
     },
@@ -285,25 +334,32 @@
       "description": "將 Typebot 流程作為 WhatsApp 機器人的大腦運行：傳入訊息透過實時 Chat API 驅動 Typebot 聊天工作階段，機器人的回覆——文字、媒體及編號選項輸入——會傳回 WhatsApp。自動開始每個對話，處理檔案上傳步驟，並在流程結束或閒置逾時後重設。在插件工作器中以沙箱方式運行；無需公共 URL 或 webhook。",
       "config": {
         "apiHost": {
-          "title": "Typebot 主機 URL"
+          "title": "Typebot 主機 URL",
+          "description": "你的 Typebot 的公開 https URL（雲端版 https://typebot.io，或使用公開域名的自行託管安裝）。其主機會自動加入此插件的出站允許清單。不支援私有/LAN 主機。"
         },
         "publicId": {
-          "title": "Typebot 公開 ID"
+          "title": "Typebot 公開 ID",
+          "description": "已發佈機械人的公開識別碼（可在其 Share 設定中找到）。機械人必須已發佈。"
         },
         "apiToken": {
-          "title": "API 權杖"
+          "title": "API 權杖",
+          "description": "只有受限制或預覽中的機械人才需要。如屬公開發佈的機械人，請留空。"
         },
         "respondInGroups": {
-          "title": "在群組對話中回覆"
+          "title": "在群組對話中回覆",
+          "description": "同時在群組對話中執行流程。群組中每位發送者都有各自的流程；回覆時會引用對方的訊息。"
         },
         "sessionTimeoutMinutes": {
-          "title": "閒置重設（分鐘）"
+          "title": "閒置重設（分鐘）",
+          "description": "如對話閒置達此時長，下一則訊息會開始新的流程。"
         },
         "passContactVariables": {
-          "title": "傳遞聯絡人變數"
+          "title": "傳遞聯絡人變數",
+          "description": "將聯絡人的號碼/名稱/對話 ID 作為預填變數傳送給流程，變數名稱分別為 waNumber、waName、waChatId。"
         },
         "mediaHost": {
-          "title": "媒體/上傳主機"
+          "title": "媒體/上傳主機",
+          "description": "只適用於將檔案上傳到獨立 S3/MinIO 主機的舊版自行託管 Typebot。如使用 Typebot main（同源上傳代理），請留空。"
         }
       }
     },
@@ -312,25 +368,32 @@
       "description": "WhatsApp बॉट के मस्तिष्क के रूप में Typebot फ्लो चलाता है: इनबाउंड संदेश लाइव चैट API के माध्यम से Typebot चैट सेशन को चलाते हैं, और बॉट के रिप्लाई — टेक्स्ट, मीडिया और क्रमांकित-विकल्प इनपुट — WhatsApp पर वापस भेजे जाते हैं। हर चैट को स्वतः शुरू करता है, फ़ाइल-अपलोड चरणों को संभालता है, और फ्लो समाप्त होने पर या निष्क्रिय (idle) टाइमआउट के बाद रीसेट होता है। प्लगइन वर्कर में सैंडबॉक्स्ड चलता है; किसी सार्वजनिक URL या वेबहुक की आवश्यकता नहीं है।",
       "config": {
         "apiHost": {
-          "title": "Typebot होस्ट URL"
+          "title": "Typebot होस्ट URL",
+          "description": "आपके Typebot का पब्लिक https URL (Cloud: https://typebot.io, या पब्लिक डोमेन पर सेल्फ़-होस्टेड इंस्टॉलेशन)। इसका होस्ट अपने-आप इस प्लगइन की आउटबाउंड अनुमति-सूची में जुड़ जाता है। प्राइवेट/LAN होस्ट समर्थित नहीं हैं।"
         },
         "publicId": {
-          "title": "Typebot पब्लिक ID"
+          "title": "Typebot पब्लिक ID",
+          "description": "पब्लिश किए गए बॉट का पब्लिक आइडेंटिफ़ायर (उसकी Share सेटिंग्स से)। बॉट का पब्लिश होना ज़रूरी है।"
         },
         "apiToken": {
-          "title": "API टोकन"
+          "title": "API टोकन",
+          "description": "केवल प्रतिबंधित या प्रीव्यू बॉट के लिए ज़रूरी। पब्लिक और पब्लिश किए गए बॉट के लिए खाली छोड़ें।"
         },
         "respondInGroups": {
-          "title": "ग्रुप चैट्स में रिप्लाई करें"
+          "title": "ग्रुप चैट्स में रिप्लाई करें",
+          "description": "ग्रुप चैट्स में भी फ़्लो चलाएँ। ग्रुप में हर भेजने वाले का अपना अलग फ़्लो होता है; रिप्लाई कोट करके भेजे जाते हैं।"
         },
         "sessionTimeoutMinutes": {
-          "title": "निष्क्रिय (Idle) रीसेट (मिनट)"
+          "title": "निष्क्रिय (Idle) रीसेट (मिनट)",
+          "description": "अगर कोई चैट इतनी देर तक निष्क्रिय रहे, तो अगला संदेश नया फ़्लो शुरू करता है।"
         },
         "passContactVariables": {
-          "title": "संपर्क चर (Contact variables) पास करें"
+          "title": "संपर्क चर (Contact variables) पास करें",
+          "description": "संपर्क का नंबर/नाम/चैट ID फ़्लो को waNumber, waName, waChatId नाम के पहले से भरे चर के रूप में भेजें।"
         },
         "mediaHost": {
-          "title": "मीडिया/अपलोड होस्ट"
+          "title": "मीडिया/अपलोड होस्ट",
+          "description": "केवल पुराने सेल्फ़-होस्टेड Typebot के लिए, जो फ़ाइलें एक अलग S3/MinIO होस्ट पर अपलोड करता है। Typebot main (एक ही ओरिजिन वाला अपलोड प्रॉक्सी) के लिए खाली छोड़ें।"
         }
       }
     },
@@ -339,25 +402,32 @@
       "description": "Steuert einen WhatsApp-Bot über die Typebot-Chat-API mit Medien, Auswahlmenüs und Datei-Uploads, ohne öffentlichen Webhook.",
       "config": {
         "apiHost": {
-          "title": "Typebot-Host-URL"
+          "title": "Typebot-Host-URL",
+          "description": "Öffentliche https-URL Ihrer Typebot-Instanz (Cloud https://typebot.io oder eine selbst gehostete Installation unter einer öffentlichen Domain). Der Host dieser URL wird automatisch zur Zulassungsliste für ausgehende Verbindungen dieses Plugins hinzugefügt. Private oder LAN-Hosts werden nicht unterstützt."
         },
         "publicId": {
-          "title": "Öffentliche Typebot-ID"
+          "title": "Öffentliche Typebot-ID",
+          "description": "Die öffentliche ID des veröffentlichten Bots (aus seinen Share-Einstellungen). Der Bot muss veröffentlicht sein."
         },
         "apiToken": {
-          "title": "API-Zugriffstoken"
+          "title": "API-Zugriffstoken",
+          "description": "Nur für einen eingeschränkten Bot oder einen Vorschau-Bot erforderlich. Lassen Sie das Feld für einen öffentlichen, veröffentlichten Bot leer."
         },
         "respondInGroups": {
-          "title": "Auch in Gruppenchats antworten"
+          "title": "Auch in Gruppenchats antworten",
+          "description": "Führt den Flow auch in Gruppenchats aus. Jeder Absender in einer Gruppe erhält seinen eigenen Flow; Antworten werden mit Zitat gesendet."
         },
         "sessionTimeoutMinutes": {
-          "title": "Zurücksetzen bei Inaktivität (Minuten)"
+          "title": "Zurücksetzen bei Inaktivität (Minuten)",
+          "description": "Ist ein Chat so lange inaktiv, startet die nächste Nachricht einen neuen Flow."
         },
         "passContactVariables": {
-          "title": "Kontaktvariablen übergeben"
+          "title": "Kontaktvariablen übergeben",
+          "description": "Übergibt Nummer, Name und Chat-ID des Kontakts als vorausgefüllte Variablen namens waNumber, waName, waChatId an den Flow."
         },
         "mediaHost": {
-          "title": "Medien-/Upload-Host"
+          "title": "Medien-/Upload-Host",
+          "description": "Nur für ältere, selbst gehostete Typebot-Versionen, die Dateien auf einen separaten S3/MinIO-Host hochladen. Lassen Sie das Feld für Typebot main (Upload-Proxy mit gleichem Ursprung) leer."
         }
       }
     },
@@ -366,25 +436,32 @@
       "description": "Typebot Chat API ile medya, seçenek menüleri ve dosya yükleme içeren bir WhatsApp botunu herkese açık webhook olmadan çalıştırır.",
       "config": {
         "apiHost": {
-          "title": "Typebot sunucu URL adresi"
+          "title": "Typebot sunucu URL adresi",
+          "description": "Typebot kurulumunuzun herkese açık https URL adresi (Cloud https://typebot.io ya da herkese açık bir alan adında kendi barındırdığınız bir kurulum). Bu adresin sunucusu, bu eklentinin giden bağlantı izin listesine otomatik olarak eklenir. Özel ağdaki veya LAN'daki sunucular desteklenmez."
         },
         "publicId": {
-          "title": "Typebot genel kimliği"
+          "title": "Typebot genel kimliği",
+          "description": "Yayımlanmış botun genel kimliği (botun Share ayarlarından). Bot yayımlanmış olmalıdır."
         },
         "apiToken": {
-          "title": "API erişim belirteci"
+          "title": "API erişim belirteci",
+          "description": "Yalnızca kısıtlı bir bot veya önizleme botu için gereklidir. Herkese açık, yayımlanmış bir bot için boş bırakın."
         },
         "respondInGroups": {
-          "title": "Grup sohbetlerinde de yanıtla"
+          "title": "Grup sohbetlerinde de yanıtla",
+          "description": "Akışı grup sohbetlerinde de çalıştırır. Gruptaki her gönderenin kendi akışı olur; yanıtlar alıntılanarak gönderilir."
         },
         "sessionTimeoutMinutes": {
-          "title": "Hareketsizlikte sıfırla (dakika)"
+          "title": "Hareketsizlikte sıfırla (dakika)",
+          "description": "Bir sohbet bu süre boyunca hareketsiz kalırsa, sonraki mesaj yeni bir akış başlatır."
         },
         "passContactVariables": {
-          "title": "Kişi değişkenlerini aktar"
+          "title": "Kişi değişkenlerini aktar",
+          "description": "Kişinin numarasını, adını ve sohbet kimliğini waNumber, waName, waChatId adlı önceden doldurulmuş değişkenler olarak akışa aktarır."
         },
         "mediaHost": {
-          "title": "Medya/yükleme sunucusu"
+          "title": "Medya/yükleme sunucusu",
+          "description": "Yalnızca dosyaları ayrı bir S3/MinIO sunucusuna yükleyen, kendi sunucunuzda barındırılan eski Typebot sürümleri için. Typebot main (aynı kaynaklı yükleme proxy'si) için boş bırakın."
         }
       }
     },
@@ -393,25 +470,32 @@
       "description": "Executa um bot do WhatsApp pela API de chat do Typebot, com mídia, opções e envio de arquivos, sem webhook público.",
       "config": {
         "apiHost": {
-          "title": "URL do servidor Typebot"
+          "title": "URL do servidor Typebot",
+          "description": "URL https pública do seu Typebot (Cloud https://typebot.io ou uma instalação auto-hospedada com domínio público). O host dessa URL é adicionado automaticamente à lista de hosts de saída permitidos deste plugin. Hosts privados ou de LAN não são suportados."
         },
         "publicId": {
-          "title": "ID público do Typebot"
+          "title": "ID público do Typebot",
+          "description": "O identificador público do bot publicado (nas configurações de Compartilhar). O bot precisa estar publicado."
         },
         "apiToken": {
-          "title": "Token de acesso da API"
+          "title": "Token de acesso da API",
+          "description": "Necessário apenas para um bot restrito ou de pré-visualização. Deixe em branco para um bot público publicado."
         },
         "respondInGroups": {
-          "title": "Responder também em grupos"
+          "title": "Responder também em grupos",
+          "description": "Executa o fluxo também em conversas de grupo. Cada remetente em um grupo tem o próprio fluxo; as respostas são enviadas citando a mensagem."
         },
         "sessionTimeoutMinutes": {
-          "title": "Reiniciar por inatividade (minutos)"
+          "title": "Reiniciar por inatividade (minutos)",
+          "description": "Se uma conversa ficar inativa por esse tempo, a próxima mensagem inicia um novo fluxo."
         },
         "passContactVariables": {
-          "title": "Enviar variáveis do contato"
+          "title": "Enviar variáveis do contato",
+          "description": "Envia ao fluxo o número, o nome e o ID da conversa do contato como variáveis pré-preenchidas chamadas waNumber, waName e waChatId."
         },
         "mediaHost": {
-          "title": "Servidor de mídia/envio"
+          "title": "Servidor de mídia/envio",
+          "description": "Somente para versões antigas do Typebot auto-hospedado que enviam arquivos para um servidor S3/MinIO separado. Deixe em branco para o Typebot main (proxy de envio na mesma origem)."
         }
       }
     },
@@ -420,25 +504,32 @@
       "description": "공개 웹훅 없이 Typebot 채팅 API로 미디어, 선택 메뉴 및 파일 업로드를 지원하는 WhatsApp 봇을 실행합니다.",
       "config": {
         "apiHost": {
-          "title": "Typebot 호스트 URL"
+          "title": "Typebot 호스트 URL",
+          "description": "사용 중인 Typebot(Cloud https://typebot.io 또는 공개 도메인으로 자체 호스팅한 설치)의 공개 https URL입니다. 이 URL의 호스트는 이 플러그인의 아웃바운드 허용 목록에 자동으로 추가됩니다. 사설/LAN 호스트는 지원되지 않습니다."
         },
         "publicId": {
-          "title": "Typebot 공개 ID"
+          "title": "Typebot 공개 ID",
+          "description": "게시된 봇의 공개 식별자입니다(봇의 Share 설정에서 확인). 봇이 게시되어 있어야 합니다."
         },
         "apiToken": {
-          "title": "API 액세스 토큰"
+          "title": "API 액세스 토큰",
+          "description": "제한된 봇이나 미리보기 봇에만 필요합니다. 공개로 게시된 봇이면 비워 두십시오."
         },
         "respondInGroups": {
-          "title": "그룹 채팅에도 응답"
+          "title": "그룹 채팅에도 응답",
+          "description": "그룹 채팅에서도 플로우를 실행합니다. 그룹 안의 발신자마다 별도의 플로우가 진행되며, 응답은 인용 답장으로 전송됩니다."
         },
         "sessionTimeoutMinutes": {
-          "title": "비활성 시 초기화 (분)"
+          "title": "비활성 시 초기화 (분)",
+          "description": "채팅이 이 시간 동안 비활성 상태이면 다음 메시지에서 새 플로우가 시작됩니다."
         },
         "passContactVariables": {
-          "title": "연락처 변수 전달"
+          "title": "연락처 변수 전달",
+          "description": "연락처의 번호/이름/채팅 ID를 waNumber, waName, waChatId라는 이름의 미리 채워진 변수로 플로우에 전달합니다."
         },
         "mediaHost": {
-          "title": "미디어/업로드 호스트"
+          "title": "미디어/업로드 호스트",
+          "description": "파일을 별도의 S3/MinIO 호스트에 업로드하는 이전 버전의 자체 호스팅 Typebot에만 해당합니다. Typebot main(동일 출처 업로드 프록시)에서는 비워 두십시오."
         }
       }
     },
@@ -447,25 +538,32 @@
       "description": "Menjalankan bot WhatsApp melalui API Chat Typebot dengan media, pilihan menu, dan unggahan berkas, tanpa webhook publik.",
       "config": {
         "apiHost": {
-          "title": "URL host Typebot"
+          "title": "URL host Typebot",
+          "description": "URL https publik Typebot Anda (Cloud https://typebot.io, atau instalasi yang di-host sendiri dengan domain publik). Host-nya otomatis ditambahkan ke daftar host keluar yang diizinkan plugin ini. Host privat/LAN tidak didukung."
         },
         "publicId": {
-          "title": "ID publik Typebot"
+          "title": "ID publik Typebot",
+          "description": "Pengenal publik bot yang sudah dipublikasikan (dari pengaturan Share-nya). Bot harus sudah dipublikasikan."
         },
         "apiToken": {
-          "title": "Token akses API"
+          "title": "Token akses API",
+          "description": "Hanya diperlukan untuk bot terbatas atau bot pratinjau. Kosongkan untuk bot publik yang sudah dipublikasikan."
         },
         "respondInGroups": {
-          "title": "Balas juga di chat grup"
+          "title": "Balas juga di chat grup",
+          "description": "Jalankan alur di chat grup juga. Setiap pengirim di grup mendapat alurnya sendiri; balasan dikirim dengan kutipan."
         },
         "sessionTimeoutMinutes": {
-          "title": "Reset saat tidak aktif (menit)"
+          "title": "Reset saat tidak aktif (menit)",
+          "description": "Jika chat tidak aktif selama ini, pesan berikutnya memulai alur baru."
         },
         "passContactVariables": {
-          "title": "Kirim variabel kontak"
+          "title": "Kirim variabel kontak",
+          "description": "Kirim nomor/nama/ID chat kontak ke alur sebagai variabel yang sudah diisi sebelumnya, bernama waNumber, waName, waChatId."
         },
         "mediaHost": {
-          "title": "Host media/unggahan"
+          "title": "Host media/unggahan",
+          "description": "Hanya untuk Typebot versi lama yang di-host sendiri dan mengunggah file ke host S3/MinIO terpisah. Kosongkan untuk Typebot main (proxy unggahan dengan asal yang sama)."
         }
       }
     }

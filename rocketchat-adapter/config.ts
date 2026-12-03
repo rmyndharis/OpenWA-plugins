@@ -51,6 +51,8 @@ export function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+export const STATE_PREFIX = 'rocket-v1:';
+
 export function stateKey(config: Config): string {
-  return `rocket-v1:${digest(JSON.stringify([config.baseUrl, config.department, config.sessionId]))}`;
+  return `${STATE_PREFIX}${digest(JSON.stringify([config.baseUrl, config.department, config.sessionId]))}`;
 }

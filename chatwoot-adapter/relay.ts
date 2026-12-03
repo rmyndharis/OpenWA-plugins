@@ -21,7 +21,7 @@ export interface InboundDeps {
   // Called when an inbound message could not be relayed AND could not be queued for retry — i.e. it is
   // lost. The only way this failure reaches an operator: the retry queue can't count an entry it never
   // managed to store, so healthCheck would otherwise report green while dropping messages.
-  onInboundLost: (msgId: string, err: unknown) => void;
+  onInboundLost: (err: unknown) => void;
   // Called on every failed relay, before the message is queued for retry. The error text is the single
   // most useful thing an operator can be told (it carries the Chatwoot status and response body), and
   // `log` only reaches the host's stdout — healthCheck is the one channel the dashboard renders.
@@ -67,9 +67,9 @@ function textOf(msg: IncomingMessage): string {
   return commerceText(msg) ?? msg.body;
 }
 
-function prefixSender(msg: IncomingMessage): string {
-  if (!msg.isGroup) return textOf(msg);
-  return `*${senderLabel(msg)}:* ${textOf(msg)}`;
+function prefixSender(msg: IncomingMessage, text = textOf(msg)): string {
+  if (!msg.isGroup) return text;
+  return `*${senderLabel(msg)}:* ${text}`;
 }
 
 // A shared location rendered for Chatwoot: a pin line (description/address when present) plus a link the
@@ -141,7 +141,9 @@ export async function relayMessage(
       { ...post, isVoiceMessage: isVoice },
     );
   } else {
-    created = await deps.client.postText(conversationId, textOf(msg)?.trim() ? content : placeholderFor(msg), post);
+    created = await deps.client.postText(
+      conversationId, textOf(msg)?.trim() ? content : prefixSender(msg, placeholderFor(msg)), post,
+    );
   }
   // Echo guard for the own-send mirror (#615), the mirror image of the 'wa' marker outbound.relay writes.
   // A message posted as 'outgoing' comes straight back as a Chatwoot `message_created` that

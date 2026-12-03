@@ -6,7 +6,7 @@ import { handleInbound, relayInbound, MAX_BACKFILL_ATTEMPTS } from './inbound.ts
 import { handleSent } from './sent.ts';
 import { backfillAllChats } from './backfill.ts';
 import { handleOutbound } from './outbound.ts';
-import { drainRetries, RETRY_INTERVAL_MS, MAX_RETRY_ATTEMPTS, MAX_PENDING_RETRIES } from './retry.ts';
+import { drainRetries, RETRY_INTERVAL_MS, MAX_RETRY_ATTEMPTS, MAX_PENDING_RETRIES, RETRY_MAX_AGE_MS } from './retry.ts';
 
 // Observer band. Must run before any responder: a responder returning {continue:false} ends the chain,
 // and at the default priority of 100 this plugin would simply stop seeing claimed messages.
@@ -145,9 +145,9 @@ export default class ChatwootAdapter implements IPlugin {
         backfillLimit: cfg.backfillLimit,
         backfillAllOnce: cfg.backfillAllOnce,
         log: (m: string, e?: unknown) => ctx.logger.error(m, e),
-        onInboundLost: (msgId: string, e: unknown) => {
+        onInboundLost: (e: unknown) => {
           this.lostCount++;
-          ctx.logger.error(`inbound message ${msgId} LOST: could not be relayed and could not be queued`, e);
+          ctx.logger.error('an inbound message was LOST: could not be relayed and could not be queued', e);
         },
         onBackfillExhausted: this.onBackfillExhausted,
         onRelayError: (e: unknown) => void (this.lastRelayError = e instanceof Error ? e.message : String(e)),
@@ -272,7 +272,8 @@ export default class ChatwootAdapter implements IPlugin {
         )
         .finally(() => void (this.draining = false));
     };
-    // Bound the `seen:` de-dup markers: hourly, expire any past the retention window. Piggybacks this same
+    // Hourly, expire de-dup markers past their retention window and queued messages past RETRY_MAX_AGE_MS,
+    // whether or not any session has dispatched since enable. Piggybacks this same
     // timer (no second timer), independent of the drain's single-flight so a slow prune never blocks a
     // retry. Runs regardless of config validity — it neither reads config nor relays. lastSeenPruneAt = 0
     // so the first prune (and the one-time legacy adopt) fires on the first tick after enable. Best-effort:
@@ -291,6 +292,13 @@ export default class ChatwootAdapter implements IPlugin {
           }
         })
         .catch(e => ctx.logger.error('seen-marker prune failed', e))
+        .then(() => store.expireRetries(now, RETRY_MAX_AGE_MS))
+        .then(expired => {
+          if (!expired) return;
+          this.deadLetterCount += expired;
+          ctx.logger.error(`inbound relay dropped ${expired} message(s) after ${RETRY_MAX_AGE_MS / 86_400_000} days in the retry queue`);
+        })
+        .catch(e => ctx.logger.error('retry-queue expiry failed', e))
         .finally(() => void (this.seenPruning = false));
     };
 
@@ -336,7 +344,9 @@ export default class ChatwootAdapter implements IPlugin {
     const saturated = pending >= MAX_PENDING_RETRIES;
     const parts: string[] = [];
     if (pending > 0) parts.push(`${pending} inbound message(s) pending retry${saturated ? ' — queue full, dropping oldest' : ''}`);
-    if (this.deadLetterCount > 0) parts.push(`${this.deadLetterCount} dead-lettered after ${MAX_RETRY_ATTEMPTS} attempts`);
+    if (this.deadLetterCount > 0) {
+      parts.push(`${this.deadLetterCount} dead-lettered (failed ${MAX_RETRY_ATTEMPTS} times or queued over ${RETRY_MAX_AGE_MS / 86_400_000} days)`);
+    }
     // Listed last but the most serious: these never reached the queue at all, so `pending` cannot show them.
     if (this.lostCount > 0) parts.push(`${this.lostCount} LOST (could not be queued — check the plugin storage quota)`);
     // Not unhealthy on its own: the live relay is unaffected and the operator may simply have chats the

@@ -390,6 +390,27 @@ describe('TranslationCoordinator', () => {
     assert.equal(saved.at(-1)?.participants['111@c.us'].lang, 'fr');
   });
 
+  test('every message a member writes renews when they were last seen, a pinned member included', async () => {
+    const long = '2020-01-01T00:00:00.000Z';
+    const state = freshState({
+      announced: true,
+      active: true,
+      participants: {
+        '111@c.us': { lang: 'en', source: 'learned', enabled: true, samples: 5, updatedAt: 'x', seenAt: long },
+        '222@c.us': { lang: 'es', source: 'pinned', enabled: true, samples: 2, updatedAt: 'x', seenAt: long },
+      },
+    });
+    const { store, gateway, translator, saved, mocks } = makeDeps(state);
+    mocks.translate.mockResolvedValue('x');
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+    const before = Date.now();
+    await c.handleMessage('s', msg({ author: '111@c.us', body: 'Hello there' }));
+    await c.handleMessage('s', msg({ author: '222@c.us', body: 'Hello again' }));
+    for (const wid of ['111@c.us', '222@c.us']) {
+      assert.ok(Date.parse(saved.at(-1)!.participants[wid].seenAt!) >= before, wid);
+    }
+  });
+
   test('skips trivial messages below minLength', async () => {
     const state = freshState({ announced: true, active: true });
     const { store, gateway, translator, mocks } = makeDeps(state);
@@ -435,7 +456,7 @@ describe('TranslationCoordinator', () => {
     assert.ok(
       mocks.info.calls.some(call => {
         const [message, meta] = call as [string, Record<string, unknown>];
-        return message === 'sender reconciled by pushName' && meta?.resolvedKey === 'liz@lid';
+        return message === 'sender reconciled by pushName' && !/@lid|Lizeth/.test(JSON.stringify(meta));
       }),
     );
   });
@@ -481,7 +502,7 @@ describe('TranslationCoordinator', () => {
     assert.ok(
       mocks.debug.calls.some(call => {
         const [message, meta] = call as [string, Record<string, unknown>];
-        return message === 'ambiguous pushName; not reconciling' && meta?.author === 'x@lid';
+        return message === 'ambiguous pushName; not reconciling' && meta?.candidates === 2 && !/@lid|Sam/.test(JSON.stringify(meta));
       }),
     );
   });

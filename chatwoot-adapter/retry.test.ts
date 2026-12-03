@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drainRetries, slimForRetry, RETRY_MAX_MEDIA_B64 } from './retry.ts';
+import { drainRetries, slimForRetry, RETRY_MAX_AGE_MS, RETRY_MAX_MEDIA_B64 } from './retry.ts';
 import { MappingStore } from './mapping-store.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import type { PluginStorage, PluginMappingsCapability, IncomingMessage } from '../types/openwa';
+
+// A wall-clock base for queue fixtures: drainRetries drops entries older than RETRY_MAX_AGE_MS.
+const T0 = Date.now();
 
 function fakeStorage(): PluginStorage {
   const m = new Map<string, unknown>();
@@ -25,7 +28,7 @@ function deps() {
 
 test('drain: a successful relay removes the entry and calls relay with (sessionId, chatId, msg)', async () => {
   const d = deps();
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: T0 + 1 }, 500);
   const calls: string[] = [];
   const r = await drainRetries(d, async (s, c, m) => void calls.push(`${s}:${c}:${m.id}`), 5);
   assert.deepEqual(calls, ['sess:c@wa:m1']);
@@ -35,7 +38,7 @@ test('drain: a successful relay removes the entry and calls relay with (sessionI
 
 test('drain: a failing relay increments attempts and keeps the entry (below max)', async () => {
   const d = deps();
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: T0 + 1 }, 500);
   const r = await drainRetries(d, async () => { throw new Error('chatwoot down'); }, 5);
   assert.equal(await d.store.countRetries(), 1);
   assert.equal((await d.store.listRetries())[0].attempts, 1);
@@ -44,7 +47,7 @@ test('drain: a failing relay increments attempts and keeps the entry (below max)
 
 test('drain: dead-letters (drops + logs + counts) once attempts reach maxAttempts', async () => {
   const d = deps();
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: T0 + 1 }, 500);
   await d.store.bumpRetryAttempts((await d.store.listRetries())[0].key, 4); // one below max=5
   const r = await drainRetries(d, async () => { throw new Error('chatwoot down'); }, 5);
   assert.equal(await d.store.countRetries(), 0); // dropped from the queue
@@ -71,7 +74,7 @@ test('slimForRetry never persists an order token, and keeps the order id the rel
 test('drain: a successful relay whose deleteRetry throws is NOT re-posted or bumped (treated as delivered)', async () => {
   let posts = 0;
   let bumps = 0;
-  const entry = { key: 'retry:sess:m1', sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), attempts: 0, enqueuedAt: 1 };
+  const entry = { key: 'retry:sess:m1', sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), attempts: 0, enqueuedAt: T0 + 1 };
   const store = {
     listRetryKeys: async () => [entry.key],
     getRetry: async () => entry,
@@ -88,8 +91,8 @@ test('drain: a successful relay whose deleteRetry throws is NOT re-posted or bum
 
 test('drain: processes multiple entries independently (one succeeds, one fails)', async () => {
   const d = deps();
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'a@wa', msg: msg('ok', 'a@wa'), enqueuedAt: 1 }, 500);
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'b@wa', msg: msg('bad', 'b@wa'), enqueuedAt: 2 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'a@wa', msg: msg('ok', 'a@wa'), enqueuedAt: T0 + 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: 'b@wa', msg: msg('bad', 'b@wa'), enqueuedAt: T0 + 2 }, 500);
   await drainRetries(d, async (_s, _c, m) => { if (m.id === 'bad') throw new Error('down'); }, 5);
   const ids = (await d.store.listRetries()).map(e => e.msg.id);
   assert.deepEqual(ids, ['bad']); // 'ok' relayed + removed; 'bad' remains for retry
@@ -102,8 +105,8 @@ test('drain: a channel entry queued by an earlier version is dropped, never rela
   // to prevent. It must also be deleted, not skipped: it can never become relayable, and skipping
   // parks it forever without ever dead-lettering.
   const d = deps();
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '120363000000000000@newsletter', msg: msg('m1'), enqueuedAt: 1 }, 500);
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '628111@c.us', msg: msg('m2'), enqueuedAt: 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '120363000000000000@newsletter', msg: msg('m1'), enqueuedAt: T0 + 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '628111@c.us', msg: msg('m2'), enqueuedAt: T0 + 1 }, 500);
 
   const calls: string[] = [];
   await drainRetries(d, async (s, c, m) => void calls.push(`${s}:${c}:${m.id}`), 5);
@@ -114,13 +117,28 @@ test('drain: a channel entry queued by an earlier version is dropped, never rela
   assert.equal(left.length, 0, `the queue must be empty, got ${JSON.stringify(left)}`);
 });
 
+test('drain: an entry older than RETRY_MAX_AGE_MS is dropped and counted, even one canRelay passes over', async () => {
+  const d = deps();
+  const now = 100 * 24 * 60 * 60 * 1000;
+  await d.store.enqueueRetry({ sessionId: 'gone', chatId: 'c@wa', msg: msg('old'), enqueuedAt: now - RETRY_MAX_AGE_MS - 1 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'gone', chatId: 'c@wa', msg: msg('new'), enqueuedAt: now - RETRY_MAX_AGE_MS }, 500);
+  const calls: string[] = [];
+  // The session no longer dispatches, so its entries are never relayed and never reach maxAttempts.
+  const r = await drainRetries(d, async (_s, _c, m) => void calls.push(m.id), 5, () => false, now);
+  assert.deepEqual(calls, []);
+  assert.equal(r.deadLettered, 1);
+  assert.deepEqual((await d.store.listRetries()).map((e) => e.msg.id), ['new']);
+  assert.match(d.logs.join('\n'), /dropped after 7 days in the retry queue/);
+  assert.doesNotMatch(d.logs.join('\n'), /c@wa/, 'no chat id in the log line');
+});
+
 test('drain: a queued HD dual-upload copy (hdCopyOf) is dropped, never relayed', async () => {
   const d = deps();
   await d.store.enqueueRetry(
-    { sessionId: 'sess', chatId: '628111@c.us', msg: { ...msg('m1-hd', '628111@c.us'), type: 'image', hdCopyOf: 'm1' }, enqueuedAt: 1 },
+    { sessionId: 'sess', chatId: '628111@c.us', msg: { ...msg('m1-hd', '628111@c.us'), type: 'image', hdCopyOf: 'm1' }, enqueuedAt: T0 + 1 },
     500,
   );
-  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '628111@c.us', msg: msg('m2', '628111@c.us'), enqueuedAt: 2 }, 500);
+  await d.store.enqueueRetry({ sessionId: 'sess', chatId: '628111@c.us', msg: msg('m2', '628111@c.us'), enqueuedAt: T0 + 2 }, 500);
 
   const calls: string[] = [];
   const r = await drainRetries(d, async (s, c, m) => void calls.push(`${s}:${c}:${m.id}`), 5);

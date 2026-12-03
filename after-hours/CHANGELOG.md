@@ -13,6 +13,7 @@ The version here always matches `manifest.json`'s `version`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
 
 ## [0.2.19] - 2026-12-01
 

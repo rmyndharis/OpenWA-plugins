@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginStorage, PluginMappingsCapability, IncomingMessage } from '../types/openwa';
-import { MappingStore, SEEN_SHARDS, SEEN_TTL_MS, shardOf } from './mapping-store.ts';
+import { MappingStore, SEEN_MAX_PER_SHARD, SEEN_SHARDS, SEEN_TTL_MS, shardOf } from './mapping-store.ts';
 
 // The store shards on `${scope}:${kind}:${id}`, so this finds a second message id that lands in the same
 // bucket as `id` — the only way to exercise the on-write pruning deterministically.
@@ -135,7 +135,7 @@ test('an unlink limited to a conversation leaves a link that has moved on', asyn
 test('enqueueRetry persists an entry; listRetries returns it; deleteRetry removes it; countRetries counts', async () => {
   const store = new MappingStore(fakeStorage(), fakeMappings());
   const dropped = await store.enqueueRetry({ sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: 100 }, 500);
-  assert.equal(dropped, null);
+  assert.equal(dropped, 0);
   assert.equal(await store.countRetries(), 1);
   const [e] = await store.listRetries();
   assert.equal(e.msg.id, 'm1');
@@ -168,7 +168,7 @@ test('enqueueRetry drops the OLDEST entry (by enqueuedAt) when the queue is at c
   await store.enqueueRetry({ sessionId: 's', chatId: 'c', msg: msg('old'), enqueuedAt: 100 }, 2);
   await store.enqueueRetry({ sessionId: 's', chatId: 'c', msg: msg('mid'), enqueuedAt: 200 }, 2);
   const dropped = await store.enqueueRetry({ sessionId: 's', chatId: 'c', msg: msg('new'), enqueuedAt: 300 }, 2);
-  assert.equal(dropped, 'old'); // returns the dropped id for logging
+  assert.equal(dropped, 1); // how many were dropped, for the log line
   const ids = (await store.listRetries()).map(e => e.msg.id).sort();
   assert.deepEqual(ids, ['mid', 'new']);
 });
@@ -204,6 +204,23 @@ test('a bucket drops its own expired entries when it is next written', async () 
   await store.markSeen('wa', collide, 'sess', SEEN_TTL_MS + 1);
   assert.equal(await store.hasSeen('wa', 'old', 'sess'), false);
   assert.equal(await store.hasSeen('wa', collide, 'sess'), true);
+});
+
+test('a busy bucket keeps only its newest markers, inside the TTL too', async () => {
+  const storage = fakeStorage();
+  const store = new MappingStore(storage, fakeMappings());
+  const shard = shardOf('sess:wa:anchor');
+  const ids: string[] = [];
+  for (let i = 0; ids.length < SEEN_MAX_PER_SHARD + 10; i++) {
+    if (shardOf(`sess:wa:busy-${i}`) === shard) ids.push(`busy-${i}`);
+  }
+  // Inside the TTL throughout: only the count can bound this bucket.
+  for (const [i, id] of ids.entries()) await store.markSeen('wa', id, 'sess', 1000 + i);
+  const bucket = (await storage.get<Record<string, number>>(`seenb:s${shard}`))!;
+  assert.equal(Object.keys(bucket).length, SEEN_MAX_PER_SHARD);
+  assert.equal(await store.hasSeen('wa', ids[ids.length - 1], 'sess'), true, 'the newest marker is kept');
+  assert.equal(await store.hasSeen('wa', ids[10], 'sess'), true, 'the oldest marker inside the cap is kept');
+  assert.equal(await store.hasSeen('wa', ids[9], 'sess'), false, 'the oldest markers past the cap are dropped');
 });
 
 // A marker written by <=0.5.7 lives in its own `seen:` key. Missing it on upgrade would re-post an inbound
@@ -592,4 +609,28 @@ test('enqueueRetry preserves distinct entries when msg.id is empty', async () =>
   const retries = await store.listRetries();
   assert.equal(retries.length, 2, 'two id-less failures must not collide on a single empty retry key');
   assert.deepEqual(retries.map(r => r.msg.body).sort(), ['one', 'two']);
+});
+
+test('pruneSeen expires markers in buckets nobody writes to any more, and keeps the fresh ones', async () => {
+  const storage = fakeStorage();
+  const store = new MappingStore(storage, fakeMappings());
+  for (let i = 0; i < 50; i++) await store.markSeen('wa', `old${i}`, 'sess', 1000);
+  for (let i = 0; i < 50; i++) await store.markSeen('wa', `new${i}`, 'sess', 3000);
+  const { pruned } = await store.pruneSeen(3500, 1000);
+  assert.equal(pruned, 50);
+  for (let i = 0; i < 50; i++) {
+    assert.equal(await store.hasSeen('wa', `old${i}`, 'sess'), false, `old${i}`);
+    assert.equal(await store.hasSeen('wa', `new${i}`, 'sess'), true, `new${i}`);
+  }
+  for (const k of (await storage.list('seenb:')).filter(k => k.startsWith('seenb:'))) {
+    assert.ok(Object.keys((await storage.get<object>(k)) ?? {}).length > 0, `${k} is kept empty`);
+  }
+});
+
+test('expireRetries deletes queued messages past the age limit, whatever their session', async () => {
+  const store = new MappingStore(fakeStorage(), fakeMappings());
+  await store.enqueueRetry({ sessionId: 'a', chatId: 'c', msg: msg('old'), enqueuedAt: 0 }, 500);
+  await store.enqueueRetry({ sessionId: 'b', chatId: 'c', msg: msg('new'), enqueuedAt: 9000 }, 500);
+  assert.equal(await store.expireRetries(10_000, 5000), 1);
+  assert.deepEqual((await store.listRetries()).map(e => e.msg.id), ['new']);
 });

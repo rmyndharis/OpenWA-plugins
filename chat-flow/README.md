@@ -29,12 +29,13 @@
 
 - **Interactive menu tree** — a trigger word (or any message) sends a greeting + numbered menu; the user's
   reply selects an option; selections traverse a menu tree of arbitrary depth. Leaf nodes end the flow.
-- **Stateful per conversation** — each `(session, chat)` remembers its position; state expires after 15
-  minutes of inactivity, and re-sending the trigger word restarts an active flow. An unmatched reply is
+- **Stateful per conversation** — each `(session, chat)`, or each member in a group, remembers its
+  position; the menu position resets after 15 minutes of inactivity, and re-sending the trigger word
+  restarts an active flow. An unmatched reply is
   answered with the menu again twice in a row; the third miss in a row ends the flow quietly and is not claimed, rather than
   answering every message from someone who has stopped following it. Any valid choice resets that budget.
-- **Redelivery protection:** consumed message IDs persist for three days, including after a leaf ends
-  the flow or a trigger restarts it. A repeated message does not advance the menu or send another reply.
+- **Redelivery protection:** consumed message IDs persist for three days (at most 200 per conversation),
+  including after a leaf ends the flow or a trigger restarts it. A repeated message does not advance the menu or send another reply.
 - **Visual flow editor** — design the whole tree (add / remove / nest options) in a built-in editor
   (`configUi`), no JSON by hand required.
 - **Per-session config** — the flow is the resolved per-session `ctx.config`; the platform owns which
@@ -127,8 +128,8 @@ shared locations are ignored too: a forwarded text must not start the flow or dr
 **Supported.** Every config field (`trigger`, `greeting`, `respondInGroups`, the `options` tree) may
 be overridden per WhatsApp session via the dashboard; an override takes effect on the next inbound
 message (config is re-read per event). For example, two sessions can run different menu trees. Flow
-state is keyed per `(session, chat)` in storage, so flows for sessions with different menus never
-interfere.
+state is keyed per `(session, chat)` in storage, plus the member in a group, so flows for sessions with
+different menus never interfere.
 
 ### Known limitations
 
@@ -150,11 +151,34 @@ interfere.
 ## Security
 
 Flow state lives in `ctx.storage`, keyed per `(session, chat)`, or per participant in group mode. Menu
-positions expire after 15 minutes; consumed message IDs remain for three days and are stored atomically
-with each transition, including completion. The plugin makes no outbound network calls and declares
+positions expire after 15 minutes; consumed message IDs remain for three days, at most 200 per
+conversation, and are stored atomically with each transition, including completion. The plugin makes no outbound network calls and declares
 only `messages:send` and `storage:use`. Storage contains menu paths, message IDs and timestamps, never
 message bodies. A stale stored path after a config edit resets without recursion. State is recorded
 before queuing a reply, so a failed delivery does not reverse the transition or retry its reply.
+
+### Stored data
+
+A conversation gets a record when it starts the flow, which with an empty `trigger` is its first text
+message; in a group each member gets their own. The record is stored under
+`state__<sessionId>__<chatId>` (the WhatsApp session id and the chat id), with `|<memberId>` (the
+member's WhatsApp id) appended in a group; colons in the ids become underscores. A direct chat's id
+and a member's id carry the contact's phone number unless WhatsApp uses a `@lid` privacy id. While the
+flow is open the record holds the option keys the contact has picked, how many replies in a row did
+not match the menu, and the time of their last step. It also lists the ids of the messages the flow
+acted on in that conversation, each with the time it was processed and whether the plugin claimed it,
+so a redelivered message is not answered twice. On whatsapp-web.js a message id contains the sender's
+phone number; on Baileys it is a random id. No other message text is stored: a reply is recorded only
+as the option key it matched.
+
+The menu position expires 15 minutes after the last step; the record is then reduced to the message
+ids, the time of the last step and a mark that the flow is closed, as it is at once when the flow
+ends. Each message id is kept for three days after the plugin acted on it, and at most 200 per
+conversation, the oldest dropped first. A record with no message id left is deleted, so a
+conversation's record is kept for about three days after the last message the plugin acted on there.
+Expired data is removed when the plugin is enabled, every 30 minutes while it stays enabled, and when
+the next message from that conversation is handled.
+From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

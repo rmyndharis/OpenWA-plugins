@@ -13,6 +13,13 @@ The version here always matches `manifest.json`'s `version`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Delete a member's learned language and display name after 90 days in which they wrote nothing the plugin translates, checked hourly; languages set with `/tr setlang` and members excluded with `/tr ignore` are kept.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Keep member ids and display names out of log lines.
 
 ## [1.3.22] - 2026-12-01
 

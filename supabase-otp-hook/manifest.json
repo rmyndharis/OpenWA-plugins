@@ -91,16 +91,20 @@
       "description": "Entrega los OTP telefónicos de Supabase Auth a través de WhatsApp.",
       "config": {
         "appName": {
-          "title": "Nombre de la app"
+          "title": "Nombre de la app",
+          "description": "El nombre de tu app, que se inserta en el marcador de posición {appName} de la plantilla de mensaje."
         },
         "messageTemplate": {
-          "title": "Plantilla de mensaje"
+          "title": "Plantilla de mensaje",
+          "description": "Cuerpo del mensaje de WhatsApp. {appName} y {otp} se sustituyen por el nombre de la app y el código de un solo uso. Mantenlo breve; WhatsApp puede exigir una plantilla aprobada para los mensajes iniciados por la empresa."
         },
         "fallbackSessionId": {
-          "title": "Sesión de WhatsApp de respaldo"
+          "title": "Sesión de WhatsApp de respaldo",
+          "description": "El ID de la sesión de WhatsApp desde la que se envía cuando la instancia no está vinculada a una sesión concreta (sessionScope está vacío). Vincula la instancia a una sesión O configura esta sesión de respaldo; de lo contrario, el plugin no puede enviar mensajes."
         },
         "debug": {
-          "title": "Modo de depuración"
+          "title": "Modo de depuración",
+          "description": "Registra cada solicitud entrante (sesión resuelta + chatId), cada envío saliente y los fallos de envío. Nunca bloquea ni omite el envío por WhatsApp. La verificación de la firma y la comprobación de que la sesión está activa se hacen en el host antes de que se ejecute este controlador, así que no se registran aquí."
         }
       }
     },
@@ -109,16 +113,20 @@
       "description": "Envoie les OTP téléphoniques de Supabase Auth via WhatsApp.",
       "config": {
         "appName": {
-          "title": "Nom de l'application"
+          "title": "Nom de l'application",
+          "description": "Le nom de votre application, inséré dans l'espace réservé {appName} du modèle de message."
         },
         "messageTemplate": {
-          "title": "Modèle de message"
+          "title": "Modèle de message",
+          "description": "Corps du message WhatsApp. {appName} et {otp} sont remplacés par le nom de l'application et le code à usage unique. Gardez-le court ; WhatsApp peut exiger un modèle approuvé pour les messages initiés par l'entreprise."
         },
         "fallbackSessionId": {
-          "title": "Session WhatsApp de secours"
+          "title": "Session WhatsApp de secours",
+          "description": "L'ID de la session WhatsApp à partir de laquelle envoyer lorsque l'instance n'est liée à aucune session précise (sessionScope est vide). Liez l'instance à une session OU définissez cette session de secours ; sinon, le plugin ne peut pas envoyer de messages."
         },
         "debug": {
-          "title": "Mode débogage"
+          "title": "Mode débogage",
+          "description": "Journalise chaque requête entrante (session résolue + chatId), chaque envoi sortant et les échecs d'envoi. Ne bloque ni n'ignore jamais l'envoi WhatsApp. La vérification de signature et le contrôle de session active ont lieu côté hôte avant l'exécution de ce gestionnaire ; ils ne sont donc pas journalisés ici."
         }
       }
     },
@@ -127,16 +135,20 @@
       "description": "Invia gli OTP telefonici di Supabase Auth tramite WhatsApp.",
       "config": {
         "appName": {
-          "title": "Nome dell'app"
+          "title": "Nome dell'app",
+          "description": "Il nome della tua app, inserito nel segnaposto {appName} del modello di messaggio."
         },
         "messageTemplate": {
-          "title": "Modello di messaggio"
+          "title": "Modello di messaggio",
+          "description": "Corpo del messaggio WhatsApp. {appName} e {otp} vengono sostituiti con il nome dell'app e il codice monouso. Mantienilo breve; WhatsApp potrebbe richiedere un modello approvato per i messaggi avviati dall'azienda."
         },
         "fallbackSessionId": {
-          "title": "Sessione WhatsApp di riserva"
+          "title": "Sessione WhatsApp di riserva",
+          "description": "L'ID della sessione WhatsApp da cui inviare quando l'istanza non è associata a una sessione specifica (sessionScope è vuoto). Associa l'istanza a una sessione OPPURE imposta questa sessione di riserva; altrimenti il plugin non può inviare messaggi."
         },
         "debug": {
-          "title": "Modalità debug"
+          "title": "Modalità debug",
+          "description": "Registra ogni richiesta in arrivo (sessione risolta + chatId), ogni invio in uscita e gli invii non riusciti. Non blocca né salta mai l'invio su WhatsApp. La verifica della firma e il controllo che la sessione sia attiva avvengono lato host prima dell'esecuzione di questo handler, quindi non vengono registrati qui."
         }
       }
     },
@@ -145,16 +157,20 @@
       "description": "يُسلّم رموز OTP الهاتفية من Supabase Auth عبر WhatsApp.",
       "config": {
         "appName": {
-          "title": "اسم التطبيق"
+          "title": "اسم التطبيق",
+          "description": "اسم تطبيقك، ويُدرَج في العنصر النائب {appName} في قالب الرسالة."
         },
         "messageTemplate": {
-          "title": "قالب الرسالة"
+          "title": "قالب الرسالة",
+          "description": "نص رسالة WhatsApp. يُستبدَل {appName} و{otp} باسم التطبيق والرمز لمرة واحدة. اجعله قصيراً؛ فقد يتطلب WhatsApp قالباً معتمداً للرسائل التي يبادر بها النشاط التجاري."
         },
         "fallbackSessionId": {
-          "title": "جلسة WhatsApp الاحتياطية"
+          "title": "جلسة WhatsApp الاحتياطية",
+          "description": "معرّف جلسة WhatsApp التي يُرسَل منها عندما لا تكون النسخة مرتبطة بجلسة محددة (sessionScope فارغ). إما أن تربط النسخة بجلسة، وإما أن تضبط هذه الجلسة الاحتياطية؛ وإلا فلن تتمكن الإضافة من إرسال الرسائل."
         },
         "debug": {
-          "title": "وضع التصحيح"
+          "title": "وضع التصحيح",
+          "description": "تسجيل كل طلب وارد (الجلسة المحدَّدة + chatId)، وكل عملية إرسال صادرة، وإخفاقات الإرسال. لا يحجب إرسال WhatsApp ولا يتخطاه أبداً. يجري التحقق من التوقيع وفحص نشاط الجلسة على جانب الخادم المضيف قبل تشغيل هذا المعالج، لذا لا يُسجَّلان هنا."
         }
       }
     },
@@ -163,16 +179,20 @@
       "description": "מספק קודי OTP טלפוניים של Supabase Auth דרך WhatsApp.",
       "config": {
         "appName": {
-          "title": "שם האפליקציה"
+          "title": "שם האפליקציה",
+          "description": "שם האפליקציה שלך, שמוכנס למציין המיקום {appName} בתבנית ההודעה."
         },
         "messageTemplate": {
-          "title": "תבנית הודעה"
+          "title": "תבנית הודעה",
+          "description": "גוף הודעת ה-WhatsApp. {appName} ו-{otp} מוחלפים בשם האפליקציה ובקוד החד-פעמי. יש לשמור על נוסח קצר; ייתכן שתידרש ב-WhatsApp תבנית מאושרת להודעות ביוזמת העסק."
         },
         "fallbackSessionId": {
-          "title": "סשן WhatsApp גיבוי"
+          "title": "סשן WhatsApp גיבוי",
+          "description": "מזהה סשן ה-WhatsApp שממנו נשלחות הודעות כאשר המופע אינו קשור לסשן מסוים (sessionScope ריק). יש לבחור באחת משתי האפשרויות: לקשור את המופע לסשן, או להגדיר את סשן הגיבוי הזה; אחרת התוסף לא יוכל לשלוח הודעות."
         },
         "debug": {
-          "title": "מצב ניפוי שגיאות"
+          "title": "מצב ניפוי שגיאות",
+          "description": "רישום ביומן של כל בקשה נכנסת (הסשן שזוהה + chatId), כל שליחה יוצאת וכשלי שליחה. אף פעם לא חוסם או מדלג על שליחה ב-WhatsApp. אימות החתימה והבדיקה שהסשן פעיל מתבצעים בצד השרת המארח לפני שהמטפל הזה רץ, ולכן הם לא נרשמים כאן."
         }
       }
     },
@@ -181,16 +201,20 @@
       "description": "Supabase Auth ఫోన్ OTPలను WhatsApp ద్వారా డెలివర్ చేస్తుంది.",
       "config": {
         "appName": {
-          "title": "యాప్ పేరు"
+          "title": "యాప్ పేరు",
+          "description": "మీ యాప్ పేరు, ఇది సందేశ టెంప్లేట్‌లోని {appName} ప్లేస్‌హోల్డర్‌లో చేర్చబడుతుంది."
         },
         "messageTemplate": {
-          "title": "సందేశ టెంప్లేట్"
+          "title": "సందేశ టెంప్లేట్",
+          "description": "WhatsApp సందేశ బాడీ. {appName}, {otp} లను యాప్ పేరు, వన్-టైమ్ కోడ్‌తో భర్తీ చేస్తారు. దీన్ని చిన్నగా ఉంచండి; వ్యాపారం ప్రారంభించే సందేశాలకు WhatsApp ఆమోదించిన టెంప్లేట్‌ను కోరవచ్చు."
         },
         "fallbackSessionId": {
-          "title": "ఫాల్‌బ్యాక్ WhatsApp సెషన్"
+          "title": "ఫాల్‌బ్యాక్ WhatsApp సెషన్",
+          "description": "ఇన్‌స్టాన్స్ ఏ నిర్దిష్ట సెషన్‌కూ బైండ్ కానప్పుడు (sessionScope ఖాళీగా ఉన్నప్పుడు) సందేశాలు పంపడానికి ఉపయోగించే WhatsApp సెషన్ ID. ఇన్‌స్టాన్స్‌ను ఏదో ఒక సెషన్‌కు బైండ్ చేయండి, లేదా ఈ ఫాల్‌బ్యాక్‌ను సెట్ చేయండి; ఈ రెండింటిలో ఏదో ఒకటి చేయకపోతే ప్లగిన్ సందేశాలు పంపలేదు."
         },
         "debug": {
-          "title": "డీబగ్ మోడ్"
+          "title": "డీబగ్ మోడ్",
+          "description": "ప్రతి ఇన్‌బౌండ్ అభ్యర్థనను (నిర్ధారించిన సెషన్ + chatId), ప్రతి అవుట్‌బౌండ్ పంపకాన్ని, పంపడంలో వైఫల్యాలను లాగ్ చేస్తుంది. WhatsApp పంపకాన్ని ఇది ఎప్పుడూ ఆపదు, దాటవేయదు. సంతకం ధృవీకరణ, సెషన్ సజీవత (liveness) తనిఖీ ఈ హ్యాండ్లర్ నడిచే ముందే హోస్ట్ వైపు జరుగుతాయి, కాబట్టి అవి ఇక్కడ లాగ్ కావు."
         }
       }
     },
@@ -199,16 +223,20 @@
       "description": "通过 WhatsApp 发送 Supabase Auth 手机 OTP 验证码。",
       "config": {
         "appName": {
-          "title": "应用名称"
+          "title": "应用名称",
+          "description": "你的应用名称，会填入消息模板中的 {appName} 占位符。"
         },
         "messageTemplate": {
-          "title": "消息模板"
+          "title": "消息模板",
+          "description": "WhatsApp 消息正文。{appName} 和 {otp} 会分别替换为应用名称和一次性验证码。请保持简短；对于企业主动发起的消息，WhatsApp 可能要求使用已获批准的模板。"
         },
         "fallbackSessionId": {
-          "title": "备用 WhatsApp 会话"
+          "title": "备用 WhatsApp 会话",
+          "description": "当实例未绑定到特定会话（sessionScope 为空）时，用于发送消息的 WhatsApp 会话 ID。必须二选一：要么将实例绑定到某个会话，要么设置此备用会话；否则插件无法发送消息。"
         },
         "debug": {
-          "title": "调试模式"
+          "title": "调试模式",
+          "description": "记录每个入站请求（解析出的会话 + chatId）、每次出站发送以及发送失败。绝不会阻止或跳过 WhatsApp 发送。签名验证和会话存活检查在此处理程序运行之前已在宿主端完成，因此不会在此记录。"
         }
       }
     },
@@ -217,16 +245,20 @@
       "description": "透過 WhatsApp 發送 Supabase Auth 手機 OTP 驗證碼。",
       "config": {
         "appName": {
-          "title": "應用程式名稱"
+          "title": "應用程式名稱",
+          "description": "你的應用程式名稱，會填入訊息範本中的 {appName} 佔位符。"
         },
         "messageTemplate": {
-          "title": "訊息範本"
+          "title": "訊息範本",
+          "description": "WhatsApp 訊息內文。{appName} 及 {otp} 會分別替換為應用程式名稱及一次性驗證碼。請保持簡短；對於由企業主動發起的訊息，WhatsApp 可能要求使用已獲批核的範本。"
         },
         "fallbackSessionId": {
-          "title": "備用 WhatsApp 工作階段"
+          "title": "備用 WhatsApp 工作階段",
+          "description": "當實例未綁定特定工作階段（sessionScope 為空）時，用來發送訊息的 WhatsApp 工作階段 ID。兩者必須擇一：將實例綁定到某個工作階段，或者設定此備用工作階段；否則插件無法發送訊息。"
         },
         "debug": {
-          "title": "除錯模式"
+          "title": "除錯模式",
+          "description": "記錄每個入站請求（解析所得的工作階段 + chatId）、每次出站發送及發送失敗。絕不會阻止或略過 WhatsApp 發送。簽章驗證及工作階段存活檢查會在此處理程序執行前於宿主端完成，因此不會在此記錄。"
         }
       }
     },
@@ -235,16 +267,20 @@
       "description": "WhatsApp के माध्यम से Supabase ऑथ फोन OTP डिलीवर करता है।",
       "config": {
         "appName": {
-          "title": "ऐप का नाम"
+          "title": "ऐप का नाम",
+          "description": "आपके ऐप का नाम, जो संदेश टेम्पलेट के {appName} प्लेसहोल्डर में डाला जाता है।"
         },
         "messageTemplate": {
-          "title": "संदेश टेम्पलेट"
+          "title": "संदेश टेम्पलेट",
+          "description": "WhatsApp संदेश का मुख्य भाग। {appName} और {otp} को ऐप के नाम और वन-टाइम कोड से बदल दिया जाता है। इसे छोटा रखें; बिज़नेस की ओर से शुरू किए गए संदेशों के लिए WhatsApp को स्वीकृत टेम्पलेट की ज़रूरत हो सकती है।"
         },
         "fallbackSessionId": {
-          "title": "फ़ॉलबैक WhatsApp सेशन"
+          "title": "फ़ॉलबैक WhatsApp सेशन",
+          "description": "जब इंस्टेंस किसी खास सेशन से बाइंड न हो (sessionScope खाली हो), तब संदेश भेजने के लिए इस्तेमाल होने वाली WhatsApp सेशन ID। या तो इंस्टेंस को किसी सेशन से बाइंड करें, या फिर यह फ़ॉलबैक सेट करें; नहीं तो प्लगइन संदेश नहीं भेज सकता।"
         },
         "debug": {
-          "title": "डीबग (Debug) मोड"
+          "title": "डीबग (Debug) मोड",
+          "description": "हर इनबाउंड अनुरोध (रिज़ॉल्व किया गया सेशन + chatId), हर आउटबाउंड भेजा गया संदेश और भेजने में हुई विफलताएँ लॉग करें। यह WhatsApp पर संदेश भेजने को कभी न रोकता है, न छोड़ता है। सिग्नेचर सत्यापन और सेशन-सक्रियता (liveness) जाँच इस हैंडलर के चलने से पहले होस्ट-साइड पर होती हैं, इसलिए वे यहाँ लॉग नहीं होतीं।"
         }
       }
     },
@@ -253,16 +289,20 @@
       "description": "Sendet Telefon-Bestätigungscodes von Supabase Auth über WhatsApp.",
       "config": {
         "appName": {
-          "title": "Anwendungsname"
+          "title": "Anwendungsname",
+          "description": "Ihr Anwendungsname, der in den Platzhalter {appName} der Nachrichtenvorlage eingesetzt wird."
         },
         "messageTemplate": {
-          "title": "Nachrichtenvorlage"
+          "title": "Nachrichtenvorlage",
+          "description": "Text der WhatsApp-Nachricht. {appName} und {otp} werden durch den Anwendungsnamen und den Einmalcode ersetzt. Halten Sie ihn kurz; WhatsApp kann für vom Unternehmen initiierte Nachrichten eine genehmigte Vorlage verlangen."
         },
         "fallbackSessionId": {
-          "title": "WhatsApp-Ersatzsitzung"
+          "title": "WhatsApp-Ersatzsitzung",
+          "description": "Die WhatsApp-Sitzungs-ID, über die gesendet wird, wenn die Instanz nicht an eine bestimmte Sitzung gebunden ist (sessionScope ist leer). Binden Sie die Instanz entweder an eine Sitzung ODER legen Sie diese Ersatzsitzung fest; andernfalls kann das Plugin keine Nachrichten senden."
         },
         "debug": {
-          "title": "Debug-Modus"
+          "title": "Debug-Modus",
+          "description": "Protokolliert jede eingehende Anfrage (ermittelte Sitzung + chatId), jeden ausgehenden Versand und Sendefehler. Blockiert oder überspringt den WhatsApp-Versand nie. Die Signaturprüfung und die Prüfung, ob die Sitzung aktiv ist, erfolgen hostseitig, bevor dieser Handler läuft, und werden daher hier nicht protokolliert."
         }
       }
     },
@@ -271,16 +311,20 @@
       "description": "Supabase Auth telefon doğrulama kodlarını WhatsApp üzerinden gönderir.",
       "config": {
         "appName": {
-          "title": "Uygulama adı"
+          "title": "Uygulama adı",
+          "description": "Mesaj şablonundaki {appName} yer tutucusuna eklenen uygulama adınız."
         },
         "messageTemplate": {
-          "title": "Mesaj şablonu"
+          "title": "Mesaj şablonu",
+          "description": "WhatsApp mesaj gövdesi. {appName} ve {otp}, uygulama adı ve tek kullanımlık kodla değiştirilir. Kısa tutun; WhatsApp, işletme tarafından başlatılan mesajlar için onaylı bir şablon gerektirebilir."
         },
         "fallbackSessionId": {
-          "title": "Yedek WhatsApp oturumu"
+          "title": "Yedek WhatsApp oturumu",
+          "description": "Eklenti örneği belirli bir oturuma bağlı olmadığında (sessionScope boş olduğunda) gönderim için kullanılacak WhatsApp oturum kimliği. Ya eklenti örneğini bir oturuma bağlayın YA DA bu yedek oturumu ayarlayın; aksi takdirde eklenti mesaj gönderemez."
         },
         "debug": {
-          "title": "Hata ayıklama modu"
+          "title": "Hata ayıklama modu",
+          "description": "Gelen her isteği (çözümlenen oturum + chatId), her giden gönderimi ve gönderim hatalarını günlüğe kaydeder. WhatsApp gönderimini asla engellemez veya atlamaz. İmza doğrulaması ve oturumun etkin olup olmadığının denetimi, bu işleyici çalışmadan önce ana sistem tarafında yapılır; bu nedenle burada günlüğe kaydedilmez."
         }
       }
     },
@@ -289,16 +333,20 @@
       "description": "Envia códigos de verificação de telefone do Supabase Auth pelo WhatsApp.",
       "config": {
         "appName": {
-          "title": "Nome do aplicativo"
+          "title": "Nome do aplicativo",
+          "description": "O nome do seu aplicativo, inserido no espaço reservado {appName} do modelo de mensagem."
         },
         "messageTemplate": {
-          "title": "Modelo de mensagem"
+          "title": "Modelo de mensagem",
+          "description": "Corpo da mensagem do WhatsApp. {appName} e {otp} são substituídos pelo nome do aplicativo e pelo código de uso único. Mantenha-o curto; o WhatsApp pode exigir um modelo aprovado para mensagens iniciadas pela empresa."
         },
         "fallbackSessionId": {
-          "title": "Sessão alternativa do WhatsApp"
+          "title": "Sessão alternativa do WhatsApp",
+          "description": "O ID da sessão do WhatsApp usada para enviar quando a instância não está vinculada a uma sessão específica (sessionScope está vazio). Vincule a instância a uma sessão OU defina esta sessão alternativa; caso contrário, o plugin não consegue enviar mensagens."
         },
         "debug": {
-          "title": "Modo de depuração"
+          "title": "Modo de depuração",
+          "description": "Registra cada requisição recebida (sessão resolvida + chatId), cada envio de saída e as falhas de envio. Nunca bloqueia nem ignora o envio pelo WhatsApp. A verificação da assinatura e a checagem de que a sessão está ativa acontecem no host antes de este handler ser executado, por isso não são registradas aqui."
         }
       }
     },
@@ -307,16 +355,20 @@
       "description": "Supabase Auth 전화 인증 코드를 WhatsApp으로 전송합니다.",
       "config": {
         "appName": {
-          "title": "앱 이름"
+          "title": "앱 이름",
+          "description": "앱 이름입니다. 메시지 템플릿의 {appName} 자리 표시자에 삽입됩니다."
         },
         "messageTemplate": {
-          "title": "메시지 템플릿"
+          "title": "메시지 템플릿",
+          "description": "WhatsApp 메시지 본문입니다. {appName}과 {otp}는 각각 앱 이름과 일회용 코드로 바뀝니다. 짧게 작성하십시오. WhatsApp은 비즈니스가 먼저 보내는 메시지에 승인된 템플릿을 요구할 수 있습니다."
         },
         "fallbackSessionId": {
-          "title": "대체 WhatsApp 세션"
+          "title": "대체 WhatsApp 세션",
+          "description": "인스턴스가 특정 세션에 바인딩되지 않은 경우(sessionScope가 비어 있음) 메시지를 보낼 WhatsApp 세션 ID입니다. 인스턴스를 세션에 바인딩하거나, '아니면' 이 대체 세션을 설정하십시오. 그렇지 않으면 플러그인이 메시지를 보낼 수 없습니다."
         },
         "debug": {
-          "title": "디버그 모드"
+          "title": "디버그 모드",
+          "description": "모든 수신 요청(결정된 세션 + chatId), 각 발신 전송, 전송 실패를 로그로 기록합니다. WhatsApp 전송을 차단하거나 건너뛰는 일은 절대 없습니다. 서명 검증과 세션 활성 상태 확인은 이 핸들러가 실행되기 전에 호스트 측에서 이루어지므로 여기에는 기록되지 않습니다."
         }
       }
     },
@@ -325,16 +377,20 @@
       "description": "Mengirim kode verifikasi telepon Supabase Auth melalui WhatsApp.",
       "config": {
         "appName": {
-          "title": "Nama aplikasi"
+          "title": "Nama aplikasi",
+          "description": "Nama aplikasi Anda, dimasukkan ke placeholder {appName} pada templat pesan."
         },
         "messageTemplate": {
-          "title": "Templat pesan"
+          "title": "Templat pesan",
+          "description": "Isi pesan WhatsApp. {appName} dan {otp} diganti dengan nama aplikasi dan kode sekali pakai. Usahakan tetap singkat; WhatsApp mungkin mewajibkan templat yang disetujui untuk pesan yang dimulai oleh bisnis."
         },
         "fallbackSessionId": {
-          "title": "Sesi WhatsApp cadangan"
+          "title": "Sesi WhatsApp cadangan",
+          "description": "ID sesi WhatsApp yang dipakai untuk mengirim saat instans tidak ditautkan ke sesi tertentu (sessionScope kosong). Tautkan instans ke sebuah sesi ATAU atur cadangan ini; jika tidak, plugin tidak dapat mengirim pesan."
         },
         "debug": {
-          "title": "Mode debug"
+          "title": "Mode debug",
+          "description": "Catat setiap permintaan masuk (sesi yang ditentukan + chatId), setiap pengiriman keluar, dan kegagalan pengiriman. Tidak pernah memblokir atau melewati pengiriman WhatsApp. Verifikasi tanda tangan dan pemeriksaan keaktifan sesi dilakukan di sisi host sebelum handler ini berjalan, sehingga tidak dicatat di sini."
         }
       }
     }

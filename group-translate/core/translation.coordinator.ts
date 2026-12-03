@@ -243,8 +243,6 @@ export class TranslationCoordinator {
       }
       this.logger.warn('target backstop engaged (possible misroute or cross-language write)', {
         action: 'translation_backstop',
-        author: msg.author,
-        pushName: msg.pushName,
         source,
         senderLang,
         targets: backstop,
@@ -274,9 +272,6 @@ export class TranslationCoordinator {
 
     this.logger.debug('translate decision', {
       action: 'translation_decision',
-      author: msg.author,
-      resolvedKey: senderKey,
-      pushName: msg.pushName,
       detected,
       source,
       senderLang,
@@ -316,6 +311,7 @@ export class TranslationCoordinator {
   /** 2-message debounce: a learned language only switches after a new language is seen twice in a row. */
   private applyLearning(p: ParticipantState, detected: string): void {
     p.samples++;
+    p.seenAt = new Date().toISOString();
     if (p.source === 'pinned') return;
     if (p.lang === detected) {
       p.pendingLang = undefined;
@@ -348,18 +344,13 @@ export class TranslationCoordinator {
     if (matches.length === 1) {
       this.logger.info('sender reconciled by pushName', {
         action: 'translation_sender_reconciled',
-        author,
-        resolvedKey: matches[0],
-        pushName,
       });
       return matches[0];
     }
     if (matches.length > 1) {
       this.logger.debug('ambiguous pushName; not reconciling', {
         action: 'translation_pushname_ambiguous',
-        author,
-        pushName,
-        matches,
+        candidates: matches.length,
       });
     }
     return author;
@@ -462,6 +453,7 @@ export class TranslationCoordinator {
         p.source = 'pinned';
         p.pendingLang = undefined;
         p.updatedAt = new Date().toISOString();
+        p.seenAt = p.updatedAt;
         await this.confirm(sessionId, msg, `✅ Set ${targetWid} to ${cmd.lang}.`, state);
         return;
       }
@@ -470,6 +462,7 @@ export class TranslationCoordinator {
         const p = this.ensureParticipant(state, targetWid);
         p.source = 'learned';
         p.pendingLang = undefined;
+        p.seenAt = new Date().toISOString();
         await this.confirm(sessionId, msg, `✅ ${targetWid} set to auto-detect.`, state);
         return;
       }
@@ -478,6 +471,7 @@ export class TranslationCoordinator {
         if (!targetWid) return this.replyError(sessionId, msg, this.targetHelp());
         const p = this.ensureParticipant(state, targetWid);
         p.enabled = cmd.name === 'unignore';
+        p.seenAt = new Date().toISOString();
         await this.confirm(
           sessionId,
           msg,
@@ -577,8 +571,6 @@ export class TranslationCoordinator {
     if (resolved.isController) {
       this.logger.debug('author authorized via its canonical identity', {
         action: 'translation_author_canonicalized',
-        author: msg.author,
-        canonical,
       });
     }
     return resolved;

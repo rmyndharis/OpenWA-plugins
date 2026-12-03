@@ -219,16 +219,22 @@ Checked against the OpenWA v0.35.0 worker runtime with isolated services. A webh
 
 - **Mapping storage grows with use (by design).** A conversation mapping is never pruned: deleting one
   would sever a live thread, and there is no safe signal that a Chatwoot conversation will never be
-  written to again. Growth is one small record per WhatsApp chat ever relayed, held in a fixed number of
-  sharded storage keys so the key count stays constant however many chats are relayed. `healthCheck`
-  reports retry-queue and dead-letter health if you need operational signals. The 3-day dedup markers,
-  by contrast, expire and are pruned hourly.
+  written to again. Growth is a few small entries per WhatsApp chat ever relayed, held in a fixed number
+  of sharded storage keys so the key count stays constant however many chats are relayed. `healthCheck`
+  reports retry-queue and dead-letter health if you need operational signals. The dedup markers, by
+  contrast, expire after 3 days (an hourly sweep removes them while the plugin is enabled), and each of
+  their 256 storage buckets keeps at most its 400 newest.
+- **Queued messages are kept for 7 days at most.** The retry queue is the one place message content (and
+  a small attachment) waits in storage. An entry still queued 7 days after its relay failed is dropped,
+  logged and counted as a dead letter. The check runs hourly while the plugin is enabled, whether or not
+  any session has sent an event; a disabled plugin runs no code, so it next runs on the first check after
+  the plugin is enabled again.
 
 ### Existing installations
 
-Mappings, delivery markers, retry entries, and history imports are bound to the Chatwoot origin, account, and inbox. Changing any of these settings starts a separate destination. Queued messages for a different destination stay held until that destination is active again and its WhatsApp session dispatches a fresh event. Configuration updates clear captured session settings, so retry processing waits for a fresh event from each session.
+Mappings, delivery markers, retry entries, and history imports are bound to the Chatwoot origin, account, and inbox. Changing any of these settings starts a separate destination. Queued messages for a different destination stay held until that destination is active again and its WhatsApp session dispatches a fresh event, for 7 days at most. Configuration updates clear captured session settings, so retry processing waits for a fresh event from each session.
 
-Older mappings and queued messages lack a destination identity. Existing mappings are preserved but rebuilt through the configured account's contact lookup on the next inbound WhatsApp message. Agent replies and handover events that still depend on an older mapping fail for retry rather than being acknowledged and dropped. If the host's retry budget expires before the mapping is rebuilt, redrive the retained ingress delivery after the next inbound message. Older queued customer messages remain stored and require operator reconciliation before replay because their original destination cannot be established safely. Configured history may be imported again when a mapping is rebuilt because old delivery markers cannot be attributed to the current destination.
+Older mappings and queued messages lack a destination identity. Existing mappings are preserved but rebuilt through the configured account's contact lookup on the next inbound WhatsApp message. Agent replies and handover events that still depend on an older mapping fail for retry rather than being acknowledged and dropped. If the host's retry budget expires before the mapping is rebuilt, redrive the retained ingress delivery after the next inbound message. Older queued customer messages are never replayed, because their original destination cannot be established safely, and are dropped once they are 7 days old. Configured history may be imported again when a mapping is rebuilt because old delivery markers cannot be attributed to the current destination.
 
 ### Per-session config
 
@@ -244,7 +250,8 @@ store isolates them. The per-session `baseUrl` is auto-added to the outbound all
 that session, and the queue of failed inbound relays is drained on a timer instead. A queued message is
 re-posted only once the plugin has seen an event for its session (its next message in either direction)
 since it was last enabled; until then it stays queued and counted under pending retries in the plugin's
-health, rather than being posted to whichever Chatwoot the base config names.
+health, rather than being posted to whichever Chatwoot the base config names. A message still queued 7
+days after it failed is dropped and counted as a dead letter.
 
 **Host overrides and the API token.** From OpenWA 0.26.0 an override or instance that points
 `baseUrl` at another origin than the layer beneath does not inherit the stored `apiToken`; set `apiToken`
@@ -256,8 +263,60 @@ the hook fails with `missing/invalid config: apiToken`.
 - The outbound HTTP allowlist admits only your configured Chatwoot host; OpenWA's SSRF guard still blocks
   private/link-local addresses at connect time.
 - The Chatwoot `apiToken` is stored as a secret and masked on dashboard reads.
-- Inbound webhooks are HMAC-verified by OpenWA before the adapter runs; private Chatwoot notes are never
-  relayed to WhatsApp.
+- Inbound webhooks are HMAC-verified by OpenWA before the adapter runs, and a delivery the host hands over
+  unverified (an empty body with a query string, which no signature covers) is dropped; private Chatwoot
+  notes are never relayed to WhatsApp.
+
+### Stored data
+
+The plugin keeps four kinds of record in plugin storage. Message text and attachments are stored only in
+the retry queue, and no credential is stored: records are tagged with the Chatwoot origin, account id and
+inbox id they belong to, never the API token.
+
+- `mapb:s0` to `mapb:s255`, chat mappings: for each WhatsApp chat linked to a Chatwoot conversation, the
+  session id and chat id (for a one-to-one chat, built from the contact's phone number or privacy id) and
+  the Chatwoot contact and conversation ids, recorded both by chat and by conversation. The chat's record
+  also holds the WhatsApp display name and phone number last sent to its Chatwoot contact (one-to-one
+  chats only), its history-import state, and the handover last applied through that conversation with the
+  time Chatwoot committed it. There is no expiry and no cap, because deleting a mapping would cut a live
+  chat off from its Chatwoot thread: a mapping is removed only when a message relayed into it finds its
+  Chatwoot conversation deleted, and a new one replaces it; otherwise it is kept until the plugin is
+  uninstalled. That includes mappings for a Chatwoot origin, account or inbox no
+  longer configured, and those written by versions before 0.9.14. A version before 0.9.6 kept each
+  mapping in its own `conv:` or `wa:` key instead of a bucket; those keys are kept until the plugin is
+  uninstalled too.
+- `seenb:s0` to `seenb:s255`, delivery markers: the ids of the WhatsApp and Chatwoot messages relayed in
+  either direction, each tagged with its WhatsApp session and the time it was recorded, so a redelivered
+  message is not posted twice. On whatsapp-web.js hosts a WhatsApp message id contains the chat id, and
+  in a group the sender's id, so it can carry a phone number. A marker is deleted once it is 3 days old,
+  when its bucket is next written or by an hourly sweep while the plugin is enabled, and each bucket keeps
+  only its 400 newest markers (102,400 in all). Per-message `seen:` keys left by a version before 0.6.0
+  are swept the same way.
+- `retry:` keys, one per queued message and named after its destination, session and message id (or chat
+  id when the message has none): an incoming WhatsApp message whose relay to Chatwoot failed, as OpenWA
+  delivered it, with its text, chat and sender ids, the sender's display name, any quoted text or
+  location, and an attachment under about 150 KB even when `relayMedia` is off (a larger attachment and
+  an order's token are left out), plus its attempt count and the time it was queued. An entry is deleted
+  when it is relayed, after 5 failed retries, or when it is more than 7 days old; with 80 entries queued,
+  each new one drops the oldest. The 7-day limit is checked hourly while the plugin is enabled. An entry
+  is retried (every 30 seconds) only once a WhatsApp message or a session-scoped Chatwoot webhook of its
+  own session has reached the plugin since it was last enabled or reconfigured, and only for the
+  configured Chatwoot destination, never for one queued before 0.9.14; otherwise it stays until the
+  7-day limit removes it.
+- `backfill:all:<session id>` markers, prefixed with the destination from 0.9.14, one per destination
+  and session: set once the one-time history sweep
+  (`backfillAllOnce`) has finished for a session. They hold no personal data and are kept until the
+  plugin is uninstalled.
+
+For each chat it links, the plugin also has OpenWA keep a row in the host's conversation-mapping table
+(`ctx.mappings`): the session id, the chat id, the Chatwoot conversation and the chat's handover state,
+which the plugin sets through `ctx.handover`. That row is OpenWA's data, not plugin storage. The plugin
+cannot delete it, and OpenWA keeps it when the plugin is uninstalled, its instance removed or its session
+deleted; from OpenWA 0.25.0, uninstalling hands a chat an agent holds back to the bots.
+
+Disabling the plugin keeps everything, and no limit above is applied until it is enabled again. Apart
+from the host's row, all of this is plugin storage.
+From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

@@ -13,6 +13,11 @@ The version here always matches `manifest.json`'s `version`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+
+### Fixed
+
+- Keep chat ids and message ids out of log lines.
 
 ## [0.1.10] - 2026-12-01
 

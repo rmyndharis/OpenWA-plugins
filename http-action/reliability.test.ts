@@ -72,6 +72,19 @@ test('prune: deletes markers older than the TTL, keeps the rest', async () => {
   assert.equal(s.m.has('dedup:sess:fresh'), true);
 });
 
+test('prune: expires entries in dedup buckets nobody writes to any more, keeps the fresh ones', async () => {
+  const s = fakeStore();
+  for (let i = 0; i < 30; i++) await markSeen(s, 'sess', `old${i}`, 1000);
+  for (let i = 0; i < 30; i++) await markSeen(s, 'sess', `new${i}`, 55000);
+  const out = await prune(s, 60000, 10000, 1000);
+  assert.equal(out.pruned, 30);
+  for (let i = 0; i < 30; i++) {
+    assert.equal(await hasSeen(s, 'sess', `old${i}`), false, `old${i}`);
+    assert.equal(await hasSeen(s, 'sess', `new${i}`), true, `new${i}`);
+  }
+  for (const [k, v] of s.m) if (k.startsWith('dedupb:')) assert.ok(Object.keys(v as object).length > 0, `${k} kept empty`);
+});
+
 test('prune: is throttled by the interval (skips when recently run)', async () => {
   const s = fakeStore();
   s.m.set('dedup:__prune__', { t: 59500 });

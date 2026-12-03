@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, PluginContext, WebhookRequest } from '../types/openwa';
 import { RocketClient } from './client.ts';
-import { digest, stateKey, type Config } from './config.ts';
+import { digest, stateKey, STATE_PREFIX, type Config } from './config.ts';
 import { parseAgentEvent } from './protocol.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 
@@ -9,6 +9,8 @@ export const MAX_CHATS = 500;
 export const MAX_PENDING = 100;
 export const MAX_DEAD = 100;
 export const DEAD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/** A namespace nothing has written for this long keeps only its chat mappings. */
+export const IDLE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_SEEN = 500;
 export const MAX_ATTEMPTS = 5;
 export const RELAY_CONCURRENCY = 4;
@@ -39,6 +41,8 @@ interface State {
   inboundSeen: string[];
   outboundSeen: string[];
   maintenanceIds?: string[];
+  /** When a bridge last wrote this namespace; absent in state written before 0.1.5. */
+  savedAt?: number;
 }
 export interface MaintenanceResult {
   replayed: number;
@@ -53,8 +57,12 @@ export function phoneFromChat(chatId: string): string | undefined {
   return match ? `+${match[1]}` : undefined;
 }
 
+// One lock per namespace, shared by every Bridge and by expireStates, so neither a retention sweep nor a bridge
+// of a retired configuration generation overwrites another's write.
+const stateLock = new KeyedAsyncLock();
+
 export class Bridge {
-  // Only short storage reads/writes hold 'state'. Provider I/O never does.
+  // Only short storage reads/writes hold the namespace's state lock. Provider I/O never does.
   private readonly lock = new KeyedAsyncLock();
   private readonly key: string;
   private readonly client: RocketClient;
@@ -101,13 +109,14 @@ export class Bridge {
   }
 
   private mutate<T>(change: (state: State) => T): Promise<T> {
-    return this.lock.run('state', async () => {
+    return stateLock.run(this.key, async () => {
       this.assertCurrent();
       const state = await this.read();
       let removed = this.pruneDead(state);
       const result = change(state);
       removed += this.pruneDead(state);
       this.assertCurrent();
+      state.savedAt = this.now();
       await this.ctx.storage.set(this.key, state);
       if (removed) this.ctx.logger.warn(`Rocket.Chat dead-letter retention removed ${removed} expired/oldest item(s)`);
       return result;
@@ -234,7 +243,7 @@ export class Bridge {
     const attempted = new Set<string>();
     let failed = false;
     const next = () =>
-      this.lock.run('state', async () => {
+      stateLock.run(this.key, async () => {
         try {
           this.assertCurrent();
           if (attempted.size >= MAX_PENDING) {
@@ -368,7 +377,7 @@ export class Bridge {
     await this.lock.run(`outbound:${event.roomId}`, async () => {
       let pinned: string | undefined;
       try {
-        const link = await this.lock.run('state', async () => {
+        const link = await stateLock.run(this.key, async () => {
           this.assertCurrent();
           const state = await this.read();
           const match = state.links.find((item) => item.roomId === event.roomId && item.token === event.visitorToken);
@@ -377,13 +386,14 @@ export class Bridge {
           this.pin(match.chatId);
           match.lastUsedAt = this.now();
           this.assertCurrent();
+          state.savedAt = this.now();
           await this.ctx.storage.set(this.key, state);
           return structuredClone(match);
         });
         if (!link) return;
         for (const message of event.messages) {
           const id = JSON.stringify([event.roomId, message.id]);
-          const send = await this.lock.run('state', async () => {
+          const send = await stateLock.run(this.key, async () => {
             this.assertCurrent();
             const state = await this.read();
             return (
@@ -413,9 +423,55 @@ export class Bridge {
   }
 
   async status(): Promise<{ pending: number; dead: number }> {
-    return this.lock.run('state', async () => {
+    return stateLock.run(this.key, async () => {
       const state = await this.read();
       return { pending: state.pending.length, dead: state.dead.length };
     });
   }
+}
+
+/**
+ * Retention for every namespace in storage, including those of an origin, department or session no longer
+ * configured, which no bridge touches again: deletes dead letters older than DEAD_RETENTION_MS, and empties the
+ * queues and delivery history of a namespace nothing has written for IDLE_RETENTION_MS. Its chat mappings stay
+ * until uninstall: an agent can answer an old room at any time, a reply without its mapping is dropped, and a
+ * quiet session's namespace cannot be told from a retired one here. The sweep's own writes do not count as
+ * activity.
+ */
+export async function expireStates(
+  storage: PluginContext['storage'],
+  now: number,
+): Promise<{ dead: number; idle: number }> {
+  let dead = 0;
+  let idle = 0;
+  for (const key of (await storage.list(STATE_PREFIX)).filter((k) => k.startsWith(STATE_PREFIX))) {
+    await stateLock.run(key, async () => {
+      const state = await storage.get<State>(key);
+      // A shape this version cannot read is left alone, as the bridge leaves it.
+      if (
+        !state ||
+        state.version !== 1 ||
+        ![state.links, state.pending, state.dead, state.inboundSeen, state.outboundSeen].every(Array.isArray)
+      )
+        return;
+      const legacy = !Number.isFinite(state.savedAt);
+      if (!legacy && now - (state.savedAt as number) > IDLE_RETENTION_MS) {
+        if (![state.pending, state.dead, state.inboundSeen, state.outboundSeen].some((list) => list.length)) return;
+        state.pending = [];
+        state.dead = [];
+        state.inboundSeen = [];
+        state.outboundSeen = [];
+        await storage.set(key, state);
+        idle++;
+        return;
+      }
+      const kept = state.dead.filter((item) => (item.failedAt ?? now) >= now - DEAD_RETENTION_MS);
+      if (!legacy && kept.length === state.dead.length) return;
+      dead += state.dead.length - kept.length;
+      state.dead = kept;
+      if (legacy) state.savedAt = now; // the idle clock of state written before savedAt existed starts now
+      await storage.set(key, state);
+    });
+  }
+  return { dead, idle };
 }

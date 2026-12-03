@@ -770,3 +770,41 @@ test("alternating per-session configs keep separate coordinator circuit breakers
   assert.equal(stdCmd.continue, false);
   assert.ok(seenUrls.length > before);
 });
+
+test("the hourly sweep drops a learned member of a silent group once 90 days pass", async (t) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const { ctx } = fakeContext(
+    {},
+    {
+      seed: {
+        [GROUP_KEY]: {
+          sessionId: "s1",
+          chatId: "group@g.us",
+          active: true,
+          participants: {
+            [AUTHOR]: {
+              lang: "es",
+              source: "learned",
+              enabled: true,
+              samples: 3,
+              updatedAt: "",
+              seenAt: new Date(Date.now() - 90 * DAY + 30 * 60_000).toISOString(),
+            },
+          },
+          delegatedControllers: [],
+          announced: true,
+        },
+      },
+    },
+  );
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  const plugin = new TranslationPlugin();
+  await plugin.onEnable(ctx);
+  const participants = async () => Object.keys(((await ctx.storage.get(GROUP_KEY)) as { participants: object }).participants);
+  assert.deepEqual(await participants(), [AUTHOR], "inside 90 days at enable");
+  t.mock.timers.tick(60 * 60 * 1000);
+  for (let i = 0; i < 10; i++) await settle();
+  assert.deepEqual(await participants(), []);
+  await plugin.onDisable(ctx);
+});
+

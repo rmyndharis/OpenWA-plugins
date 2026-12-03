@@ -18,6 +18,9 @@ export interface ParticipantState {
   /** Candidate language awaiting a 2nd consecutive detection before a learned switch. */
   pendingLang?: string;
   updatedAt: string;
+  /** When the member last wrote a message here or a command last changed this entry. A learned entry not
+   * seen for 90 days is deleted (plugin-config.store.ts); absent on entries stored before it existed. */
+  seenAt?: string;
   /** Last-seen WhatsApp pushName; a secondary identity anchor used to reconcile a misrouted
    * @lid author back to the real sender. */
   pushName?: string;

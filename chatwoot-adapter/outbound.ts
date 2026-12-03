@@ -34,6 +34,12 @@ export interface OutboundDeps {
 // retry", throwing means "retry". The values below are kept because they read as intent at each exit,
 // not because a 400 reaches Chatwoot.
 export async function handleOutbound(deps: OutboundDeps, req: WebhookRequest): Promise<{ status: number }> {
+  // The host refuses an unsigned request, but one with an empty body and a query string arrives with
+  // `verified: false`: no signature scheme covers the query. Nothing unverified may reach WhatsApp.
+  if (!req.verified) {
+    deps.log('unverified delivery dropped');
+    return { status: 401 };
+  }
   let evt: ChatwootWebhookMessage;
   try {
     evt = JSON.parse(req.rawBody) as ChatwootWebhookMessage;
