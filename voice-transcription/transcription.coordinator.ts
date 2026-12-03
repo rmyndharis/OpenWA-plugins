@@ -21,6 +21,28 @@ export interface KvStore {
 // only when traffic stays near that cap, and proportionally less on a busy line.
 const SEEN_HISTORY = 500;
 
+// How long a note's id stays in the list after it was recorded. WhatsApp redelivers within minutes; three days
+// matches the other plugins' dedup windows. Enforced on each claim and by expireSeen, which also reaches the
+// list of a session that gets no further note.
+const SEEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+// `[messageId, recordedAt]`, newest first. 1.3.12 and earlier stored bare ids; one is dated `now` when read, so
+// it gets a full window. Pairs rather than an object: an older version reading this list finds no id in it and
+// loses its dedup for those notes, instead of throwing on every note.
+type SeenEntry = [string, number];
+
+function liveSeen(raw: unknown, now: number): SeenEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const live: SeenEntry[] = [];
+  for (const e of raw) {
+    if (typeof e === 'string') live.push([e, now]);
+    else if (Array.isArray(e) && typeof e[0] === 'string' && Number.isFinite(e[1]) && now - e[1] < SEEN_TTL_MS) {
+      live.push([e[0], e[1]]);
+    }
+  }
+  return live;
+}
+
 // Legacy `seen:<sessionId>:<messageId>` keys are swept a few at a time (see sweepLegacySeen) rather than
 // all at once: an upgraded install may hold thousands, and onEnable now runs unattended at host boot,
 // before sessions connect, where a long delete loop would burn the lifecycle budget for nothing.
@@ -137,8 +159,7 @@ export class TranscriptionCoordinator {
       // Idempotency first, so every outcome (including skips) fires at most once per message id. Kept in
       // durable storage rather than memory: with chatDelivery 'reply' a duplicate transcript is a second
       // quote-reply the CONTACT sees, so this has to survive a worker restart, which is exactly when
-      // WhatsApp is most likely to redeliver. Best-effort: read-modify-write is not atomic across a truly
-      // simultaneous #466 re-fire (documented).
+      // WhatsApp is most likely to redeliver.
       // Serialized per session: the check and the write are a read-modify-write over ONE list, every
       // await in between is an IPC round-trip to the host, and `handle()` is deliberately floated off the
       // hook — so a burst (the engine materializes several voice notes at once) interleaved, and the last
@@ -150,9 +171,10 @@ export class TranscriptionCoordinator {
         try {
           claimed = await this.serialize(sessionId, async () => {
             const seenKey = boundStorageKey(`seen:${sessionId}`);
-            const seen = (await store.get<string[]>(seenKey)) ?? [];
-            if (seen.includes(msg.id)) return false;
-            await store.set(seenKey, [msg.id, ...seen].slice(0, SEEN_HISTORY));
+            const now = this.now();
+            const seen = liveSeen(await store.get(seenKey), now);
+            if (seen.some(([id]) => id === msg.id)) return false;
+            await store.set(seenKey, [[msg.id, now], ...seen].slice(0, SEEN_HISTORY));
             return true;
           });
         } catch (err) {
@@ -249,7 +271,6 @@ export class TranscriptionCoordinator {
     } catch (err) {
       // Fail-open: a transcription/delivery failure must never disrupt message delivery.
       logger.warn('Transcription failed (skipped)', {
-        messageId: msg.id,
         error: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
       });
     }
@@ -284,6 +305,48 @@ export class TranscriptionCoordinator {
     }
   }
 
+  /**
+   * Delete every pre-1.1.0 key of every session, once per enable. sweepLegacySeen only reaches a session that
+   * receives another note, so one that never does would keep its old message ids until uninstall. Session
+   * ids hold no ':' (a UUID, or a `[a-zA-Z0-9-]` name), so a second ':' marks exactly the old families.
+   */
+  async sweepAllLegacy(): Promise<void> {
+    try {
+      for (const prefix of ['seen:', 'rate:']) {
+        const stale = (await this.deps.store.list(prefix)).filter(
+          k => k.startsWith(prefix) && k.includes(':', prefix.length),
+        );
+        for (const key of stale) await this.deps.store.delete(key);
+      }
+    } catch {
+      /* best-effort: the per-transcription sweep still runs, and the next enable tries again */
+    }
+  }
+
+  /**
+   * Drop ids older than SEEN_TTL_MS from every session's list and delete a list left empty, so a session that
+   * gets no further note does not keep its message ids until uninstall. Run at enable and hourly.
+   */
+  async expireSeen(): Promise<void> {
+    const { store } = this.deps;
+    try {
+      const prefix = 'seen:';
+      const keys = (await store.list(prefix)).filter(k => k.startsWith(prefix) && !k.includes(':', prefix.length));
+      for (const key of keys) {
+        // On the claim's own tail: a rewrite racing a claim would drop the id the claim just added.
+        await this.serialize(key.slice(prefix.length), async () => {
+          const raw = await store.get(key);
+          if (raw == null) return;
+          const live = liveSeen(raw, this.now());
+          if (live.length === 0) await store.delete(key);
+          else if (JSON.stringify(live) !== JSON.stringify(raw)) await store.set(key, live);
+        }).catch(() => undefined);
+      }
+    } catch {
+      /* best-effort: the next run tries again, and each claim drops the expired ids of its own session */
+    }
+  }
+
 
   private async emit(
     sessionId: string,
@@ -299,7 +362,7 @@ export class TranscriptionCoordinator {
   ): Promise<void> {
     const reason = o.reason ? redactUrlSecrets(o.reason) : undefined;
     if (o.status !== 'completed') {
-      this.deps.logger.warn(`Transcription ${o.status}: ${reason}`, { messageId: msg.id });
+      this.deps.logger.warn(`Transcription ${o.status}: ${reason}`);
     }
     const sent = new Date((msg.timestamp ?? 0) * 1000);
     const payload: TranscriptionPayload = {
@@ -319,7 +382,6 @@ export class TranscriptionCoordinator {
         await this.deps.delivery.deliver(payload);
       } catch (err) {
         this.deps.logger.warn('Transcript webhook delivery failed', {
-          messageId: msg.id,
           error: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
         });
       }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import GSheetsLogger, { parseConfig, flushBuffer } from './index.ts';
 
 const validSa = JSON.stringify({ client_email: 'a@b.iam.gserviceaccount.com', private_key: 'KEY' });
@@ -286,7 +287,7 @@ test('rows buffered for the old spreadsheet never cross into the new one', async
   assert.ok(warns.some((w) => /2 row/.test(w)), `the operator must be told, got ${JSON.stringify(warns)}`);
   const parked = Object.entries(stored).find(([k]) => k.includes('undelivered'));
   assert.ok(parked, `the rows must be kept somewhere, stored keys: ${Object.keys(stored)}`);
-  assert.deepEqual(parked?.[1], [['old-row-1'], ['old-row-2']]);
+  assert.deepEqual((parked?.[1] as { rows: unknown }).rows, [['old-row-1'], ['old-row-2']]);
 });
 
 test('a config change that keeps the same sheet and credentials retains the rows for the timer', async () => {
@@ -387,7 +388,7 @@ test(`${shutdown} restart after failed parking keeps old rows away from the new 
     rejectParking = false;
     await third.onEnable(ctx as never);
     assert.deepEqual((third as unknown as { buffer: string[][] }).buffer, []);
-    assert.deepEqual(stored['buffer:undelivered'], [['private old row']]);
+    assert.deepEqual((stored['buffer:undelivered'] as { rows: unknown }).rows, [['private old row']]);
   } finally {
     await Promise.all([first.onUnload(), second.onUnload(), third.onUnload()]);
   }
@@ -458,7 +459,7 @@ test('overlapping config changes leave the latest requested destination active',
     await Promise.all([first, second]);
     assert.equal((harness.client as { spreadsheetId: string }).spreadsheetId, 'C');
     assert.deepEqual(harness.buffer, []);
-    assert.deepEqual(stored['buffer:undelivered'], [['old row'], ['arrived during parking']]);
+    assert.deepEqual((stored['buffer:undelivered'] as { rows: unknown }).rows, [['old row'], ['arrived during parking']]);
   } finally {
     release();
     await logger.onUnload();
@@ -589,3 +590,149 @@ test('parseConfig rejects non-string client_email or private_key', () => {
     /missing client_email/,
   );
 });
+
+// ---- buffer cap after a failed write, and how long undelivered rows may stay in storage ----
+
+const DAY = 24 * 60 * 60 * 1000;
+const sa = JSON.parse(validSa) as { client_email: string; private_key: string };
+const targetFor = (sheet: string): string =>
+  createHash('sha256').update([sheet, sa.client_email, sa.private_key].join('\u0000')).digest('hex');
+
+function storedCtx(stored: Record<string, unknown>, warns: string[] = []) {
+  return {
+    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa },
+    storage: {
+      get: async (key: string) => structuredClone(stored[key] ?? null),
+      set: async (key: string, value: unknown) => { stored[key] = structuredClone(value); },
+      delete: async (key: string) => { delete stored[key]; },
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn: (m: string) => void warns.push(m), error() {} },
+    registerHook() {},
+  };
+}
+
+test('a failed flush leaves the buffer inside its cap and says what it dropped', async () => {
+  const logger = new GSheetsLogger();
+  const warns: string[] = [];
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][]; flush(): Promise<void> };
+  harness.client = { appendRows: async (): Promise<void> => { await gate; throw new Error('sheets 500'); } };
+  harness.ctx = { storage: { set: async () => {}, delete: async () => {} }, logger: { error() {}, warn: (m: string) => void warns.push(m) } };
+  harness.buffer = Array.from({ length: 5000 }, (_, i) => [`old ${i}`]);
+  const flushing = harness.flush(); // takes the first chunk of 500 rows
+  harness.buffer.push(...Array.from({ length: 500 }, (_, i) => [`new ${i}`])); // arrives inside the cap meanwhile
+  release();
+  await flushing;
+  assert.equal(harness.buffer.length, 5000);
+  assert.deepEqual(harness.buffer.at(-1), ['new 499']);
+  assert.match(warns.join('\n'), /dropped 500 oldest rows/);
+});
+
+test('a failed parking write leaves the buffer inside its cap and says what it dropped', async () => {
+  const logger = new GSheetsLogger();
+  const warns: string[] = [];
+  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][]; target: string };
+  const ctx = {
+    config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
+    storage: {
+      get: async () => { harness.buffer.push(['arrived during parking']); return null; },
+      set: async (): Promise<void> => { throw new Error('storage quota exceeded'); },
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn: (m: string) => void warns.push(m), error() {} },
+  };
+  harness.client = { appendRows: async (): Promise<void> => { throw new Error('sheets unavailable'); } };
+  harness.ctx = ctx;
+  harness.target = 'old-target';
+  harness.buffer = Array.from({ length: 5000 }, (_, i) => [`old ${i}`]);
+  try {
+    await assert.rejects(logger.onConfigChange(ctx as never, ctx.config), /storage quota exceeded/);
+    assert.equal(harness.buffer.length, 5000);
+    assert.deepEqual(harness.buffer.at(-1), ['arrived during parking']);
+    assert.match(warns.join('\n'), /dropped 1 oldest rows/);
+  } finally {
+    await logger.onUnload();
+  }
+});
+
+test('a persisted buffer records when it was stored', async () => {
+  const logger = new GSheetsLogger();
+  const written: Array<{ savedAt?: number }> = [];
+  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][] };
+  harness.client = null;
+  harness.ctx = { storage: { set: async (_k: string, v: { savedAt?: number }) => void written.push(v) }, logger: { error() {}, warn() {} } };
+  harness.buffer = [['a']];
+  const before = Date.now();
+  await logger.onDisable();
+  assert.ok((written.at(-1)?.savedAt ?? 0) >= before, JSON.stringify(written));
+});
+
+test('undelivered rows stored more than 30 days ago are deleted on enable, never sent', async () => {
+  for (const [age, kept] of [[31 * DAY, false], [29 * DAY, true]] as const) {
+    const stored: Record<string, unknown> = {
+      buffer: { target: targetFor('SAME'), rows: [['stored row']], savedAt: Date.now() - age },
+    };
+    const warns: string[] = [];
+    const logger = new GSheetsLogger();
+    await logger.onEnable(storedCtx(stored, warns) as never);
+    await logger.onUnload();
+    const buffer = (logger as unknown as { buffer: string[][] }).buffer;
+    if (kept) {
+      assert.deepEqual(buffer, [['stored row']], `${age / DAY} days`);
+    } else {
+      assert.deepEqual(buffer, []);
+      assert.equal(JSON.stringify(stored).includes('stored row'), false, 'the rows leave storage too');
+      assert.match(warns.join('\n'), /deleted 1 undelivered row\(s\) stored more than 30 days ago/);
+    }
+  }
+});
+
+test('a buffer stored before rows carried a date is kept, and its age starts now', async () => {
+  for (const legacy of [[['stored row']], { target: targetFor('SAME'), rows: [['stored row']] }]) {
+    const stored: Record<string, unknown> = { buffer: legacy };
+    const logger = new GSheetsLogger();
+    const before = Date.now();
+    await logger.onEnable(storedCtx(stored) as never);
+    await logger.onUnload();
+    assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, [['stored row']]);
+    assert.ok(((stored.buffer as { savedAt?: number }).savedAt ?? 0) >= before, JSON.stringify(stored.buffer));
+  }
+});
+
+test('parked rows older than 30 days are deleted on enable; parked rows without a date are dated and kept', async () => {
+  const expired: Record<string, unknown> = { 'buffer:undelivered': { parkedAt: Date.now() - 31 * DAY, rows: [['parked']] } };
+  const warns: string[] = [];
+  const first = new GSheetsLogger();
+  await first.onEnable(storedCtx(expired, warns) as never);
+  await first.onUnload();
+  assert.equal(expired['buffer:undelivered'], undefined);
+  assert.match(warns.join('\n'), /deleted 1 parked row\(s\) stored more than 30 days ago/);
+
+  const legacy: Record<string, unknown> = { 'buffer:undelivered': [['parked']] };
+  const second = new GSheetsLogger();
+  const before = Date.now();
+  await second.onEnable(storedCtx(legacy) as never);
+  await second.onUnload();
+  const parked = legacy['buffer:undelivered'] as { parkedAt: number; rows: string[][] };
+  assert.deepEqual(parked.rows, [['parked']]);
+  assert.ok(parked.parkedAt >= before);
+});
+
+test('parked rows that pass 30 days while the plugin runs are deleted within the hour', async (t) => {
+  const stored: Record<string, unknown> = {
+    'buffer:undelivered': { parkedAt: Date.now() - 30 * DAY + 30 * 60_000, rows: [['parked']] },
+  };
+  const warns: string[] = [];
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  const logger = new GSheetsLogger();
+  await logger.onEnable(storedCtx(stored, warns) as never);
+  assert.ok(stored['buffer:undelivered'], 'inside 30 days at enable');
+  t.mock.timers.tick(60 * 60 * 1000);
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  assert.equal(stored['buffer:undelivered'], undefined);
+  assert.match(warns.join('\n'), /deleted 1 parked row\(s\) stored more than 30 days ago/);
+  await logger.onUnload();
+});
+

@@ -3,7 +3,7 @@
 // version/changelog drift gate lives in scripts/catalog.mjs itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { validateManifest } from './catalog.mjs';
 import { SUPPORTED_LOCALES } from './locales.mjs';
 
@@ -76,10 +76,12 @@ test('an invalid host version floor is refused before packaging', () => {
 // a plugin whose name and description translate while all of its config-field titles stay English —
 // voice-transcription's `es` did exactly that, and being `beta` also put it outside the stable-only
 // test above.
-// Scope note: this compares config-field KEYS, which carry `title`. No plugin translates a field's
-// `description`, so requiring it here would fail every locale in the catalogue at once. What is
-// guaranteed is that a translated locale covers every field's title; the descriptions stay English.
-test('a locale that translates a plugin translates all of its config fields', () => {
+// The dashboard (dashboard/src/utils/localizePlugin.ts in core) swaps in a locale's `title` and
+// `description` for each top-level config field and falls back to the English value, so an untranslated
+// description shows English help under a translated label, and a field with no English title shows its
+// raw key wherever no locale covers it. Hold every top-level field to an English title, and every locale a
+// plugin ships to a title for each field plus a description wherever the English field has one.
+test('a locale that translates a plugin translates every config field title and description', () => {
   const root = new URL('../', import.meta.url);
   const dirs = readdirSync(root, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(new URL(`${d.name}/manifest.json`, root)))
@@ -88,17 +90,26 @@ test('a locale that translates a plugin translates all of its config fields', ()
   const gaps = [];
   for (const dir of dirs) {
     const m = JSON.parse(readFileSync(new URL(`${dir}/manifest.json`, root), 'utf8'));
-    const fields = Object.keys(m.configSchema?.properties ?? {});
+    const props = m.configSchema?.properties ?? {};
+    const fields = Object.keys(props);
+    for (const f of fields) if (!props[f].title) gaps.push(`${dir}.${f}: no English title`);
     if (!fields.length || !m.i18n) continue;
-    // Only locales that bother to translate at all are held to this — a plugin may legitimately ship
+    // Only locales that bother to translate at all are held to this; a plugin may legitimately ship
     // fewer locales than another.
     for (const [locale, block] of Object.entries(m.i18n)) {
-      const translated = Object.keys(block.config ?? {});
-      const missing = fields.filter((f) => !translated.includes(f));
-      if (missing.length) gaps.push(`${dir} [${locale}]: ${missing.length}/${fields.length} untranslated`);
+      const cfg = block.config ?? {};
+      const missing = fields.filter((f) => !cfg[f]?.title || (props[f].description && !cfg[f]?.description));
+      if (missing.length) gaps.push(`${dir} [${locale}]: ${missing.join(', ')}`);
     }
   }
   assert.deepEqual(gaps, []);
+});
+
+// The dashboard marketplace refuses a catalog body over 1 MiB (core: CATALOG_MAX_BYTES in
+// src/modules/plugins/plugins.service.ts), and the translated config help is most of this file.
+test('the catalog stays within the 1 MiB the marketplace accepts', () => {
+  const size = statSync(new URL('../plugins.json', import.meta.url)).size;
+  assert.ok(size <= 1024 * 1024, `plugins.json is ${size} bytes`);
 });
 
 // The catalog is the data source the in-dashboard marketplace reads, and it carried nothing about what

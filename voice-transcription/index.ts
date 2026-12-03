@@ -112,6 +112,7 @@ function readChatDelivery(cfg: Record<string, unknown>): ChatDeliveryMode {
 }
 
 const MAX_SLOTS = 64;
+const SEEN_SWEEP_MS = 60 * 60 * 1000;
 
 interface CoordinatorSlot {
   sig: string;
@@ -124,6 +125,12 @@ export class VoiceTranscriptionPlugin implements IPlugin {
   private readonly sessionSlots = new Map<string, CoordinatorSlot>();
   private coordinator: TranscriptionCoordinator | null = null;
   private ctxRef: PluginContext | null = null;
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+
+  private stopSweep(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
+  }
 
   onEnable(context: PluginContext): Promise<void> {
     this.ctxRef = context;
@@ -136,6 +143,12 @@ export class VoiceTranscriptionPlugin implements IPlugin {
       (ctx) => Promise.resolve(this.onMessage(ctx as HookContext<IncomingMessage>)),
       HOOK_PRIORITY,
     );
+    // Old-format keys first, then ids past their window, at enable and hourly: a session that gets no further
+    // voice note would otherwise keep its message ids until uninstall.
+    void base.coordinator.sweepAllLegacy().then(() => base.coordinator.expireSeen());
+    this.stopSweep();
+    this.sweepTimer = setInterval(() => void this.baseSlot?.coordinator.expireSeen(), SEEN_SWEEP_MS);
+    this.sweepTimer.unref?.();
     if (
       !readOptionalString(context.config, "deliveryWebhookUrl") &&
       readChatDelivery(context.config) === "off"
@@ -293,6 +306,7 @@ export class VoiceTranscriptionPlugin implements IPlugin {
   }
 
   onDisable(context: PluginContext): Promise<void> {
+    this.stopSweep();
     this.sessionSlots.clear();
     this.baseSlot = null;
     this.coordinator = null;
@@ -303,6 +317,7 @@ export class VoiceTranscriptionPlugin implements IPlugin {
   }
 
   onUnload(): Promise<void> {
+    this.stopSweep();
     this.sessionSlots.clear();
     this.baseSlot = null;
     this.coordinator = null;

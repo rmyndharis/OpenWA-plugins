@@ -12,6 +12,11 @@ to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+
+### Security
+
+- Ignore a webhook delivery the host could not verify, without retrying it.
 
 ## [0.3.20] - 2026-12-01
 

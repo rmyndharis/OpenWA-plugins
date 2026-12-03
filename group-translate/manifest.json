@@ -103,13 +103,16 @@
       "description": "Traduce automáticamente los mensajes del grupo entre los idiomas de los participantes mediante un backend LibreTranslate. Configúralo en el chat con comandos /tr. Gestionado por administradores; desactivado hasta que se habilite.",
       "config": {
         "libretranslateUrl": {
-          "title": "URL de LibreTranslate"
+          "title": "URL de LibreTranslate",
+          "description": "URL base de tu instancia de LibreTranslate. Una URL de loopback (localhost / 127.0.0.1, cualquier puerto) se permite sin configuración adicional; cualquier otro host solo se admite por https, mediante net.allowConfigHosts. Una dirección de loopback o cualquier otra dirección privada requiere además SSRF_ALLOWED_HOSTS en el host de OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "Clave API de LibreTranslate"
+          "title": "Clave API de LibreTranslate",
+          "description": "Opcional, si tu instancia la requiere."
         },
         "timeoutMs": {
-          "title": "Tiempo de espera de traducción (ms)"
+          "title": "Tiempo de espera de traducción (ms)",
+          "description": "Tiempo de espera por llamada. Mantenlo en un valor igual o inferior al límite de tiempo de los hooks del host (5000 ms) para que un backend lento no haga que el host continúe sin traducir."
         },
         "commandPrefix": {
           "title": "Prefijo de comando"
@@ -121,10 +124,12 @@
           "title": "Longitud máxima de mensaje a traducir"
         },
         "denyReply": {
-          "title": "Responder a comandos denegados"
+          "title": "Responder a comandos denegados",
+          "description": "Si está activado, responde 'admins only' cuando alguien que no es administrador ejecuta un comando restringido."
         },
         "announceInGroups": {
-          "title": "Anunciar este bot en grupos nuevos"
+          "title": "Anunciar este bot en grupos nuevos",
+          "description": "Si está activado, la primera vez que este plugin ve un mensaje en un grupo publica allí una presentación, una vez por grupo. Desactivado por defecto: la cuenta que ejecuta este plugin suele ser el WhatsApp de una persona real, así que activarlo anuncia el bot en todos los grupos a los que pertenece esa cuenta. Cualquiera puede obtener el mismo texto cuando quiera con el comando /tr help."
         }
       }
     },
@@ -133,13 +138,16 @@
       "description": "Traduit automatiquement les messages du groupe entre les langues des participants via un backend LibreTranslate. Configurez dans le chat avec des commandes /tr. Réservé aux administrateurs ; désactivé jusqu'à activation.",
       "config": {
         "libretranslateUrl": {
-          "title": "URL de LibreTranslate"
+          "title": "URL de LibreTranslate",
+          "description": "URL de base de votre instance LibreTranslate. Une URL de bouclage (localhost / 127.0.0.1, n'importe quel port) est autorisée d'emblée ; tout autre hôte n'est admis qu'en https, via net.allowConfigHosts. Une adresse de bouclage ou toute autre adresse privée nécessite en plus SSRF_ALLOWED_HOSTS sur l'hôte OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "Clé API de LibreTranslate"
+          "title": "Clé API de LibreTranslate",
+          "description": "Facultative, si votre instance en exige une."
         },
         "timeoutMs": {
-          "title": "Délai de traduction (ms)"
+          "title": "Délai de traduction (ms)",
+          "description": "Délai d'expiration par appel. Gardez-le inférieur ou égal au budget du hook de l'hôte (5000 ms) afin qu'un backend lent n'amène pas l'hôte à poursuivre sans traduction."
         },
         "commandPrefix": {
           "title": "Préfixe de commande"
@@ -151,10 +159,12 @@
           "title": "Longueur maximale du message à traduire"
         },
         "denyReply": {
-          "title": "Répondre aux commandes refusées"
+          "title": "Répondre aux commandes refusées",
+          "description": "Si l'option est activée, répond 'admins only' lorsqu'un non-administrateur exécute une commande restreinte."
         },
         "announceInGroups": {
-          "title": "Annoncer ce bot dans les nouveaux groupes"
+          "title": "Annoncer ce bot dans les nouveaux groupes",
+          "description": "Si l'option est activée, la première fois que ce plugin voit un message dans un groupe, il y publie une présentation, une fois par groupe. Désactivée par défaut : le compte qui exécute ce plugin est normalement le WhatsApp d'une vraie personne, donc l'activer annonce le bot dans chaque groupe dont ce compte fait partie. N'importe qui peut obtenir le même texte à la demande avec la commande /tr help."
         }
       }
     },
@@ -163,13 +173,16 @@
       "description": "Traduce automaticamente i messaggi di gruppo tra le lingue dei partecipanti tramite un backend LibreTranslate. Configura in chat con i comandi /tr. Gestito dagli amministratori; disabilitato fino all'attivazione.",
       "config": {
         "libretranslateUrl": {
-          "title": "URL di LibreTranslate"
+          "title": "URL di LibreTranslate",
+          "description": "URL di base della tua istanza LibreTranslate. Un URL di loopback (localhost / 127.0.0.1, qualsiasi porta) è consentito senza configurazioni aggiuntive; qualsiasi altro host è ammesso solo su https, tramite net.allowConfigHosts. Un indirizzo di loopback o comunque privato richiede inoltre SSRF_ALLOWED_HOSTS sull'host OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "Chiave API di LibreTranslate"
+          "title": "Chiave API di LibreTranslate",
+          "description": "Facoltativa, se la tua istanza ne richiede una."
         },
         "timeoutMs": {
-          "title": "Timeout di traduzione (ms)"
+          "title": "Timeout di traduzione (ms)",
+          "description": "Timeout per chiamata. Mantienilo pari o inferiore al budget dell'hook dell'host (5000 ms), così un backend lento non costringe l'host a procedere senza traduzione."
         },
         "commandPrefix": {
           "title": "Prefisso comando"
@@ -181,10 +194,12 @@
           "title": "Lunghezza massima messaggio da tradurre"
         },
         "denyReply": {
-          "title": "Rispondi ai comandi negati"
+          "title": "Rispondi ai comandi negati",
+          "description": "Se attivo, risponde 'admins only' quando un utente non amministratore esegue un comando riservato."
         },
         "announceInGroups": {
-          "title": "Annunciare questo bot nei nuovi gruppi"
+          "title": "Annunciare questo bot nei nuovi gruppi",
+          "description": "Se attivo, la prima volta che questo plugin vede un messaggio in un gruppo vi pubblica una presentazione, una volta per gruppo. Disattivato per impostazione predefinita: l'account che esegue questo plugin è di norma il WhatsApp di una persona reale, quindi attivarlo annuncia il bot in ogni gruppo di cui fa parte quell'account. Chiunque può ottenere lo stesso testo su richiesta con il comando /tr help."
         }
       }
     },
@@ -193,13 +208,16 @@
       "description": "يترجم رسائل المجموعة تلقائيًا بين لغات المشاركين عبر خلفية LibreTranslate. اضبطه داخل المحادثة بأوامر /tr. مقيّد للمشرفين؛ معطّل حتى يُفعَّل.",
       "config": {
         "libretranslateUrl": {
-          "title": "رابط LibreTranslate"
+          "title": "رابط LibreTranslate",
+          "description": "الرابط الأساسي لنسخة LibreTranslate الخاصة بك. يُسمَح افتراضياً برابط الاسترجاع (localhost / 127.0.0.1، بأي منفذ)؛ أما أي مضيف آخر فلا يُقبَل إلا عبر https، من خلال net.allowConfigHosts. ويتطلب عنوان الاسترجاع أو أي عنوان خاص آخر، إضافةً إلى ذلك، SSRF_ALLOWED_HOSTS على الخادم المضيف لـ OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "مفتاح API لـ LibreTranslate"
+          "title": "مفتاح API لـ LibreTranslate",
+          "description": "اختياري، إذا كانت نسختك تتطلب مفتاحاً."
         },
         "timeoutMs": {
-          "title": "مهلة الترجمة (بالميلي ثانية)"
+          "title": "مهلة الترجمة (بالميلي ثانية)",
+          "description": "مهلة كل استدعاء. أبقِها عند الميزانية الزمنية للخطاف على الخادم المضيف (5000 ميلي ثانية) أو دونها، حتى لا تتسبب خدمة خلفية بطيئة في أن يتابع الخادم المضيف دون ترجمة."
         },
         "commandPrefix": {
           "title": "بادئة الأمر"
@@ -211,10 +229,12 @@
           "title": "الحد الأقصى لطول الرسالة المترجمة"
         },
         "denyReply": {
-          "title": "الرد على الأوامر المرفوضة"
+          "title": "الرد على الأوامر المرفوضة",
+          "description": "إذا كان مفعّلاً، يُرسَل الرد 'admins only' عندما يشغّل مستخدم ليس مشرفاً أمراً مقيّداً."
         },
         "announceInGroups": {
-          "title": "الإعلان عن هذا البوت في المجموعات الجديدة"
+          "title": "الإعلان عن هذا البوت في المجموعات الجديدة",
+          "description": "إذا كان مفعّلاً، ففي أول مرة ترى فيها هذه الإضافة رسالة في مجموعة، تنشر فيها رسالة تعريفية، مرة واحدة لكل مجموعة. معطّل افتراضياً: فالحساب الذي يشغّل هذه الإضافة عادةً ما يكون حساب WhatsApp لشخص حقيقي، لذا فإن تفعيله يُعلن عن البوت في كل مجموعة ينتمي إليها ذلك الحساب. يمكن لأي شخص الحصول على النص نفسه عند الطلب باستخدام الأمر /tr help."
         }
       }
     },
@@ -223,13 +243,16 @@
       "description": "מתרגם אוטומטית הודעות קבוצה בין שפות המשתתפים דרך backend של LibreTranslate. הגדר בצ'אט עם פקודות /tr. מוגן בניהול; מושבת עד להפעלה.",
       "config": {
         "libretranslateUrl": {
-          "title": "כתובת LibreTranslate"
+          "title": "כתובת LibreTranslate",
+          "description": "כתובת הבסיס של מופע ה-LibreTranslate שלך. כתובת לולאה חוזרת (localhost / 127.0.0.1, בכל פורט) מותרת כברירת מחדל; כל מארח אחר מתקבל רק דרך https, באמצעות net.allowConfigHosts. כתובת לולאה חוזרת או כל כתובת פרטית אחרת דורשת בנוסף SSRF_ALLOWED_HOSTS בשרת המארח של OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "מפתח API של LibreTranslate"
+          "title": "מפתח API של LibreTranslate",
+          "description": "אופציונלי, אם המופע שלך דורש מפתח."
         },
         "timeoutMs": {
-          "title": "פסק זמן לתרגום (ms)"
+          "title": "פסק זמן לתרגום (ms)",
+          "description": "פסק זמן לכל קריאה. יש לשמור על ערך השווה לתקציב ה-hook של השרת המארח (5000ms) או נמוך ממנו, כדי ששירות עורפי איטי לא יגרום לשרת המארח להמשיך בלי תרגום."
         },
         "commandPrefix": {
           "title": "קידומת פקודה"
@@ -241,10 +264,12 @@
           "title": "אורך מקסימלי להודעה לתרגום"
         },
         "denyReply": {
-          "title": "השב על פקודות שנדחו"
+          "title": "השב על פקודות שנדחו",
+          "description": "אם מופעל, נשלחת התשובה 'admins only' כאשר משתמש שאינו מנהל מריץ פקודה מוגבלת."
         },
         "announceInGroups": {
-          "title": "להכריז על הבוט בקבוצות חדשות"
+          "title": "להכריז על הבוט בקבוצות חדשות",
+          "description": "אם מופעל, בפעם הראשונה שהתוסף הזה רואה הודעה בקבוצה הוא מפרסם בה הודעת היכרות, פעם אחת לכל קבוצה. כבוי כברירת מחדל: החשבון שמריץ את התוסף הזה הוא בדרך כלל ה-WhatsApp של אדם אמיתי, ולכן הפעלת האפשרות מכריזה על הבוט בכל קבוצה שהחשבון הזה חבר בה. כל אחד יכול לקבל את אותו הטקסט לפי דרישה באמצעות הפקודה /tr help."
         }
       }
     },
@@ -253,13 +278,16 @@
       "description": "LibreTranslate బ్యాకెండ్ ద్వారా గ్రూప్ సందేశాలను పాల్గొనేవారి భాషల మధ్య స్వయంచాలకంగా అనువదిస్తుంది. /tr కమాండ్‌లతో చాట్‌లో కాన్ఫిగర్ చేయండి. అడ్మిన్-గేటెడ్; ప్రారంభించే వరకు నిష్క్రియం.",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate చిరునామా"
+          "title": "LibreTranslate చిరునామా",
+          "description": "మీ LibreTranslate ఇన్‌స్టాన్స్ యొక్క బేస్ URL. లూప్‌బ్యాక్ URL (localhost / 127.0.0.1, ఏ పోర్ట్ అయినా) డిఫాల్ట్‌గానే అనుమతించబడుతుంది; ఇతర ఏ హోస్ట్ అయినా https పై మాత్రమే, net.allowConfigHosts ద్వారా అనుమతించబడుతుంది. లూప్‌బ్యాక్ లేదా ఇతర ప్రైవేట్ చిరునామాకు అదనంగా OpenWA హోస్ట్‌లో SSRF_ALLOWED_HOSTS కూడా అవసరం."
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API కీ"
+          "title": "LibreTranslate API కీ",
+          "description": "ఐచ్ఛికం, మీ ఇన్‌స్టాన్స్‌కు ఇది అవసరమైతే."
         },
         "timeoutMs": {
-          "title": "అనువాద టైమ్‌అవుట్ (ms)"
+          "title": "అనువాద టైమ్‌అవుట్ (ms)",
+          "description": "ప్రతి కాల్ టైమ్‌అవుట్. దీన్ని హోస్ట్ హుక్ బడ్జెట్ (5000ms) కు సమానంగా లేదా అంతకంటే తక్కువగా ఉంచండి, తద్వారా నెమ్మదైన బ్యాక్‌ఎండ్ కారణంగా హోస్ట్ అనువాదం లేకుండానే ముందుకు వెళ్లదు."
         },
         "commandPrefix": {
           "title": "కమాండ్ ప్రిఫిక్స్"
@@ -271,10 +299,12 @@
           "title": "అనువదించే గరిష్ట సందేశ పొడవు"
         },
         "denyReply": {
-          "title": "తిరస్కరించిన కమాండ్‌లకు జవాబివ్వు"
+          "title": "తిరస్కరించిన కమాండ్‌లకు జవాబివ్వు",
+          "description": "true అయితే, అడ్మిన్ కాని వారు పరిమితి ఉన్న కమాండ్‌ను నడిపినప్పుడు 'admins only' అని జవాబిస్తుంది."
         },
         "announceInGroups": {
-          "title": "కొత్త గ్రూపుల్లో ఈ బాట్‌ను పరిచయం చేయి"
+          "title": "కొత్త గ్రూపుల్లో ఈ బాట్‌ను పరిచయం చేయి",
+          "description": "true అయితే, ఈ ప్లగిన్ ఒక గ్రూప్‌లో మొదటిసారి సందేశాన్ని చూసినప్పుడు అక్కడ ఒక పరిచయాన్ని పోస్ట్ చేస్తుంది, ప్రతి గ్రూప్‌లో ఒకసారి. డిఫాల్ట్‌గా ఆఫ్: ఈ ప్లగిన్‌ను నడిపే అకౌంట్ సాధారణంగా ఒక నిజమైన వ్యక్తి WhatsApp, కాబట్టి దీన్ని ఆన్ చేస్తే ఆ అకౌంట్ చేరి ఉన్న ప్రతి గ్రూప్‌లోనూ బాట్ పరిచయం చేయబడుతుంది. ఎవరైనా /tr help కమాండ్‌తో అదే టెక్స్ట్‌ను కావలసినప్పుడు పొందవచ్చు."
         }
       }
     },
@@ -283,13 +313,16 @@
       "description": "通过 LibreTranslate 后端自动翻译群组成员之间的消息。使用 /tr 命令在聊天中配置。仅管理员可操作；启用前处于禁用状态。",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate 地址"
+          "title": "LibreTranslate 地址",
+          "description": "你的 LibreTranslate 实例的基础地址。回环 URL（localhost / 127.0.0.1，任意端口）默认即被允许；其他任何主机只能通过 https 接入，并经由 net.allowConfigHosts 放行。回环地址或其他私有地址另外还需要在 OpenWA 主机上配置 SSRF_ALLOWED_HOSTS。"
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API 密钥"
+          "title": "LibreTranslate API 密钥",
+          "description": "可选，仅在你的实例要求提供密钥时填写。"
         },
         "timeoutMs": {
-          "title": "翻译超时 (ms)"
+          "title": "翻译超时 (ms)",
+          "description": "每次调用的超时时间。请设为不超过宿主钩子时间预算（5000 毫秒），以免后端过慢导致宿主在未翻译的情况下继续处理。"
         },
         "commandPrefix": {
           "title": "命令前缀"
@@ -301,10 +334,12 @@
           "title": "翻译的最大消息长度"
         },
         "denyReply": {
-          "title": "拒绝命令时回复"
+          "title": "拒绝命令时回复",
+          "description": "开启后，当非管理员执行受限命令时，回复 'admins only'。"
         },
         "announceInGroups": {
-          "title": "在新群组中介绍此机器人"
+          "title": "在新群组中介绍此机器人",
+          "description": "开启后，此插件首次在某个群组中看到消息时，会在该群组发布一条介绍，每个群组只发一次。默认关闭：运行此插件的账号通常是真人的 WhatsApp，开启后会在该账号加入的每个群组中公布这个机器人。任何人都可以随时用 /tr help 命令获取相同的文本。"
         }
       }
     },
@@ -313,13 +348,16 @@
       "description": "透過 LibreTranslate 後端自動翻譯群組成員之間的訊息。使用 /tr 指令在聊天中設定。僅管理員可操作；啟用前處於停用狀態。",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate 網址"
+          "title": "LibreTranslate 網址",
+          "description": "你的 LibreTranslate 實例的基礎網址。回環網址（localhost / 127.0.0.1，任何端口）預設已獲允許；其他任何主機只可經 https 連線，並透過 net.allowConfigHosts 放行。回環地址或其他私有地址另外還需要在 OpenWA 主機上設定 SSRF_ALLOWED_HOSTS。"
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API 金鑰"
+          "title": "LibreTranslate API 金鑰",
+          "description": "可選，只在你的實例要求提供金鑰時填寫。"
         },
         "timeoutMs": {
-          "title": "翻譯逾時 (ms)"
+          "title": "翻譯逾時 (ms)",
+          "description": "每次調用的逾時時間。請設為不超過宿主 hook 時間預算（5000 毫秒），以免後端太慢令宿主在未翻譯的情況下繼續處理。"
         },
         "commandPrefix": {
           "title": "指令前綴"
@@ -331,10 +369,12 @@
           "title": "翻譯的最大訊息長度"
         },
         "denyReply": {
-          "title": "拒絕指令時回覆"
+          "title": "拒絕指令時回覆",
+          "description": "啟用後，當非管理員執行受限指令時，會回覆 'admins only'。"
         },
         "announceInGroups": {
-          "title": "喺新群組介紹呢個機械人"
+          "title": "喺新群組介紹呢個機械人",
+          "description": "啟用後，此插件首次在某個群組看到訊息時，會在該群組發佈一則介紹，每個群組只發一次。預設關閉：執行此插件的帳號通常是真人的 WhatsApp，開啟後會在該帳號所屬的每個群組中公佈此機械人。任何人都可以隨時使用 /tr help 指令取得相同的文字。"
         }
       }
     },
@@ -343,13 +383,16 @@
       "description": "LibreTranslate बैकएंड के माध्यम से प्रतिभागियों की भाषाओं के बीच ग्रुप संदेशों का ऑटो-अनुवाद करता है। /tr कमांड के साथ इन-चैट कॉन्फ़िगर करें। एडमिन-गेटेड; सक्षम किए जाने तक अक्षम।",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate URL"
+          "title": "LibreTranslate URL",
+          "description": "आपके LibreTranslate इंस्टेंस का बेस URL। लूपबैक URL (localhost / 127.0.0.1, कोई भी पोर्ट) डिफ़ॉल्ट रूप से अनुमत है; कोई भी दूसरा होस्ट केवल https पर, net.allowConfigHosts के ज़रिए स्वीकार किया जाता है। लूपबैक या किसी अन्य निजी पते के लिए OpenWA होस्ट पर अतिरिक्त रूप से SSRF_ALLOWED_HOSTS भी ज़रूरी है।"
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API कुंजी"
+          "title": "LibreTranslate API कुंजी",
+          "description": "वैकल्पिक, अगर आपके इंस्टेंस को इसकी ज़रूरत हो।"
         },
         "timeoutMs": {
-          "title": "अनुवाद टाइमआउट (ms)"
+          "title": "अनुवाद टाइमआउट (ms)",
+          "description": "प्रति कॉल टाइमआउट। इसे होस्ट के हुक बजट (5000ms) के बराबर या उससे कम रखें, ताकि धीमे बैकएंड की वजह से होस्ट बिना अनुवाद के आगे न बढ़ जाए।"
         },
         "commandPrefix": {
           "title": "कमांड प्रीफिक्स"
@@ -361,10 +404,12 @@
           "title": "अनुवाद करने के लिए संदेश की अधिकतम लंबाई"
         },
         "denyReply": {
-          "title": "अस्वीकृत कमांड पर रिप्लाई करें"
+          "title": "अस्वीकृत कमांड पर रिप्लाई करें",
+          "description": "true होने पर, जब कोई गैर-एडमिन किसी प्रतिबंधित कमांड को चलाता है, तो 'admins only' रिप्लाई करें।"
         },
         "announceInGroups": {
-          "title": "नए ग्रुप्स में इस बॉट की घोषणा करें"
+          "title": "नए ग्रुप्स में इस बॉट की घोषणा करें",
+          "description": "true होने पर, जब यह प्लगइन किसी ग्रुप में पहली बार कोई संदेश देखता है, तो वहाँ एक परिचय पोस्ट करता है, हर ग्रुप में एक बार। डिफ़ॉल्ट रूप से बंद: इस प्लगइन को चलाने वाला अकाउंट आमतौर पर किसी असली व्यक्ति का WhatsApp होता है, इसलिए इसे चालू करने पर बॉट की घोषणा उन सभी ग्रुप्स में हो जाती है जिनमें वह अकाउंट शामिल है। कोई भी /tr help कमांड से माँगने पर यही टेक्स्ट पा सकता है।"
         }
       }
     },
@@ -373,13 +418,16 @@
       "description": "Übersetzt Gruppennachrichten mit LibreTranslate. Administratoren steuern die zunächst deaktivierte Übersetzung über /tr.",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate-URL"
+          "title": "LibreTranslate-URL",
+          "description": "Basis-URL Ihrer LibreTranslate-Instanz. Eine Loopback-URL (localhost / 127.0.0.1, beliebiger Port) ist ohne weitere Einstellung erlaubt; jeder andere Host wird nur per https über net.allowConfigHosts zugelassen. Eine Loopback- oder anderweitig private Adresse erfordert zusätzlich SSRF_ALLOWED_HOSTS auf dem OpenWA-Host."
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate-API-Schlüssel"
+          "title": "LibreTranslate-API-Schlüssel",
+          "description": "Optional, falls Ihre Instanz einen Schlüssel erfordert."
         },
         "timeoutMs": {
-          "title": "Anfragezeitlimit (ms)"
+          "title": "Anfragezeitlimit (ms)",
+          "description": "Zeitlimit pro Aufruf. Halten Sie es auf oder unter dem Hook-Budget des Hosts (5000 ms), damit ein langsames Backend den Host nicht dazu bringt, ohne Übersetzung fortzufahren."
         },
         "commandPrefix": {
           "title": "Befehlspräfix"
@@ -391,10 +439,12 @@
           "title": "Maximale Nachrichtenlänge für Übersetzungen"
         },
         "denyReply": {
-          "title": "Auf abgelehnte Befehle antworten"
+          "title": "Auf abgelehnte Befehle antworten",
+          "description": "Wenn aktiviert, wird mit 'admins only' geantwortet, wenn ein Nicht-Admin einen eingeschränkten Befehl ausführt."
         },
         "announceInGroups": {
-          "title": "Bot in neuen Gruppen vorstellen"
+          "title": "Bot in neuen Gruppen vorstellen",
+          "description": "Wenn aktiviert, postet dieses Plugin eine Vorstellung in einer Gruppe, sobald es dort zum ersten Mal eine Nachricht sieht, einmal pro Gruppe. Standardmäßig deaktiviert: Das Konto, unter dem dieses Plugin läuft, ist normalerweise das WhatsApp-Konto einer echten Person; wenn Sie die Option aktivieren, wird der Bot daher in jeder Gruppe vorgestellt, der dieses Konto angehört. Jeder kann denselben Text bei Bedarf mit dem Befehl /tr help abrufen."
         }
       }
     },
@@ -403,13 +453,16 @@
       "description": "Grup mesajlarını LibreTranslate ile çevirir. Başlangıçta kapalıdır; yöneticiler /tr komutlarıyla yönetir.",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate URL adresi"
+          "title": "LibreTranslate URL adresi",
+          "description": "LibreTranslate sunucunuzun temel URL adresi. Bir geri döngü (loopback) URL adresine (localhost / 127.0.0.1, herhangi bir bağlantı noktası) ek ayar gerekmeden izin verilir; diğer tüm sunuculara yalnızca https üzerinden, net.allowConfigHosts aracılığıyla izin verilir. Geri döngü veya başka şekilde özel bir adres, ayrıca OpenWA sunucusunda SSRF_ALLOWED_HOSTS gerektirir."
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API anahtarı"
+          "title": "LibreTranslate API anahtarı",
+          "description": "İsteğe bağlı, sunucunuz bir anahtar gerektiriyorsa."
         },
         "timeoutMs": {
-          "title": "İstek zaman aşımı (ms)"
+          "title": "İstek zaman aşımı (ms)",
+          "description": "Çağrı başına zaman aşımı. Bu değeri ana sistemin hook süre bütçesine (5000 ms) eşit veya daha düşük tutun; böylece yavaş bir arka uç, ana sistemin çeviri yapmadan devam etmesine yol açmaz."
         },
         "commandPrefix": {
           "title": "Komut öneki"
@@ -421,10 +474,12 @@
           "title": "Çevrilecek en uzun mesaj uzunluğu"
         },
         "denyReply": {
-          "title": "Reddedilen komutlara yanıt ver"
+          "title": "Reddedilen komutlara yanıt ver",
+          "description": "Açıksa, yönetici olmayan biri kısıtlı bir komut çalıştırdığında 'admins only' yanıtı verilir."
         },
         "announceInGroups": {
-          "title": "Botu yeni gruplarda duyur"
+          "title": "Botu yeni gruplarda duyur",
+          "description": "Açıksa, bu eklenti bir grupta ilk kez mesaj gördüğünde oraya bir tanıtım mesajı gönderir (grup başına bir kez). Varsayılan olarak kapalıdır: bu eklentiyi çalıştıran hesap genellikle gerçek bir kişinin WhatsApp hesabıdır; bu yüzden bu seçeneği açmak, botu o hesabın üye olduğu her grupta duyurur. Herkes aynı metni istediğinde /tr help komutuyla alabilir."
         }
       }
     },
@@ -433,13 +488,16 @@
       "description": "Traduz mensagens de grupos com LibreTranslate. Começa desativado e é gerenciado por administradores com /tr.",
       "config": {
         "libretranslateUrl": {
-          "title": "URL do LibreTranslate"
+          "title": "URL do LibreTranslate",
+          "description": "URL base da sua instância do LibreTranslate. Uma URL de loopback (localhost / 127.0.0.1, qualquer porta) é permitida sem configuração adicional; qualquer outro host só é aceito via https, por meio de net.allowConfigHosts. Um endereço de loopback ou qualquer outro endereço privado também exige SSRF_ALLOWED_HOSTS no host do OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "Chave da API do LibreTranslate"
+          "title": "Chave da API do LibreTranslate",
+          "description": "Opcional, caso sua instância exija uma."
         },
         "timeoutMs": {
-          "title": "Tempo limite da requisição (ms)"
+          "title": "Tempo limite da requisição (ms)",
+          "description": "Tempo limite por chamada. Mantenha um valor igual ou inferior ao limite de tempo dos hooks do host (5000 ms) para que um backend lento não faça o host seguir sem tradução."
         },
         "commandPrefix": {
           "title": "Prefixo dos comandos"
@@ -451,10 +509,12 @@
           "title": "Comprimento máximo para tradução"
         },
         "denyReply": {
-          "title": "Responder a comandos negados"
+          "title": "Responder a comandos negados",
+          "description": "Se ativado, responde 'admins only' quando alguém que não é administrador executa um comando restrito."
         },
         "announceInGroups": {
-          "title": "Apresentar o bot em novos grupos"
+          "title": "Apresentar o bot em novos grupos",
+          "description": "Se ativado, na primeira vez que este plugin vê uma mensagem em um grupo, ele publica ali uma apresentação, uma vez por grupo. Desativado por padrão: a conta que executa este plugin normalmente é o WhatsApp de uma pessoa real, então ativar esta opção apresenta o bot em todos os grupos dos quais essa conta participa. Qualquer pessoa pode obter o mesmo texto quando quiser com o comando /tr help."
         }
       }
     },
@@ -463,13 +523,16 @@
       "description": "LibreTranslate로 그룹 메시지를 번역합니다. 기본적으로 꺼져 있으며 관리자가 /tr 명령으로 제어합니다.",
       "config": {
         "libretranslateUrl": {
-          "title": "LibreTranslate URL"
+          "title": "LibreTranslate URL",
+          "description": "LibreTranslate 인스턴스의 기본 URL입니다. 루프백 URL(localhost / 127.0.0.1, 모든 포트)은 별도 설정 없이 허용되며, 그 밖의 호스트는 net.allowConfigHosts를 통해 https로만 허용됩니다. 루프백 주소나 그 밖의 사설 주소는 추가로 OpenWA 호스트에 SSRF_ALLOWED_HOSTS가 필요합니다."
         },
         "libretranslateApiKey": {
-          "title": "LibreTranslate API 키"
+          "title": "LibreTranslate API 키",
+          "description": "선택 사항이며, 인스턴스에서 키를 요구하는 경우에 입력합니다."
         },
         "timeoutMs": {
-          "title": "요청 제한 시간 (ms)"
+          "title": "요청 제한 시간 (ms)",
+          "description": "호출당 제한 시간입니다. 느린 백엔드 때문에 호스트가 번역 없이 진행하는 일이 없도록 호스트 훅 시간 예산(5000ms) 이하로 유지하십시오."
         },
         "commandPrefix": {
           "title": "명령 접두사"
@@ -481,10 +544,12 @@
           "title": "번역할 최대 메시지 길이"
         },
         "denyReply": {
-          "title": "거부된 명령에 응답"
+          "title": "거부된 명령에 응답",
+          "description": "켜면 관리자가 아닌 사용자가 제한된 명령을 실행할 때 'admins only'라고 응답합니다."
         },
         "announceInGroups": {
-          "title": "새 그룹에 봇 소개"
+          "title": "새 그룹에 봇 소개",
+          "description": "켜면 이 플러그인이 어떤 그룹에서 메시지를 처음 볼 때 그 그룹에 소개 메시지를 게시하며, 그룹당 한 번만 게시합니다. 기본값은 꺼짐입니다. 이 플러그인을 실행하는 계정은 보통 실제 사람의 WhatsApp이므로, 켜면 그 계정이 속한 모든 그룹에 봇이 소개됩니다. 누구나 /tr help 명령으로 같은 내용을 언제든 받을 수 있습니다."
         }
       }
     },
@@ -493,13 +558,16 @@
       "description": "Menerjemahkan pesan grup melalui LibreTranslate. Nonaktif secara default dan dikelola admin melalui perintah /tr.",
       "config": {
         "libretranslateUrl": {
-          "title": "URL LibreTranslate"
+          "title": "URL LibreTranslate",
+          "description": "URL dasar instans LibreTranslate Anda. URL loopback (localhost / 127.0.0.1, port apa pun) langsung diizinkan tanpa pengaturan tambahan; host lain hanya diterima melalui https, lewat net.allowConfigHosts. Alamat loopback atau alamat privat lainnya juga memerlukan SSRF_ALLOWED_HOSTS di host OpenWA."
         },
         "libretranslateApiKey": {
-          "title": "Kunci API LibreTranslate"
+          "title": "Kunci API LibreTranslate",
+          "description": "Opsional, jika instans Anda memerlukannya."
         },
         "timeoutMs": {
-          "title": "Batas waktu permintaan (ms)"
+          "title": "Batas waktu permintaan (ms)",
+          "description": "Batas waktu per panggilan. Atur sama dengan atau di bawah jatah waktu hook host (5000ms) agar backend yang lambat tidak membuat host melanjutkan tanpa terjemahan."
         },
         "commandPrefix": {
           "title": "Awalan perintah"
@@ -511,10 +579,12 @@
           "title": "Panjang maksimum pesan untuk diterjemahkan"
         },
         "denyReply": {
-          "title": "Balas perintah yang ditolak"
+          "title": "Balas perintah yang ditolak",
+          "description": "Jika diaktifkan, balas 'admins only' saat non-admin menjalankan perintah yang dibatasi."
         },
         "announceInGroups": {
-          "title": "Perkenalkan bot di grup baru"
+          "title": "Perkenalkan bot di grup baru",
+          "description": "Jika diaktifkan, saat pertama kali plugin ini melihat pesan di sebuah grup, plugin akan memposting perkenalan di grup tersebut, sekali per grup. Nonaktif secara bawaan: akun yang menjalankan plugin ini biasanya WhatsApp milik orang sungguhan, jadi mengaktifkannya akan memperkenalkan bot ke setiap grup yang diikuti akun tersebut. Siapa pun dapat memperoleh teks yang sama kapan saja dengan perintah /tr help."
         }
       }
     }

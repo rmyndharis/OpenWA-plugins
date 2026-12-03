@@ -176,7 +176,7 @@ export default class AIResponder implements IPlugin {
     const { chatId, id, body } = m;
     this.inFlight++;
     void this.answer(ctx, cfg, sessionId, chatId, id, body)
-      .catch(e => ctx.logger.error(`ai-responder: reply to ${id} failed`, e))
+      .catch(e => ctx.logger.error('ai-responder: reply failed', e))
       .finally(() => this.inFlight--);
     // Claimed before the outcome is known. A provider failure is logged and ends in silence rather than
     // in another plugin answering a message that was meant for this one.
@@ -213,7 +213,7 @@ export default class AIResponder implements IPlugin {
         this.warned.add(warnKey);
         ctx.logger.warn(
           perChat
-            ? `ai-responder: per-chat hourly limit reached, not answering ${chatId} until the hour turns`
+            ? 'ai-responder: per-chat hourly limit reached, not answering that chat until the hour turns'
             : `ai-responder: per-session hourly limit reached, not answering on ${sessionId} until the hour turns`,
         );
       }

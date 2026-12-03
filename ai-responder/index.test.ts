@@ -204,6 +204,7 @@ test('the per-chat hourly limit stops claiming and warns once per chat', async (
   assert.deepEqual(await h.fire(msg()), PASSED);
   assert.equal(h.fetches.length, 2);
   assert.equal(h.logs.filter(l => l.startsWith('warn') && l.includes('limit')).length, 1, 'one warning per chat per window');
+  assert.ok(!h.logs.some(l => l.includes('@c.us')), `the warning names no chat: ${h.logs.join(' | ')}`);
   assert.deepEqual(await h.fire(msg({ chatId: '628222@c.us' })), CLAIMED, 'another chat is unaffected');
 });
 

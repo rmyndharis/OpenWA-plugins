@@ -58,6 +58,9 @@ export function readConfig(raw: Record<string, unknown>): TypebotConfig {
 // How often the abandoned-session sweep may run. In-memory and best-effort: a worker restart just means
 // the first turn after it sweeps again, which is harmless.
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+// Well inside the orphan sweep's hourly throttle: a tick just short of the hour, or just after a message ran
+// the sweep itself, delays it by one tick rather than by a whole hour.
+const SWEEP_TICK_MS = 10 * 60 * 1000;
 
 // Threshold for the unscoped orphan pass. Far above any plausible `sessionTimeoutMinutes`, so a row it
 // removes is dead under ANY session's configuration — which is what makes an unscoped sweep safe.
@@ -72,12 +75,34 @@ export default class TypebotConnector implements IPlugin {
   private readonly lastSweepAt = new Map<string, number>();
   private lastOrphanSweepAt = 0;
   private orphanSweepInFlight = false;
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+
+  // Remove rows idle longer than ORPHAN_IDLE_MS under any session's configuration. Single-flight, and at
+  // most once per SWEEP_INTERVAL_MS whichever of the hook, enable or the timer asks first.
+  private sweepOrphans(store: SessionStore, ctx: PluginContext, now: number): void {
+    if (this.orphanSweepInFlight || now - this.lastOrphanSweepAt < SWEEP_INTERVAL_MS) return;
+    this.lastOrphanSweepAt = now;
+    this.orphanSweepInFlight = true;
+    void store
+      .pruneOrphans(now, ORPHAN_IDLE_MS)
+      .then(n => n && ctx.logger.log(`typebot-connector: pruned ${n} orphaned session row(s)`))
+      .catch(e => ctx.logger.error('typebot-connector: orphan prune failed', e))
+      .finally(() => {
+        this.orphanSweepInFlight = false;
+      });
+  }
 
   async onEnable(ctx: PluginContext): Promise<void> {
     this.ctx = ctx;
     readConfig(ctx.config); // fail fast at enable time
     const lock = new KeyedAsyncLock();
     const store = new SessionStore(ctx.storage, lock);
+    // An abandoned row holds a chat id and message ids. The plugin-wide pass runs now and hourly while
+    // enabled, so an install that stops receiving messages does not keep them; the timer stops on disable.
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepOrphans(store, ctx, Date.now());
+    this.sweepTimer = setInterval(() => this.sweepOrphans(store, ctx, Date.now()), SWEEP_TICK_MS);
+    this.sweepTimer.unref?.();
 
     ctx.registerHook('message:received', async (h: HookContext): Promise<HookResult> => {
       const sessionId = h.sessionId;
@@ -97,8 +122,8 @@ export default class TypebotConnector implements IPlugin {
         // Sweep rows left by contacts who walked away mid-flow. A finished flow clears its own row, so
         // these are the only ones that would otherwise accumulate for the life of the install — and the
         // host (before 0.26.0) stats every stored key on every write, so they tax each later turn. Floated: cleanup must
-        // never delay a reply, and it is deliberately driven by traffic rather than a timer so a disabled
-        // plugin leaves nothing running.
+        // never delay a reply. The per-session pass is driven by traffic, since only a message carries its
+        // session's timeout; the plugin-wide pass also runs from onEnable and its timer.
         const now = Date.now();
         // A reconnect replay does not sweep: the rows it would prune are the ones its own late replies
         // may still continue, since turn.ts judges idle from when a message was written.
@@ -116,17 +141,7 @@ export default class TypebotConnector implements IPlugin {
             .then(n => n && ctx.logger.log(`typebot-connector: pruned ${n} abandoned session(s)`))
             .catch(e => ctx.logger.error('typebot-connector: session prune failed', e));
         }
-        if (!late && !this.orphanSweepInFlight && now - this.lastOrphanSweepAt > SWEEP_INTERVAL_MS) {
-          this.lastOrphanSweepAt = now;
-          this.orphanSweepInFlight = true;
-          void store
-            .pruneOrphans(now, ORPHAN_IDLE_MS)
-            .then(n => n && ctx.logger.log(`typebot-connector: pruned ${n} orphaned session row(s)`))
-            .catch(e => ctx.logger.error('typebot-connector: orphan prune failed', e))
-            .finally(() => {
-              this.orphanSweepInFlight = false;
-            });
-        }
+        if (!late) this.sweepOrphans(store, ctx, now);
         // Off-dispatch: return immediately; a slow or failing Typebot call never blocks WA.
         void handleTurn(
           { cfg, client, store, lock, conversations: ctx.conversations, now: () => Date.now(), log: (m, e) => ctx.logger.error(m, e) },
@@ -147,6 +162,11 @@ export default class TypebotConnector implements IPlugin {
 
   async onConfigChange(ctx: PluginContext): Promise<void> {
     readConfig(ctx.config);
+  }
+
+  async onDisable(): Promise<void> {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
   }
 
   async healthCheck(): Promise<{ healthy: boolean; message?: string }> {

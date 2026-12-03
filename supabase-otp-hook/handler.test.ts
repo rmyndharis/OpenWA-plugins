@@ -74,6 +74,16 @@ test('happy path: sends the OTP to the bound session', async () => {
   assert.deepEqual(sent, [{ sessionId: 'sess-1', chatId: '15551234567@c.us', text: 'Acme | Your verification code is 123456' }]);
 });
 
+test('a delivery the host could not verify sends nothing', async () => {
+  // Signed routes never verify a query string, so an empty-bodied request with one reaches the handler
+  // with `verified: false`. The body here parses on purpose: the guard must not rely on parsing failing.
+  const { sent, logs, deps } = makeDeps();
+  const req = { ...makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }, { sessionId: 'sess-1' }), verified: false };
+  await handleSendSms(deps, req);
+  assert.deepEqual(sent, []);
+  assert.ok(logs.some((l) => /unverified/.test(l.message)), JSON.stringify(logs));
+});
+
 test('falls back to fallbackSessionId when the instance is not bound', async () => {
   const { sent, deps } = makeDeps({ fallbackSessionId: 'fallback-sess' });
   await handleSendSms(deps, makeReq({ user: { phone: '+447911123456' }, sms: { otp: '998877' } }));

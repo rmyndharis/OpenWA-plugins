@@ -12,6 +12,12 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
 - Document that a media bubble whose URL redirects is sent from OpenWA `0.34.1`; earlier hosts skip that part of the turn.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Remove flow rows abandoned for more than 7 days when the plugin is enabled and hourly after that, not only when a message arrives.
 
 ## [0.3.14] - 2026-12-01
 

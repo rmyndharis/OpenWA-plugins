@@ -117,7 +117,7 @@ The plugin settings expose `deadLetterAction` (`none`, `replay`, `clear`) and `d
 - `replay` resets retained failures into the pending queue up to its available capacity. Ambiguous deliveries retain their original room and visitor token. Entries conflicting with a newer visitor/room mapping stay retained; they are not silently redirected.
 - `clear` discards retained failed messages only. It does not delete visitor mappings or active pending work.
 - A repeated action ID is a no-op across saves/restarts (last 100 IDs retained). Use a new ID for another attempt; the fields may remain saved unchanged. Health reports pending/dead counts for active destinations. Inspect the maintenance count log to see how many were replayed, cleared or retained.
-- Retention is at most 100 dead letters for seven days, independent of the 100 live pending slots. Expired/oldest records are removed on the next state mutation, with a count-only warning. Clear/export failures before that deadline if needed.
+- Retention is at most 100 dead letters for seven days, independent of the 100 live pending slots. Expired/oldest records are removed on the next state mutation or by an hourly check, with a count-only warning. Replay or clear failures before that deadline if needed.
 
 ## Compatibility
 
@@ -129,7 +129,7 @@ Rocket.Chat reference environment: 8.0.1 with Omnichannel visitor, room, message
 
 ### Per-session config
 
-Supported by re-reading `ctx.config` for each hook/webhook. This first version explicitly binds a config to `sessionId`: other sessions are ignored. Each session needs a matching bound ingress instance. Origin, department or session changes fence pending operations and select a separate durable namespace; they do not migrate existing visitors, rooms or pending work. Old queues remain stored and require an operator decision before reuse.
+Supported by re-reading `ctx.config` for each hook/webhook. This first version explicitly binds a config to `sessionId`: other sessions are ignored. Each session needs a matching bound ingress instance. Origin, department or session changes fence pending operations and select a separate durable namespace; they do not migrate existing visitors, rooms or pending work. Old queues stay stored and resume if that configuration is used again, until nothing has written the namespace for 30 days; its chat mappings stay until uninstall (see **Stored data** under Security).
 
 ### Limits and delivery semantics
 
@@ -139,7 +139,7 @@ Supported by re-reading `ctx.config` for each hook/webhook. This first version e
 - A message whose id the engine could not read (whatsapp-web.js after WhatsApp Web renames the field) is relayed under a stable id derived from its chat, send time and text, so a re-delivery of the same message is still de-duplicated.
 - With the host queue off (`QUEUE_ENABLED` unset, the default) an agent webhook runs inline within 5 s, and the typing pause before a WhatsApp send (`SIMULATE_TYPING`, up to `SIMULATE_TYPING_MAX_MS`, about 500 ms plus 45 ms per character) can use most of that for a reply of around 100 characters or more. The reply is still delivered once: the host then files a dead letter and the reconciler replays the delivery after about a minute, where the per-room lock and the remembered reply IDs prevent a second send. Run with `QUEUE_ENABLED=true` to give the handler the longer queued budget.
 - Inbound work runs off the hook path; a crash before durable enqueue can lose that event. Four workers drain up to 100 due items per pump, preserving FIFO within each chat. A retrying chat does not block other customers. Provider I/O runs outside the short storage lock, so slow Rocket.Chat calls do not hold up agent replies. Five attempts use increasing delays before dead-letter retention.
-- Pending queues survive restarts, but draining resumes only after that resolved destination/session dispatches a hook or webhook. In-memory destination caches are cleared on disable or config changes.
+- Pending queues survive restarts. The base configuration's queue drains again once the plugin is enabled; a per-session override's queue only after that session dispatches a hook or webhook. In-memory destination caches are cleared on disable or config changes.
 - An ambiguous Rocket.Chat send is reconciled against the last 100 messages in its pinned room using the deterministic message ID. It is never automatically moved to a new room. A closed/unreadable room or an old message outside that window can leave work dead-lettered for manual resolution.
 - Outbound delivery is **at least once**. Successful sends are marked afterward: a crash, storage failure or ambiguous WhatsApp timeout can produce a duplicate on retry. From OpenWA 0.31.0 a send cut short by a page reload or a lost connection answers that it "may or may not have been sent"; the delivery then fails and the host's retry sends the reply again, so that case can duplicate it too. At most 500 recent reply IDs and 500 successful inbound IDs are remembered per namespace. Host ingress also deduplicates byte-identical webhook bodies.
 - Relay exceptions deliberately omit provider response bodies, URLs containing visitor tokens, message text and contact identities. Health retains a failure indication until re-enable or a valid config/maintenance save; inspect and resolve retained work first. “Healthy” means no failures observed since enable, not verified provider connectivity.
@@ -184,6 +184,20 @@ Keep the copied `chat-lock.ts` identical to the other plugins listed in `scripts
 Only a verified, session-bound webhook can send. Recipients come exclusively from persisted room **and visitor-token** mappings, never a phone number supplied by the webhook. Visitor tokens, inbound text and queued messages are sensitive plugin state; protect the OpenWA data volume and backups. No real credentials belong in commits or fixtures.
 
 Report vulnerabilities privately using the [OpenWA security policy](https://github.com/rmyndharis/OpenWA/security), never a public issue. Plugins execute trusted host code; the worker is not a boundary against a malicious plugin.
+
+### Stored data
+
+The plugin keeps one key for each combination of Rocket.Chat origin, department and WhatsApp session it has worked with: `rocket-v1:` followed by a hash of the three, so the key name carries no WhatsApp id. The key holds:
+
+- Chat mappings, for at most 500 direct chats: the WhatsApp chat id (a phone number, or an `@lid` privacy id), the random visitor token that is the contact's Rocket.Chat credential, the Rocket.Chat room id and when the mapping was last used. When a new contact arrives while 500 are stored, the least recently used mapping with no queued or in-flight message is deleted. Otherwise a mapping is kept until the plugin is uninstalled, because an agent can answer an old room at any time and a reply whose mapping is gone is ignored.
+- Pending messages, at most 100: each inbound message Rocket.Chat has not yet accepted, with its chat id, its WhatsApp message id, its full text (up to 4,096 characters), the contact's WhatsApp display name or contact name (up to 100 characters), the room id once known and its retry state; a message replayed from the dead letters also keeps its visitor token. A message leaves when Rocket.Chat accepts it or, after five failed attempts, when it becomes a dead letter.
+- Dead letters, at most 100: messages that failed five times, with the same fields plus the time of the failure and the visitor token. Dead letters that failed more than seven days ago are deleted at the next change to the key's state or by the hourly check described below, and only the newest 100 are kept. `deadLetterAction` `clear` deletes all of them; `replay` moves those it can back to the pending queue and deletes those already relayed.
+- Delivery history: the chat and message ids of the last 500 messages relayed to Rocket.Chat, and the Rocket.Chat room and message ids of the last 500 agent replies sent to WhatsApp, so that neither is relayed twice. Older ids are dropped as new ones are added.
+- The last 100 `deadLetterActionId` values, so that a repeated maintenance request does nothing.
+
+Agent reply text, and the phone number looked up for an `@lid` contact, are passed on and never stored.
+
+Each key also records when the plugin last wrote it, which happens whenever it queues or delivers an inbound message, relays an agent reply or runs maintenance. A key nothing has written for 30 days loses its pending messages, dead letters and delivery history and keeps only its chat mappings, since the plugin cannot tell a session that has gone quiet from a configuration no longer in use. This and the dead-letter limit are checked when the plugin is enabled and hourly after that, for every key in storage, including those of an origin, department or session no longer configured. A disabled plugin runs no code, so the check next runs when it is enabled again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

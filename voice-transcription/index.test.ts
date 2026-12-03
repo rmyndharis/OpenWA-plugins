@@ -339,3 +339,27 @@ test("alternating per-session configs keep separate cached coordinator slots and
   assert.equal((plugin as unknown as { sessionSlots: Map<string, unknown> }).sessionSlots.size, 0);
   assert.equal((await plugin.healthCheck()).healthy, true, "health recovers once session override reverts to base");
 });
+
+test("enabling forgets voice note ids past their window with no further note, and the hourly check stops on disable", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_758_000_000_000 });
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  const day = 24 * 60 * 60 * 1000;
+  const { ctx } = fakeContext({ net: { fetch: () => new Promise<PluginNetResponse>(() => {}) } });
+  await ctx.storage.set("seen:gone", [["m-old", Date.now() - 4 * day]]);
+  await ctx.storage.set("seen:s1", [["m-new", Date.now() - 2 * day]]);
+  const plugin = new VoiceTranscriptionPlugin();
+  await plugin.onEnable(ctx);
+  await settle();
+  assert.equal(await ctx.storage.get("seen:gone"), null, "expired at enable");
+  assert.ok(await ctx.storage.get("seen:s1"), "inside its window");
+  t.mock.timers.tick(day + 60 * 60 * 1000);
+  await settle();
+  assert.equal(await ctx.storage.get("seen:s1"), null, "expired by the hourly check");
+  await plugin.onDisable(ctx);
+  await ctx.storage.set("seen:s2", [["m", Date.now() - 4 * day]]);
+  t.mock.timers.tick(2 * 60 * 60 * 1000);
+  await settle();
+  assert.ok(await ctx.storage.get("seen:s2"), "no check runs after disable");
+});

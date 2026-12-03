@@ -120,6 +120,7 @@ test('healthCheck reports a dropped OTP that reaches no retry and no dead-letter
   const req = {
     body: JSON.stringify({ user: { phone: '+15551234567' }, sms: { otp: '111111' } }),
     sessionId: 'sess',
+    verified: true,
   } as unknown as WebhookRequest;
 
   await handler!(req);

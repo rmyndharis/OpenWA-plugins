@@ -9,6 +9,7 @@ import { renderText, type TemplateContext } from './url-template.ts';
 import { HttpActionClient, HttpResponseBodyError, type FetchLike } from './client.ts';
 import { hasSeen, markSeen, getPostCompletion, savePostCompletion, prune, allowCooldown, type StorageLike, DEDUP_TTL_MS, PRUNE_INTERVAL_MS } from './reliability.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
+import { sendOutcomeUnknown } from './send-outcome.ts';
 
 const PLUGIN = 'http-action';
 const REPLY_MAX = 4000;
@@ -21,6 +22,9 @@ const messageLock = new KeyedAsyncLock();
 // disconnected, each message with its original send time. Five minutes is far above clock skew between
 // WhatsApp and the gateway and matches the host's own auto-reply age limit.
 const LATE_AFTER_MS = 5 * 60_000;
+// Well inside prune()'s hourly throttle: a tick that lands just short of the hour, or just after a command ran
+// the prune itself, delays the sweep by one tick rather than by a whole hour.
+const PRUNE_TICK_MS = 10 * 60_000;
 
 // Responder band, first: a command prefix is the most specific trigger any of these plugins has, so a
 // message addressed to it should never also be answered by a keyword bot or a flow.
@@ -91,7 +95,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
 
   // Dedup CHECK (read-only, fail-closed): drop a redelivery of an already-processed message id.
   const dedupFailed = (e: unknown) =>
-    deps.logger.warn(`${PLUGIN}: dedup read failed, dropping message ${msg.id} unanswered`,
+    deps.logger.warn(`${PLUGIN}: dedup read failed, dropping a message unanswered`,
       { error: e instanceof Error ? e.message : String(e) });
   if (await hasSeen(deps.storage, sessionId, msg.id, dedupFailed)) return;
   const { action, args } = hit;
@@ -134,7 +138,23 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   // Cooldown (fail-open): one reply per chat per window. Checked before the mark so a blocked message
   // consumes nothing and a later message (after the window) still goes through.
   const cooldownMs = Math.max(0, deps.cfg.cooldownSeconds) * 1000;
-  if (!allowCooldown(deps.cooldown, `${sessionId}:${msg.chatId}`, deps.now(), cooldownMs)) return;
+  const cooldownKey = `${sessionId}:${msg.chatId}`;
+  const takenAt = deps.now();
+  if (!allowCooldown(deps.cooldown, cooldownKey, takenAt, cooldownMs)) return;
+  // Nothing went out, so the slot goes back and the redelivery that retries this message is answered. Only
+  // this message's own slot: a later message may have taken the chat's next window in the meantime.
+  const releaseCooldown = (): void => {
+    if (deps.cooldown.get(cooldownKey) === takenAt) deps.cooldown.delete(cooldownKey);
+  };
+  const sendReply = async (text: string): Promise<void> => {
+    try {
+      await deps.conversations.send({ sessionId, chatId: msg.chatId, type: 'text', text, replyTo: msg.id });
+    } catch (e) {
+      // A send that may have reached WhatsApp keeps the slot: answering its redelivery could reply twice.
+      if (!sendOutcomeUnknown(e)) releaseCooldown();
+      throw e;
+    }
+  };
 
   const client = new HttpActionClient(deps.fetch, deps.cfg);
   const ctxWith = (response?: unknown): TemplateContext => buildCtx(msg, sessionId, args, response);
@@ -154,10 +174,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     prepared = client.buildRequest(action, ctxWith());
   } catch (e) {
     deps.logger.error(`${PLUGIN}: request failed`, e);
-    const errReply = renderErrorFallback();
-    await deps.conversations.send({
-      sessionId, chatId: msg.chatId, type: 'text', text: errReply, replyTo: msg.id,
-    });
+    await sendReply(renderErrorFallback());
     await markSeen(deps.storage, sessionId, msg.id, deps.now());
     return;
   }
@@ -168,6 +185,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
       await savePostCompletion(deps.storage, sessionId, msg.id, intent);
     } catch (e) {
       deps.logger.error(`${PLUGIN}: POST intent could not be stored; request not sent`, e);
+      releaseCooldown();
       return;
     }
   }
@@ -225,9 +243,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   }
 
   // A failed send retains the POST reply or uncertain intent for redelivery.
-  await deps.conversations.send({
-    sessionId, chatId: msg.chatId, type: 'text', text: reply, replyTo: msg.id,
-  });
+  await sendReply(reply);
   await markSeen(deps.storage, sessionId, msg.id, deps.now());
 }
 
@@ -236,10 +252,21 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
  */
 export default class HttpActionPlugin implements IPlugin {
   private ctx: PluginContext | null = null;
+  private pruneTimer: ReturnType<typeof setInterval> | null = null;
 
   async onEnable(ctx: PluginContext): Promise<void> {
     this.ctx = ctx;
     const cfg = readConfig(ctx.config); // fail-fast: a bad config aborts enable
+    // Dedup records hold message ids and, for a POST, the chat id and reply: expire them on enable and hourly
+    // while enabled, not only when the next command arrives.
+    const sweep = (): void =>
+      void prune(ctx.storage, Date.now(), DEDUP_TTL_MS, PRUNE_INTERVAL_MS).catch((e) =>
+        ctx.logger.error(`${PLUGIN}: prune failed`, e),
+      );
+    if (this.pruneTimer) clearInterval(this.pruneTimer);
+    sweep();
+    this.pruneTimer = setInterval(sweep, PRUNE_TICK_MS);
+    this.pruneTimer.unref?.();
     const cooldown = new Map<string, number>(); // per-chat cooldown, lives for the enabled lifetime
 
     ctx.registerHook('message:received', async (h: HookContext): Promise<HookResult> => {
@@ -329,6 +356,11 @@ export default class HttpActionPlugin implements IPlugin {
       );
     }
     ctx.logger.log(`${PLUGIN} enabled (${cfg.actions.length} action(s), ${cfg.baseUrl})`);
+  }
+
+  async onDisable(): Promise<void> {
+    if (this.pruneTimer) clearInterval(this.pruneTimer);
+    this.pruneTimer = null;
   }
 
   async healthCheck(): Promise<{ healthy: boolean; message?: string }> {

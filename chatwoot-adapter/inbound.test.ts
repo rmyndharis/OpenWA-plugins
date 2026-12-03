@@ -69,7 +69,7 @@ function makeDeps(
       set: async (k: HandoverKey, s: HandoverState) => void handovers.push([k, s]),
       ...over.handover,
     },
-    onInboundLost: (msgId: string) => void lost.push(msgId),
+    onInboundLost: (err: unknown) => void lost.push((err as Error).message),
     onRelayError: () => {},
     onBackfillExhausted: over.onBackfillExhausted ?? (() => {}),
   } as unknown as InboundDeps;
@@ -188,6 +188,16 @@ test('a voice note with an omitted blob posts a placeholder, not an empty bubble
   const voice = { ...msg, id: 'v2', body: '', type: 'voice', media: { mimetype: 'audio/ogg', omitted: true, sizeBytes: 999999 } } as IncomingMessage;
   await handleInbound(d, 'sess', 'Engine', voice);
   assert.deepEqual(posted, [{ id: 55, c: '🎤 Voice message' }]);
+});
+
+test('a group message relayed as a placeholder names its sender, as its text and captions do', async () => {
+  const { deps: d, posted } = makeDeps();
+  const voice = {
+    ...msg, id: 'v3', body: '', type: 'voice', isGroup: true, chatId: '12@g.us', author: '621@c.us',
+    media: { mimetype: 'audio/ogg', omitted: true, sizeBytes: 999999 },
+  } as IncomingMessage;
+  await handleInbound(d, 'sess', 'Engine', voice);
+  assert.deepEqual(posted, [{ id: 55, c: '*Budi:* 🎤 Voice message' }]);
 });
 
 test('relays a shared location as a text bubble with a maps link (#609 P2)', async () => {
@@ -394,7 +404,7 @@ test('a relay failure that also fails to enqueue is reported as LOST, not swallo
     store: { enqueueRetry: async () => { throw new Error('storage quota exceeded'); } },
   });
   await handleInbound(d, 'sess', 'Engine', msg);
-  assert.deepEqual(lost, ['m1']);
+  assert.deepEqual(lost, ['storage quota exceeded']);
 });
 
 test('a relay failure that DOES enqueue is not reported as lost', async () => {

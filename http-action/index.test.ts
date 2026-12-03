@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import HttpAction, { handleMessage, type HandleDeps } from './index.ts';
 import { readConfig } from './config.ts';
-import { hasSeen, shardOf, DEDUP_SHARDS, DEDUP_TTL_MS, type StorageLike } from './reliability.ts';
+import { hasSeen, prune, shardOf, DEDUP_SHARDS, DEDUP_TTL_MS, PRUNE_INTERVAL_MS, type StorageLike } from './reliability.ts';
 import type { IncomingMessage, HookHandler } from '../types/openwa';
 
 function cfgWith(over: Record<string, unknown> = {}) {
@@ -294,6 +294,57 @@ test('send failure leaves the message un-marked: a redelivery after the cooldown
   await handleMessage(d, 's1', msg('cek X', 'm1')); // redelivery retries
   assert.equal(sendCalls.length, 1); // retried send succeeded
   assert.equal(await hasSeen(storage, 's1', 'm1'), true); // marked only after the successful send
+});
+
+test('a reply that was refused gives the cooldown slot back: a redelivery inside the window is answered', async () => {
+  const { d, sendCalls } = makeDeps({ body: JSON.stringify({ status: 'ok' }) });
+  const send = d.conversations.send;
+  let attempts = 0;
+  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected'); return send(env); } };
+  await assert.rejects(handleMessage(d, 's1', msg('cek X', 'm1')), /not connected/);
+  await handleMessage(d, 's1', msg('cek X', 'm1')); // same instant: still inside the 3 s window
+  assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), ['Status: ok']);
+});
+
+test('a request that could not be built: its refused error reply gives the cooldown slot back too', async () => {
+  const { d, sendCalls } = makeDeps();
+  const send = d.conversations.send;
+  let attempts = 0;
+  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected'); return send(env); } };
+  // `..` in a path argument is refused while the request is built, before anything is fetched.
+  await assert.rejects(handleMessage(d, 's1', msg('cek ..', 'm1')), /not connected/);
+  await handleMessage(d, 's1', msg('cek ..', 'm1'));
+  assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), ['ERR']);
+});
+
+test('a reply that may have gone out keeps the cooldown slot', async () => {
+  const { d, sendCalls } = makeDeps({ body: JSON.stringify({ status: 'ok' }) });
+  let attempts = 0;
+  d.conversations = {
+    send: async () => { attempts++; throw new Error('Send did not complete: the message may or may not have been sent'); },
+  };
+  await assert.rejects(handleMessage(d, 's1', msg('cek X', 'm1')), /may or may not/);
+  await handleMessage(d, 's1', msg('cek X', 'm1'));
+  assert.equal(attempts, 1, 'a second attempt inside the window could deliver the reply twice');
+  assert.equal(sendCalls.length, 0);
+});
+
+test('a POST whose intent could not be stored gives the cooldown slot back', async () => {
+  const { d, sendCalls, fetched } = postDeps();
+  const store = d.storage;
+  let refused = false;
+  d.storage = {
+    ...store,
+    set: async (k, v) => {
+      if (!refused && JSON.stringify(v).includes('fingerprint')) { refused = true; throw new Error('quota exceeded'); }
+      return store.set(k, v);
+    },
+  };
+  await handleMessage(d, 's1', msg('buat X', 'm1'));
+  assert.deepEqual(fetched, [], 'nothing is sent when the intent cannot be stored');
+  await handleMessage(d, 's1', msg('buat X', 'm1')); // redelivery inside the window
+  assert.deepEqual(fetched, ['POST https://api.example.com/tickets']);
+  assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), ['Ticket T-1']);
 });
 
 // ---- sentinel (DoD §7): the auth token is used in the header but never reaches logs or the reply ----
@@ -821,4 +872,36 @@ test('an HD dual-upload copy (hdCopyOf) never triggers or claims an action', asy
   await handleMessage(d, 's1', msg('cek INV-001', 'm2', 'image'));
   assert.equal(fetched, 1);
   assert.equal(sendCalls.length, 1);
+});
+
+test('enabling the plugin expires old dedup records without waiting for a command', async () => {
+  const ctx = makeCtx();
+  const id = 'sess:old-msg';
+  await ctx.storage.set(`dedupb:s${shardOf(id)}`, { [id]: Date.now() - DEDUP_TTL_MS - 60_000 });
+  const plugin = new HttpAction();
+  await plugin.onEnable(ctx as never);
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  assert.equal(await hasSeen(ctx.storage, 'sess', 'old-msg'), false);
+  await plugin.onDisable();
+});
+
+test('a prune run by a command does not push the timed sweep out by an extra hour', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res)); };
+  const ctx = makeCtx();
+  await ctx.storage.set('dedup:__prune__', { t: Date.now() - PRUNE_INTERVAL_MS + 60_000 });
+  const plugin = new HttpAction();
+  await plugin.onEnable(ctx as never); // swept 59 minutes ago: throttled
+  await settle();
+  t.mock.timers.tick(60_000);
+  // A command arriving now runs the prune on the hook path, an hour after the last one.
+  await prune(ctx.storage, Date.now(), DEDUP_TTL_MS, PRUNE_INTERVAL_MS);
+  const id = 'sess:old-msg';
+  await ctx.storage.set(`dedupb:s${shardOf(id)}`, { [id]: Date.now() - DEDUP_TTL_MS - 60_000 });
+  for (let minute = 1; minute < 70; minute++) {
+    t.mock.timers.tick(60_000);
+    await settle();
+  }
+  assert.equal(await hasSeen(ctx.storage, 'sess', 'old-msg'), false, 'swept within 70 minutes of the last prune');
+  await plugin.onDisable();
 });

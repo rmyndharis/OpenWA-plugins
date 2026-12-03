@@ -147,10 +147,11 @@ async function writeEntry(
 }
 
 /**
- * Drain the per-message `dedup:` markers written before bucketing. Nothing writes them any more (a mark
- * goes into a `dedupb:` bucket, which ages itself out on write), so on a fresh install this finds
- * nothing and on an upgraded one it empties the leftovers. Throttled by a persisted last-prune
- * timestamp; best-effort.
+ * Expire `dedupb:` bucket entries past ttlMs, so a bucket nobody writes to any more does not keep its
+ * message ids (and a pending POST's chat id and reply) indefinitely, then drain the per-message `dedup:`
+ * markers written before bucketing: nothing writes those any more, so on a fresh install that part finds
+ * nothing and on an upgraded one it empties the leftovers. Throttled by a persisted last-prune timestamp;
+ * best-effort.
  */
 export async function prune(
   storage: StorageLike,
@@ -173,14 +174,41 @@ export async function prune(
     /* best-effort: still attempt the sweep */
   }
 
+  let pruned = 0;
+  let buckets: string[] = [];
+  try {
+    buckets = (await storage.list(BUCKET_PREFIX)).filter((k) => k.startsWith(BUCKET_PREFIX));
+  } catch {
+    /* the legacy drain below still runs */
+  }
+  for (const key of buckets) {
+    try {
+      // Under writeEntry's own lock for that bucket, so an entry written meanwhile is never lost.
+      await bucketLock.run(key, async () => {
+        const bucket = await storage.get<DedupBucket>(key);
+        if (!bucket) return;
+        const kept = Object.entries(bucket).filter(([, value]) => {
+          const t = typeof value === 'number' ? value : value?.t;
+          return typeof t === 'number' && now - t < ttlMs;
+        });
+        const expired = Object.keys(bucket).length - kept.length;
+        if (expired === 0) return;
+        if (kept.length) await storage.set(key, Object.fromEntries(kept));
+        else await storage.delete(key);
+        pruned += expired;
+      });
+    } catch {
+      /* leave it for next sweep */
+    }
+  }
+
   let keys: string[];
   try {
     keys = (await storage.list(KEY_PREFIX)).filter((k) => k.startsWith(KEY_PREFIX) && k !== PRUNE_KEY);
   } catch {
-    return { ran: true, pruned: 0 };
+    return { ran: true, pruned };
   }
 
-  let pruned = 0;
   for (const k of keys) {
     let m: Marker | null;
     try {

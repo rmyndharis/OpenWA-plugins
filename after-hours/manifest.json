@@ -73,16 +73,20 @@
       "description": "Responde automáticamente con un mensaje de ausencia configurable a los mensajes recibidos fuera del horario comercial.",
       "config": {
         "schedule": {
-          "title": "Horario semanal (JSON)"
+          "title": "Horario semanal (JSON)",
+          "description": "Objeto que asocia las claves mon..sun con \"HH:MM-HH:MM\" o con null (cerrado), p. ej., {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "Zona horaria IANA"
+          "title": "Zona horaria IANA",
+          "description": "Por ejemplo, Asia/Jakarta. El horario se interpreta en esta zona horaria."
         },
         "awayMessage": {
-          "title": "Respuesta fuera de horario"
+          "title": "Respuesta fuera de horario",
+          "description": "Se envía cuando llega un mensaje fuera del horario de atención."
         },
         "cooldownSec": {
-          "title": "Tiempo de espera (segundos por chat)"
+          "title": "Tiempo de espera (segundos por chat)",
+          "description": "Mínimo de segundos entre respuestas fuera de horario al mismo chat. 0 = responder cada vez. Una respuesta que FALLA siempre va seguida de una breve pausa, sea cual sea este valor, para que un envío bloqueado de forma permanente no convierta cada mensaje entrante en otro intento de envío."
         },
         "respondInGroups": {
           "title": "Responder también en grupos"
@@ -94,16 +98,20 @@
       "description": "Répond automatiquement avec un message d'absence configurable aux messages reçus en dehors des heures d'ouverture.",
       "config": {
         "schedule": {
-          "title": "Planning hebdomadaire (JSON)"
+          "title": "Planning hebdomadaire (JSON)",
+          "description": "Objet qui associe les jours mon..sun à \"HH:MM-HH:MM\" ou à null (fermé), par exemple {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "Fuseau horaire IANA"
+          "title": "Fuseau horaire IANA",
+          "description": "Exemple : Asia/Jakarta. Le planning est interprété dans ce fuseau horaire."
         },
         "awayMessage": {
-          "title": "Réponse hors horaires"
+          "title": "Réponse hors horaires",
+          "description": "Envoyée lorsqu'un message arrive en dehors des heures d'ouverture."
         },
         "cooldownSec": {
-          "title": "Délai d'attente (secondes par chat)"
+          "title": "Délai d'attente (secondes par chat)",
+          "description": "Nombre minimal de secondes entre deux réponses hors horaires envoyées au même chat. 0 = répondre à chaque fois. Une réponse qui ÉCHOUE est toujours suivie d'une courte temporisation, quelle que soit cette valeur, afin qu'un envoi bloqué en permanence ne puisse pas transformer chaque message entrant en une nouvelle tentative d'envoi."
         },
         "respondInGroups": {
           "title": "Répondre aussi dans les groupes"
@@ -115,16 +123,20 @@
       "description": "Risponde automaticamente con un messaggio di assenza configurabile ai messaggi ricevuti fuori dall'orario di lavoro.",
       "config": {
         "schedule": {
-          "title": "Orario settimanale (JSON)"
+          "title": "Orario settimanale (JSON)",
+          "description": "Oggetto che associa i giorni mon..sun a \"HH:MM-HH:MM\" oppure a null (chiuso), ad es. {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "Fuso orario IANA"
+          "title": "Fuso orario IANA",
+          "description": "Esempio: Asia/Jakarta. L'orario viene interpretato in questo fuso orario."
         },
         "awayMessage": {
-          "title": "Risposta fuori orario"
+          "title": "Risposta fuori orario",
+          "description": "Inviata quando arriva un messaggio fuori dall'orario lavorativo."
         },
         "cooldownSec": {
-          "title": "Intervallo (secondi per chat)"
+          "title": "Intervallo (secondi per chat)",
+          "description": "Numero minimo di secondi tra due risposte fuori orario alla stessa chat. 0 = risponde ogni volta. Una risposta che FALLISCE è sempre seguita da una breve attesa, indipendentemente da questo valore, così un invio bloccato in modo permanente non può trasformare ogni messaggio in arrivo in un nuovo tentativo di invio."
         },
         "respondInGroups": {
           "title": "Rispondi anche nei gruppi"
@@ -136,16 +148,20 @@
       "description": "يرد تلقائيًا برسالة غياب قابلة للتهيئة على الرسائل الواردة خارج ساعات العمل.",
       "config": {
         "schedule": {
-          "title": "الجدول الأسبوعي (JSON)"
+          "title": "الجدول الأسبوعي (JSON)",
+          "description": "كائن يربط الأيام mon..sun بقيمة \"HH:MM-HH:MM\" أو null (مغلق)، مثلاً {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "المنطقة الزمنية (IANA)"
+          "title": "المنطقة الزمنية (IANA)",
+          "description": "مثلاً Asia/Jakarta. يُفسَّر الجدول وفق هذه المنطقة الزمنية."
         },
         "awayMessage": {
-          "title": "رد خارج ساعات العمل"
+          "title": "رد خارج ساعات العمل",
+          "description": "يُرسَل عند وصول رسالة خارج ساعات العمل."
         },
         "cooldownSec": {
-          "title": "فترة الانتظار (ثوانٍ لكل محادثة)"
+          "title": "فترة الانتظار (ثوانٍ لكل محادثة)",
+          "description": "الحد الأدنى بالثواني بين ردود خارج ساعات العمل على المحادثة نفسها. 0 = الرد في كل مرة. أما إذا فشل الرد، فتعقبه دائماً فترة تراجع قصيرة بغض النظر عن هذه القيمة، كي لا يحوّل إرسالٌ محظور بشكل دائم كل رسالة واردة إلى محاولة إرسال أخرى."
         },
         "respondInGroups": {
           "title": "الرد في المجموعات أيضًا"
@@ -157,16 +173,20 @@
       "description": "שולח מענה אוטומטי עם הודעת היעדרות ניתנת להגדרה להודעות שהתקבלו מחוץ לשעות הפעילות.",
       "config": {
         "schedule": {
-          "title": "לוח זמנים שבועי (JSON)"
+          "title": "לוח זמנים שבועי (JSON)",
+          "description": "אובייקט שממפה את הימים mon..sun לערך \"HH:MM-HH:MM\" או ל-null (סגור), לדוגמה {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "אזור זמן IANA"
+          "title": "אזור זמן IANA",
+          "description": "לדוגמה Asia/Jakarta. לוח הזמנים מפורש לפי אזור הזמן הזה."
         },
         "awayMessage": {
-          "title": "מענה מחוץ לשעות הפעילות"
+          "title": "מענה מחוץ לשעות הפעילות",
+          "description": "נשלח כשמגיעה הודעה מחוץ לשעות הפעילות."
         },
         "cooldownSec": {
-          "title": "זמן המתנה (שניות לצ'אט)"
+          "title": "זמן המתנה (שניות לצ'אט)",
+          "description": "מספר השניות המינימלי בין מענים מחוץ לשעות הפעילות לאותו צ'אט. 0 = מענה בכל פעם. אחרי מענה שנכשל, לעומת זאת, תמיד באה השהיה קצרה ללא קשר לערך זה, כדי ששליחה החסומה לצמיתות לא תהפוך כל הודעה נכנסת לניסיון שליחה נוסף."
         },
         "respondInGroups": {
           "title": "מענה גם בקבוצות"
@@ -178,16 +198,20 @@
       "description": "వ్యాపార సమయం వెలుపల వచ్చే సందేశాలకు కాన్ఫిగర్ చేయదగిన గైర్హాజరు సందేశంతో స్వయంచాలకంగా జవాబిస్తుంది.",
       "config": {
         "schedule": {
-          "title": "వారపు షెడ్యూల్ (JSON)"
+          "title": "వారపు షెడ్యూల్ (JSON)",
+          "description": "mon..sun ను \"HH:MM-HH:MM\" లేదా null (మూసి ఉంటుంది) విలువకు మ్యాప్ చేసే ఆబ్జెక్ట్, ఉదా. {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "IANA సమయమండలం"
+          "title": "IANA సమయమండలం",
+          "description": "ఉదా. Asia/Jakarta. షెడ్యూల్ ఈ సమయమండలం ప్రకారం పరిగణించబడుతుంది."
         },
         "awayMessage": {
-          "title": "వ్యాపార సమయం తర్వాత జవాబు"
+          "title": "వ్యాపార సమయం తర్వాత జవాబు",
+          "description": "వ్యాపార సమయం వెలుపల సందేశం వచ్చినప్పుడు పంపబడుతుంది."
         },
         "cooldownSec": {
-          "title": "కూల్‌డౌన్ (ప్రతి చాట్‌కు సెకన్లు)"
+          "title": "కూల్‌డౌన్ (ప్రతి చాట్‌కు సెకన్లు)",
+          "description": "ఒకే చాట్‌కు పంపే వ్యాపార సమయం తర్వాతి జవాబుల మధ్య కనీస సెకన్లు. 0 = ప్రతిసారీ జవాబిస్తుంది. కానీ జవాబు విఫలమైతే మాత్రం, ఈ విలువతో సంబంధం లేకుండా, దాని తర్వాత ఎల్లప్పుడూ కొద్దిసేపు బ్యాక్‌ఆఫ్ ఉంటుంది; దీంతో పంపడం శాశ్వతంగా బ్లాక్ అయినప్పుడు, వచ్చే ప్రతి సందేశం మరో పంపే ప్రయత్నంగా మారదు."
         },
         "respondInGroups": {
           "title": "గ్రూపుల్లోనూ స్పందించు"
@@ -199,16 +223,20 @@
       "description": "对在非工作时间收到的消息，自动回复可配置的离开/关闭消息。",
       "config": {
         "schedule": {
-          "title": "每周排班 (JSON)"
+          "title": "每周排班 (JSON)",
+          "description": "将 mon..sun 映射为 \"HH:MM-HH:MM\" 或 null（不营业）的对象，例如 {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}。"
         },
         "timezone": {
-          "title": "IANA 时区"
+          "title": "IANA 时区",
+          "description": "例如 Asia/Jakarta。排班时间以此时区为准。"
         },
         "awayMessage": {
-          "title": "下班后回复内容"
+          "title": "下班后回复内容",
+          "description": "在营业时间以外收到消息时发送。"
         },
         "cooldownSec": {
-          "title": "冷却时间（每个聊天秒数）"
+          "title": "冷却时间（每个聊天秒数）",
+          "description": "向同一聊天发送下班后回复的最小间隔秒数。0 表示每次都回复。回复一旦发送失败，无论此值为多少，之后都一定会短暂退避，因此即使发送被永久阻止，也不会让每条新收到的消息都变成一次新的发送尝试。"
         },
         "respondInGroups": {
           "title": "也在群组中回复"
@@ -220,16 +248,20 @@
       "description": "對非工作時間收到的訊息，自動回覆可設定的離開／關閉訊息。",
       "config": {
         "schedule": {
-          "title": "每週排班 (JSON)"
+          "title": "每週排班 (JSON)",
+          "description": "將 mon..sun 對應到 \"HH:MM-HH:MM\" 或 null（不營業）的物件，例如 {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}。"
         },
         "timezone": {
-          "title": "IANA 時區"
+          "title": "IANA 時區",
+          "description": "例如 Asia/Jakarta。排班時間以此時區為準。"
         },
         "awayMessage": {
-          "title": "下班後回覆內容"
+          "title": "下班後回覆內容",
+          "description": "在營業時間以外收到訊息時發送。"
         },
         "cooldownSec": {
-          "title": "冷卻時間（每個聊天秒數）"
+          "title": "冷卻時間（每個聊天秒數）",
+          "description": "向同一個聊天發送下班後回覆的最短間隔秒數。0 即每次都回覆。回覆一旦發送失敗，無論此值為何，之後都一定會短暫退避，因此即使發送被永久封鎖，也不會令每則新收到的訊息都變成另一次發送嘗試。"
         },
         "respondInGroups": {
           "title": "亦在群組中回覆"
@@ -241,16 +273,20 @@
       "description": "कामकाजी समय के बाहर प्राप्त संदेशों का कॉन्फ़िगर किए जा सकने वाले अवे/क्लोज़िंग संदेश के साथ ऑटो-रिप्लाई करता है।",
       "config": {
         "schedule": {
-          "title": "साप्ताहिक अनुसूची (JSON)"
+          "title": "साप्ताहिक अनुसूची (JSON)",
+          "description": "mon..sun को \"HH:MM-HH:MM\" या null (बंद) से मैप करने वाला ऑब्जेक्ट, जैसे {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}।"
         },
         "timezone": {
-          "title": "IANA टाइमज़ोन"
+          "title": "IANA टाइमज़ोन",
+          "description": "जैसे Asia/Jakarta। अनुसूची को इसी टाइमज़ोन के अनुसार पढ़ा जाता है।"
         },
         "awayMessage": {
-          "title": "कामकाजी समय के बाद का रिप्लाई"
+          "title": "कामकाजी समय के बाद का रिप्लाई",
+          "description": "कामकाजी समय के बाहर संदेश आने पर भेजा जाता है।"
         },
         "cooldownSec": {
-          "title": "कूलडाउन (सेकंड प्रति चैट)"
+          "title": "कूलडाउन (सेकंड प्रति चैट)",
+          "description": "एक ही चैट को भेजे जाने वाले, कामकाजी समय के बाद के रिप्लाई के बीच न्यूनतम सेकंड। 0 = हर बार रिप्लाई। लेकिन जो रिप्लाई विफल हो जाए, उसके बाद हमेशा एक छोटा बैकऑफ़ लगता है, यह मान चाहे जो भी हो, ताकि भेजना स्थायी रूप से ब्लॉक होने पर हर आने वाला संदेश भेजने का एक और प्रयास न बन जाए।"
         },
         "respondInGroups": {
           "title": "ग्रुप चैट्स में भी रिप्लाई करें"
@@ -262,16 +298,20 @@
       "description": "Antwortet mit einer konfigurierbaren Nachricht außerhalb der Geschäftszeiten.",
       "config": {
         "schedule": {
-          "title": "Wochenplan (JSON)"
+          "title": "Wochenplan (JSON)",
+          "description": "Objekt, das den Tagen mon..sun jeweils \"HH:MM-HH:MM\" oder null (geschlossen) zuordnet, z. B. {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "IANA-Zeitzone"
+          "title": "IANA-Zeitzone",
+          "description": "Zum Beispiel Asia/Jakarta. Der Wochenplan wird in dieser Zeitzone interpretiert."
         },
         "awayMessage": {
-          "title": "Antwort außerhalb der Geschäftszeiten"
+          "title": "Antwort außerhalb der Geschäftszeiten",
+          "description": "Wird gesendet, wenn eine Nachricht außerhalb der Geschäftszeiten eingeht."
         },
         "cooldownSec": {
-          "title": "Wartezeit (Sekunden pro Chat)"
+          "title": "Wartezeit (Sekunden pro Chat)",
+          "description": "Mindestabstand in Sekunden zwischen Antworten außerhalb der Geschäftszeiten an denselben Chat. 0 = jedes Mal antworten. Auf eine Antwort, die FEHLSCHLÄGT, folgt unabhängig von diesem Wert immer eine kurze Pause, damit ein dauerhaft blockierter Versand nicht aus jeder eingehenden Nachricht einen weiteren Sendeversuch macht."
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten"
@@ -283,16 +323,20 @@
       "description": "Mesai saatleri dışında gelen mesajlara yapılandırılabilir bir yanıt gönderir.",
       "config": {
         "schedule": {
-          "title": "Haftalık program (JSON)"
+          "title": "Haftalık program (JSON)",
+          "description": "mon..sun günlerinin her birini \"HH:MM-HH:MM\" ya da null (kapalı) değerine eşleyen nesne; örneğin {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "IANA saat dilimi"
+          "title": "IANA saat dilimi",
+          "description": "Örneğin Asia/Jakarta. Haftalık program bu saat dilimine göre yorumlanır."
         },
         "awayMessage": {
-          "title": "Mesai dışı yanıt"
+          "title": "Mesai dışı yanıt",
+          "description": "Mesai saatleri dışında bir mesaj geldiğinde gönderilir."
         },
         "cooldownSec": {
-          "title": "Bekleme süresi (sohbet başına saniye)"
+          "title": "Bekleme süresi (sohbet başına saniye)",
+          "description": "Aynı sohbete gönderilen mesai dışı yanıtlar arasındaki en az süre (saniye). 0 = her seferinde yanıt ver. BAŞARISIZ OLAN bir yanıtın ardından, bu değerden bağımsız olarak her zaman kısa bir duraklama uygulanır; böylece kalıcı olarak engellenmiş bir gönderim, gelen her mesajı yeni bir gönderim denemesine dönüştüremez."
         },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla"
@@ -304,16 +348,20 @@
       "description": "Responde às mensagens recebidas fora do expediente com uma mensagem configurável.",
       "config": {
         "schedule": {
-          "title": "Agenda semanal (JSON)"
+          "title": "Agenda semanal (JSON)",
+          "description": "Objeto que associa as chaves mon..sun a \"HH:MM-HH:MM\" ou a null (fechado), ex.: {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "Fuso horário IANA"
+          "title": "Fuso horário IANA",
+          "description": "Por exemplo, Asia/Jakarta. A agenda é interpretada neste fuso horário."
         },
         "awayMessage": {
-          "title": "Resposta fora do expediente"
+          "title": "Resposta fora do expediente",
+          "description": "Enviada quando uma mensagem chega fora do expediente."
         },
         "cooldownSec": {
-          "title": "Intervalo (segundos por conversa)"
+          "title": "Intervalo (segundos por conversa)",
+          "description": "Mínimo de segundos entre respostas fora do expediente para a mesma conversa. 0 = responder todas as vezes. Uma resposta que FALHA é sempre seguida de uma breve pausa, independentemente deste valor, para que um envio bloqueado permanentemente não transforme cada mensagem recebida em outra tentativa de envio."
         },
         "respondInGroups": {
           "title": "Responder também em grupos"
@@ -325,16 +373,20 @@
       "description": "업무 시간 외에 받은 메시지에 설정한 내용으로 자동 응답합니다.",
       "config": {
         "schedule": {
-          "title": "주간 일정 (JSON)"
+          "title": "주간 일정 (JSON)",
+          "description": "mon..sun 각 요일을 \"HH:MM-HH:MM\" 또는 null(휴무)에 매핑하는 객체입니다. 예: {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "IANA 시간대"
+          "title": "IANA 시간대",
+          "description": "예: Asia/Jakarta. 일정은 이 시간대를 기준으로 해석됩니다."
         },
         "awayMessage": {
-          "title": "업무 시간 외 응답"
+          "title": "업무 시간 외 응답",
+          "description": "업무 시간 외에 메시지가 도착하면 전송됩니다."
         },
         "cooldownSec": {
-          "title": "대기 시간 (채팅별 초)"
+          "title": "대기 시간 (채팅별 초)",
+          "description": "같은 채팅에 보내는 업무 시간 외 응답 사이의 최소 간격(초)입니다. 0이면 매번 응답합니다. 전송에 '실패한' 응답 뒤에는 이 값과 관계없이 항상 짧은 백오프가 적용되므로, 전송이 영구적으로 차단되더라도 수신 메시지마다 새 전송 시도로 이어지지 않습니다."
         },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답"
@@ -346,16 +398,20 @@
       "description": "Membalas pesan di luar jam kerja dengan pesan yang dapat dikonfigurasi.",
       "config": {
         "schedule": {
-          "title": "Jadwal mingguan (JSON)"
+          "title": "Jadwal mingguan (JSON)",
+          "description": "Objek yang memetakan mon..sun ke \"HH:MM-HH:MM\" atau null (tutup), misalnya {\"mon\":\"09:00-17:00\",\"sat\":\"09:00-13:00\",\"sun\":null}."
         },
         "timezone": {
-          "title": "Zona waktu IANA"
+          "title": "Zona waktu IANA",
+          "description": "Misalnya Asia/Jakarta. Jadwal ditafsirkan dalam zona waktu ini."
         },
         "awayMessage": {
-          "title": "Balasan di luar jam kerja"
+          "title": "Balasan di luar jam kerja",
+          "description": "Dikirim saat pesan masuk di luar jam kerja."
         },
         "cooldownSec": {
-          "title": "Jeda (detik per chat)"
+          "title": "Jeda (detik per chat)",
+          "description": "Jumlah detik minimum antara balasan di luar jam kerja ke chat yang sama. 0 = balas setiap kali. Balasan yang GAGAL selalu diikuti penundaan singkat (backoff), berapa pun nilai ini, sehingga pengiriman yang terblokir secara permanen tidak membuat setiap pesan masuk menjadi upaya pengiriman baru."
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup"

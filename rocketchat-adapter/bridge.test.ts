@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, PluginContext, WebhookRequest, ConversationSendEnvelope } from '../types/openwa';
-import { Bridge, MAX_ATTEMPTS, MAX_CHATS, MAX_DEAD, DEAD_RETENTION_MS } from './bridge.ts';
+import { Bridge, MAX_ATTEMPTS, MAX_CHATS, MAX_DEAD, DEAD_RETENTION_MS, expireStates } from './bridge.ts';
 import { readConfig, stateKey } from './config.ts';
 
 const config = readConfig({ baseUrl: 'https://rocket.example', sessionId: 'session-a' });
@@ -527,3 +527,61 @@ test('staggered live arrivals across chats do not block behind a slow chat', asy
   }
   assert.equal(h.posts.length, 2);
 });
+
+test('expireStates empties a namespace nothing wrote for 30 days but its chat mappings, drops dead letters past 7 days, and leaves what it cannot read', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = 100 * day;
+  const base = { version: 1, links: [], pending: [], inboundSeen: [], outboundSeen: [] };
+  const dead = (id: string, failedAt: number) => ({ id, chatId: 'c@c.us', text: 't', name: 'n', attempts: 5, nextAt: 0, failedAt });
+  const links = [{ chatId: 'c@c.us', token: 'tok', roomId: 'room-1' }];
+  const rows = new Map<string, unknown>([
+    [
+      'rocket-v1:old',
+      { ...base, links, pending: [dead('p', 0)], dead: [], inboundSeen: ['i'], outboundSeen: ['o'], savedAt: now - 31 * day },
+    ],
+    ['rocket-v1:quiet', { ...base, links, dead: [], savedAt: now - 31 * day }],
+    ['rocket-v1:live', { ...base, dead: [dead('a', now - 8 * day), dead('b', now - day)], savedAt: now - 3_600_000 }],
+    ['rocket-v1:legacy', { ...base, dead: [] }],
+    ['rocket-v1:future', { version: 2 }],
+  ]);
+  const writes: string[] = [];
+  const storage = {
+    get: async (k: string) => structuredClone(rows.get(k) ?? null),
+    set: async (k: string, v: unknown) => void (writes.push(k), rows.set(k, structuredClone(v))),
+    delete: async (k: string) => void rows.delete(k),
+    list: async (prefix = '') => [...rows.keys()].filter((k) => k.startsWith(prefix)),
+  } as unknown as PluginContext['storage'];
+  assert.deepEqual(await expireStates(storage, now), { dead: 1, idle: 1 });
+  assert.deepEqual(rows.get('rocket-v1:old'), {
+    ...base,
+    links,
+    dead: [],
+    savedAt: now - 31 * day,
+  });
+  assert.equal(writes.includes('rocket-v1:quiet'), false, 'a namespace with nothing left to clear is not rewritten');
+  const live = rows.get('rocket-v1:live') as { dead: Array<{ id: string }>; savedAt: number };
+  assert.deepEqual(live.dead.map((d) => d.id), ['b']);
+  assert.equal(live.savedAt, now - 3_600_000, 'the sweep does not count as activity');
+  assert.equal((rows.get('rocket-v1:legacy') as { savedAt: number }).savedAt, now);
+  assert.deepEqual(rows.get('rocket-v1:future'), { version: 2 });
+});
+
+test('an agent reply to a room quiet for more than 30 days still reaches WhatsApp after the retention sweep', async () => {
+  const h = await seeded();
+  const reply = h.req();
+  const storage = {
+    ...h.ctx.storage,
+    list: async (prefix = '') => [...h.rows.keys()].filter((k) => k.startsWith(prefix)),
+  } as PluginContext['storage'];
+  assert.deepEqual(await expireStates(storage, 31 * 24 * 60 * 60 * 1000 + 2), { dead: 0, idle: 1 });
+  await h.bridge.webhook(reply);
+  assert.equal(h.sends.length, 1);
+  assert.equal(h.sends[0].chatId, message().chatId);
+});
+
+test('every bridge write records when its namespace was last written', async () => {
+  const h = harness();
+  await h.make().enqueue(message());
+  assert.equal((h.rows.get(stateKey(config)) as { savedAt: number }).savedAt, 1);
+});
+

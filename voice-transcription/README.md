@@ -28,9 +28,9 @@
 ## Features
 
 - **Voice → text, out of band.** On each inbound voice note the plugin runs speech-to-text and POSTs a
-  `message.transcription` event to your webhook. It never touches the `message.received` payload and never
-  replies into the contact's chat, so the transcript reaches your bot/AI without polluting the conversation
-  or leaking back to the sender.
+  `message.transcription` event to your webhook. It never touches the `message.received` payload and, unless
+  you turn on in-chat delivery (below), posts nothing into the chat, so the transcript reaches your bot/AI
+  without polluting the conversation or leaking back to the sender.
 - **Never blocks delivery.** The hook returns immediately; STT runs as an un-awaited task. A slow or long
   transcription cannot delay (or drop) WhatsApp message delivery, and it is not bound by OpenWA's 5-second
   plugin-hook budget.
@@ -56,9 +56,10 @@
 ## What it does
 
 For every inbound message whose `type` is in **Message types to transcribe** (default `voice`) and that
-carries inline audio, the plugin: decodes the audio, skips it if it was dropped over the inbound size cap
-or exceeds `maxSizeBytes`, applies the idempotency + hourly-rate guards, calls your STT endpoint, and — if a
-non-empty transcript comes back — POSTs this to your **Delivery webhook URL**:
+carries inline audio, the plugin: applies the idempotency guard, skips the note if its audio was dropped
+over the inbound size cap or exceeds `maxSizeBytes` (checked before decoding), applies the hourly-rate
+guard, calls your STT endpoint, and — if a non-empty transcript comes back — POSTs this to your **Delivery
+webhook URL**:
 
 ```json
 {
@@ -155,9 +156,10 @@ Checked against the OpenWA v0.35.0 worker runtime with isolated services. This c
   covers the same contact's other `@lid` and phone ids.
 - **Best-effort by design (no core changes).** Because a sandboxed plugin has no host-managed background
   queue, transcription runs as an un-awaited task in the worker turn: it is **at-most-once while the worker
-  is alive**, has no backpressure, and the hourly/idempotency guards are best-effort (a truly simultaneous
-  engine re-fire can still double-call STT). For exactly-once, structured-event delivery, a future core
-  `message.transcription` event would be the upgrade path.
+  is alive** and has no backpressure. The idempotency and hourly guards run one at a time per session, so an
+  engine re-fire of the same note does not call STT twice; a note without a message id is not deduplicated.
+  For exactly-once, structured-event delivery, a future core `message.transcription` event would be the
+  upgrade path.
 
 ### Per-session config
 
@@ -192,6 +194,30 @@ stored secrets, `sttApiKey` and `deliverySecret` alike. Set both in that overrid
 - **Treat the transcript as untrusted.** `transcription.text` is attacker-controlled speech — the event
   marks it `untrusted: true`. A downstream LLM auto-responder MUST place it in a **user** role, never a
   system/trusted context (a caller can *speak* injection instructions a typist never would).
+
+### Stored data
+
+The plugin keeps up to two keys for each WhatsApp session on which it has handled a voice note. Neither the
+audio nor the transcript is ever stored.
+
+- `seen:<session id>`: the WhatsApp message ids of the notes of a transcribed type (voice notes by default)
+  received on that session in the last three days, at most the newest 500, each with the time it was
+  recorded, so that a redelivered note is not transcribed or delivered twice. A note is recorded before the
+  plugin checks its age, whether its audio is available, its size and the hourly cap, so a note that is then
+  skipped is recorded too. On whatsapp-web.js hosts a message id carries the sender's phone number. An id is
+  dropped three days after it was recorded, or sooner when 500 newer notes push it out, and a list left
+  empty is deleted.
+- `rate:<session id>`: the hour in which a note was last sent to the speech-to-text backend and how many
+  were sent in that hour, for `maxPerHour`. It is overwritten in place and holds no message id, so it is
+  kept until the plugin is uninstalled.
+
+The three-day limit is applied when the session's next note is handled, when the plugin is enabled and
+hourly while it runs, so it also reaches a session that gets no further note or no longer exists. Ids
+recorded by version 1.3.12 or earlier carry no time; they count from the first time this version reads
+them. Versions before 1.1.0 wrote a `seen:<session id>:<message id>` key per note and a
+`rate:<session id>:<hour>` key per hour. Enabling the plugin deletes all of them, and each new note on a
+session deletes up to 25 of that session's old keys of each kind. A disabled plugin runs no code, so these
+checks next run when it is enabled again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

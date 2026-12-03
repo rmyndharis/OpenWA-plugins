@@ -2,8 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ChatwootAdapter from './index.ts';
 import { MappingStore, destinationIdentity } from './mapping-store.ts';
-import { MAX_PENDING_RETRIES, RETRY_INTERVAL_MS } from './retry.ts';
+import { MAX_PENDING_RETRIES, RETRY_INTERVAL_MS, RETRY_MAX_AGE_MS } from './retry.ts';
 import type { PluginContext, WebhookHandler } from '../types/openwa';
+
+// A wall-clock base for queue fixtures: drainRetries drops entries older than RETRY_MAX_AGE_MS.
+const T0 = Date.now();
 
 function fakeCtx(config: Record<string, unknown>) {
   const hooks: string[] = [];
@@ -112,7 +115,7 @@ test('healthCheck surfaces the last relay error, so the cause is visible without
 
 test('healthCheck reports the pending retry backlog (healthy — pending is transient)', async () => {
   const { ctx, storageMap } = fakeCtx(goodConfig);
-  storageMap.set('retry:sess:m1', { sessionId: 'sess', chatId: 'c@wa', msg: { id: 'm1' }, attempts: 1, enqueuedAt: 1 });
+  storageMap.set('retry:sess:m1', { sessionId: 'sess', chatId: 'c@wa', msg: { id: 'm1' }, attempts: 1, enqueuedAt: T0 + 1 });
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(ctx);
   const h = await adapter.healthCheck();
@@ -124,7 +127,7 @@ test('healthCheck reports the pending retry backlog (healthy — pending is tran
 test('healthCheck is UNHEALTHY when the retry queue is saturated (at capacity → dropping oldest)', async () => {
   const { ctx, storageMap } = fakeCtx(goodConfig);
   for (let i = 0; i < MAX_PENDING_RETRIES; i++) {
-    storageMap.set(`retry:sess:m${i}`, { sessionId: 'sess', chatId: 'c', msg: { id: `m${i}` }, attempts: 1, enqueuedAt: i });
+    storageMap.set(`retry:sess:m${i}`, { sessionId: 'sess', chatId: 'c', msg: { id: `m${i}` }, attempts: 1, enqueuedAt: T0 + i });
   }
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(ctx);
@@ -163,7 +166,7 @@ test('retry drain leaves a dangling mapping alone on a 404 — no rebuild, the r
     chatId: 'c@wa',
     msg: { id: 'm1', from: 'x', to: 'y', chatId: 'c@wa', body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false },
     attempts: 0,
-    enqueuedAt: 1,
+    enqueuedAt: T0 + 1,
   });
   // A minimal Chatwoot double: the stale conversation 404s; a contact search + fresh conversation create
   // would succeed if the recovery path ran (it must not).
@@ -221,7 +224,7 @@ test('the retry drain never re-posts one session\'s message with another session
     chatId: 'c@wa',
     msg: { id: 'm1', from: 'x', to: 'y', chatId: 'c@wa', body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false },
     attempts: 0,
-    enqueuedAt: 1,
+    enqueuedAt: T0 + 1,
   });
   const calls: string[] = [];
   ctx.net.fetch = (async (url: string, init?: { method?: string }) => {
@@ -424,5 +427,26 @@ test('a rebuild that outlives a destination change does not touch handover', asy
 
   assert.ok(linked, 'the rebuild reached the link');
   assert.deepEqual(handovers, []);
+  await adapter.onDisable();
+});
+
+test('an idle plugin still drops a message queued for more than 7 days, on its first sweep', async (t) => {
+  const { ctx, storageMap } = fakeCtx(goodConfig);
+  storageMap.set('retry:sess:m1', {
+    destination: destinationIdentity(goodConfig),
+    sessionId: 'sess',
+    chatId: 'c@wa',
+    msg: { id: 'm1', from: 'x', to: 'y', chatId: 'c@wa', body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false },
+    attempts: 0,
+    enqueuedAt: Date.now() - RETRY_MAX_AGE_MS - 60_000,
+  });
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  // No session has dispatched since enable, so the drain skips this tick; the sweep must not.
+  t.mock.timers.tick(RETRY_INTERVAL_MS);
+  for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
+  assert.equal(storageMap.has('retry:sess:m1'), false);
+  assert.match((await adapter.healthCheck()).message ?? '', /1 dead-lettered/);
   await adapter.onDisable();
 });

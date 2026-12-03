@@ -67,13 +67,16 @@
       "description": "Responde automáticamente a los mensajes entrantes de WhatsApp mediante reglas configurables de palabras clave y expresiones regulares.",
       "config": {
         "rules": {
-          "title": "Reglas (JSON)"
+          "title": "Reglas (JSON)",
+          "description": "Array JSON de { mode: 'contains'|'exact'|'regex', pattern, reply }. Usa comillas dobles. También se acepta un único objeto. Ejemplo: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Respuesta alternativa"
+          "title": "Respuesta alternativa",
+          "description": "Se envía cuando ninguna regla coincide. Déjala vacía para no responder."
         },
         "fallbackCooldownSec": {
-          "title": "Tiempo de espera alternativo (segundos por chat)"
+          "title": "Tiempo de espera alternativo (segundos por chat)",
+          "description": "Mínimo de segundos entre respuestas alternativas al mismo chat. 0 = responder cada vez."
         },
         "respondInGroups": {
           "title": "Responder también en grupos"
@@ -85,13 +88,16 @@
       "description": "Répond automatiquement aux messages WhatsApp entrants via des règles configurables de mots-clés et expressions régulières.",
       "config": {
         "rules": {
-          "title": "Règles (JSON)"
+          "title": "Règles (JSON)",
+          "description": "Tableau JSON de { mode: 'contains'|'exact'|'regex', pattern, reply }. Utilisez des guillemets doubles droits. Un objet unique est également accepté. Exemple : [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Réponse de secours"
+          "title": "Réponse de secours",
+          "description": "Envoyée lorsqu'aucune règle ne correspond. Laissez vide pour rester silencieux."
         },
         "fallbackCooldownSec": {
-          "title": "Délai de secours (secondes par chat)"
+          "title": "Délai de secours (secondes par chat)",
+          "description": "Nombre minimal de secondes entre deux réponses de secours envoyées au même chat. 0 = répondre à chaque fois."
         },
         "respondInGroups": {
           "title": "Répondre aussi dans les groupes"
@@ -103,13 +109,16 @@
       "description": "Risponde automaticamente ai messaggi WhatsApp in entrata tramite regole configurabili di parole chiave ed espressioni regolari.",
       "config": {
         "rules": {
-          "title": "Regole (JSON)"
+          "title": "Regole (JSON)",
+          "description": "Array JSON di { mode: 'contains'|'exact'|'regex', pattern, reply }. Usa le virgolette doppie dritte. È accettato anche un singolo oggetto. Esempio: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Risposta di riserva"
+          "title": "Risposta di riserva",
+          "description": "Inviata quando nessuna regola corrisponde. Lascia vuoto per restare in silenzio."
         },
         "fallbackCooldownSec": {
-          "title": "Intervallo di riserva (secondi per chat)"
+          "title": "Intervallo di riserva (secondi per chat)",
+          "description": "Numero minimo di secondi tra due risposte di riserva alla stessa chat. 0 = risponde ogni volta."
         },
         "respondInGroups": {
           "title": "Rispondi anche nei gruppi"
@@ -121,13 +130,16 @@
       "description": "يرد تلقائيًا على رسائل WhatsApp الواردة وفق قواعد قابلة للتهيئة من كلمات مفتاحية وتعابير نمطية.",
       "config": {
         "rules": {
-          "title": "القواعد (JSON)"
+          "title": "القواعد (JSON)",
+          "description": "مصفوفة JSON من { mode: 'contains'|'exact'|'regex', pattern, reply }. استخدم علامات تنصيص مزدوجة. يُقبَل أيضاً كائن واحد. مثال: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "الرد الاحتياطي"
+          "title": "الرد الاحتياطي",
+          "description": "يُرسَل عندما لا تتطابق أي قاعدة. اتركه فارغاً للبقاء صامتاً."
         },
         "fallbackCooldownSec": {
-          "title": "فترة انتظار الرد الاحتياطي (ثوانٍ لكل محادثة)"
+          "title": "فترة انتظار الرد الاحتياطي (ثوانٍ لكل محادثة)",
+          "description": "الحد الأدنى بالثواني بين الردود الاحتياطية على المحادثة نفسها. 0 = الرد في كل مرة."
         },
         "respondInGroups": {
           "title": "الرد في المجموعات أيضًا"
@@ -139,13 +151,16 @@
       "description": "מגיב אוטומטית להודעות WhatsApp נכנסות לפי כללי מילות מפתח וביטויים רגולריים ניתנים להגדרה.",
       "config": {
         "rules": {
-          "title": "כללים (JSON)"
+          "title": "כללים (JSON)",
+          "description": "מערך JSON של { mode: 'contains'|'exact'|'regex', pattern, reply }. יש להשתמש במירכאות כפולות. גם אובייקט יחיד מתקבל. דוגמה: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "מענה חלופי"
+          "title": "מענה חלופי",
+          "description": "נשלח כאשר אף כלל לא תואם. יש להשאיר ריק כדי לא להגיב כלל."
         },
         "fallbackCooldownSec": {
-          "title": "זמן המתנה חלופי (שניות לצ'אט)"
+          "title": "זמן המתנה חלופי (שניות לצ'אט)",
+          "description": "מספר השניות המינימלי בין מענים חלופיים לאותו צ'אט. 0 = מענה בכל פעם."
         },
         "respondInGroups": {
           "title": "מענה גם בקבוצות"
@@ -157,13 +172,16 @@
       "description": "కాన్ఫిగర్ చేయదగిన FAQ కీవర్డ్/రెగ్యులర్ ఎక్స్‌ప్రెషన్ నియమాల ద్వారా వచ్చే WhatsApp సందేశాలకు స్వయంచాలకంగా జవాబిస్తుంది.",
       "config": {
         "rules": {
-          "title": "నియమాలు (JSON)"
+          "title": "నియమాలు (JSON)",
+          "description": "{ mode: 'contains'|'exact'|'regex', pattern, reply } రూపంలోని ఆబ్జెక్ట్‌ల JSON శ్రేణి. డబుల్ కోట్‌లను ఉపయోగించండి. ఒకే ఆబ్జెక్ట్‌ను కూడా అంగీకరిస్తుంది. ఉదాహరణ: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "ఫాల్‌బ్యాక్ జవాబు"
+          "title": "ఫాల్‌బ్యాక్ జవాబు",
+          "description": "ఏ నియమమూ సరిపోలనప్పుడు పంపబడుతుంది. మౌనంగా ఉండాలంటే ఖాళీగా వదిలేయండి."
         },
         "fallbackCooldownSec": {
-          "title": "ఫాల్‌బ్యాక్ కూల్‌డౌన్ (ప్రతి చాట్‌కు సెకన్లు)"
+          "title": "ఫాల్‌బ్యాక్ కూల్‌డౌన్ (ప్రతి చాట్‌కు సెకన్లు)",
+          "description": "ఒకే చాట్‌కు పంపే ఫాల్‌బ్యాక్ జవాబుల మధ్య కనీస సెకన్లు. 0 = ప్రతిసారీ జవాబిస్తుంది."
         },
         "respondInGroups": {
           "title": "గ్రూపుల్లోనూ స్పందించు"
@@ -175,13 +193,16 @@
       "description": "通过可配置的 FAQ 关键词/正则表达式规则，自动回复入站的 WhatsApp 消息。",
       "config": {
         "rules": {
-          "title": "规则 (JSON)"
+          "title": "规则 (JSON)",
+          "description": "由 { mode: 'contains'|'exact'|'regex', pattern, reply } 组成的 JSON 数组。请使用双引号。也接受单个对象。示例：[{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "兜底回复"
+          "title": "兜底回复",
+          "description": "没有规则匹配时发送。留空则保持静默。"
         },
         "fallbackCooldownSec": {
-          "title": "兜底冷却时间（每个聊天秒数）"
+          "title": "兜底冷却时间（每个聊天秒数）",
+          "description": "向同一聊天发送兜底回复的最小间隔秒数。0 表示每次都回复。"
         },
         "respondInGroups": {
           "title": "也在群组中回复"
@@ -193,13 +214,16 @@
       "description": "透過可設定的 FAQ 關鍵字/正規表示式規則，自動回覆入站的 WhatsApp 訊息。",
       "config": {
         "rules": {
-          "title": "規則 (JSON)"
+          "title": "規則 (JSON)",
+          "description": "由 { mode: 'contains'|'exact'|'regex', pattern, reply } 組成的 JSON 陣列。請使用雙引號。亦接受單一物件。範例：[{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "後備回覆"
+          "title": "後備回覆",
+          "description": "沒有規則符合時發送。留空則保持靜默。"
         },
         "fallbackCooldownSec": {
-          "title": "後備冷卻時間（每個聊天秒數）"
+          "title": "後備冷卻時間（每個聊天秒數）",
+          "description": "向同一個聊天發送後備回覆的最短間隔秒數。0 即每次都回覆。"
         },
         "respondInGroups": {
           "title": "亦在群組中回覆"
@@ -211,13 +235,16 @@
       "description": "कॉन्फ़िगर किए जा सकने वाले FAQ कीवर्ड/रेगेक्स (regex) नियमों के आधार पर इनबाउंड WhatsApp संदेशों का ऑटो-रिप्लाई करता है।",
       "config": {
         "rules": {
-          "title": "नियम (JSON)"
+          "title": "नियम (JSON)",
+          "description": "{ mode: 'contains'|'exact'|'regex', pattern, reply } रूप वाले ऑब्जेक्ट्स का JSON ऐरे। डबल कोट्स का इस्तेमाल करें। एक अकेला ऑब्जेक्ट भी स्वीकार किया जाता है। उदाहरण: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "फ़ॉलबैक (Fallback) रिप्लाई"
+          "title": "फ़ॉलबैक (Fallback) रिप्लाई",
+          "description": "जब कोई भी नियम मेल नहीं खाता, तब भेजा जाता है। चुप रहने के लिए खाली छोड़ें।"
         },
         "fallbackCooldownSec": {
-          "title": "फ़ॉलबैक कूलडाउन (सेकंड प्रति चैट)"
+          "title": "फ़ॉलबैक कूलडाउन (सेकंड प्रति चैट)",
+          "description": "एक ही चैट को भेजे जाने वाले फ़ॉलबैक रिप्लाई के बीच न्यूनतम सेकंड। 0 = हर बार रिप्लाई।"
         },
         "respondInGroups": {
           "title": "ग्रुप चैट्स में भी रिप्लाई करें"
@@ -229,13 +256,16 @@
       "description": "Antwortet auf WhatsApp-Nachrichten anhand konfigurierbarer Schlüsselwort- und Regex-Regeln.",
       "config": {
         "rules": {
-          "title": "Regeln (JSON)"
+          "title": "Regeln (JSON)",
+          "description": "JSON-Array aus { mode: 'contains'|'exact'|'regex', pattern, reply }. Verwenden Sie doppelte Anführungszeichen. Ein einzelnes Objekt wird ebenfalls akzeptiert. Beispiel: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Standardantwort"
+          "title": "Standardantwort",
+          "description": "Wird gesendet, wenn keine Regel zutrifft. Lassen Sie das Feld leer, um nicht zu antworten."
         },
         "fallbackCooldownSec": {
-          "title": "Wartezeit der Standardantwort (Sekunden pro Chat)"
+          "title": "Wartezeit der Standardantwort (Sekunden pro Chat)",
+          "description": "Mindestabstand in Sekunden zwischen Standardantworten an denselben Chat. 0 = jedes Mal antworten."
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten"
@@ -247,13 +277,16 @@
       "description": "WhatsApp mesajlarını yapılandırılabilir anahtar sözcük ve düzenli ifade kurallarıyla yanıtlar.",
       "config": {
         "rules": {
-          "title": "Kurallar (JSON)"
+          "title": "Kurallar (JSON)",
+          "description": "{ mode: 'contains'|'exact'|'regex', pattern, reply } nesnelerinden oluşan JSON dizisi. Çift tırnak kullanın. Tek bir nesne de kabul edilir. Örnek: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Varsayılan yanıt"
+          "title": "Varsayılan yanıt",
+          "description": "Hiçbir kural eşleşmediğinde gönderilir. Sessiz kalmak için boş bırakın."
         },
         "fallbackCooldownSec": {
-          "title": "Varsayılan yanıt bekleme süresi (sohbet başına saniye)"
+          "title": "Varsayılan yanıt bekleme süresi (sohbet başına saniye)",
+          "description": "Aynı sohbete gönderilen varsayılan yanıtlar arasındaki en az süre (saniye). 0 = her seferinde yanıt ver."
         },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla"
@@ -265,13 +298,16 @@
       "description": "Responde a mensagens do WhatsApp com regras configuráveis de palavras-chave e expressões regulares.",
       "config": {
         "rules": {
-          "title": "Regras (JSON)"
+          "title": "Regras (JSON)",
+          "description": "Array JSON de { mode: 'contains'|'exact'|'regex', pattern, reply }. Use aspas duplas. Um único objeto também é aceito. Exemplo: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Resposta padrão"
+          "title": "Resposta padrão",
+          "description": "Enviada quando nenhuma regra corresponde. Deixe em branco para não responder."
         },
         "fallbackCooldownSec": {
-          "title": "Intervalo da resposta padrão (segundos por conversa)"
+          "title": "Intervalo da resposta padrão (segundos por conversa)",
+          "description": "Mínimo de segundos entre respostas padrão para a mesma conversa. 0 = responder todas as vezes."
         },
         "respondInGroups": {
           "title": "Responder também em grupos"
@@ -283,13 +319,16 @@
       "description": "설정 가능한 키워드 및 정규식 규칙으로 WhatsApp 메시지에 응답합니다.",
       "config": {
         "rules": {
-          "title": "규칙 (JSON)"
+          "title": "규칙 (JSON)",
+          "description": "{ mode: 'contains'|'exact'|'regex', pattern, reply } 형식의 객체로 이루어진 JSON 배열입니다. 큰따옴표를 사용하십시오. 단일 객체도 허용됩니다. 예: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "기본 응답"
+          "title": "기본 응답",
+          "description": "일치하는 규칙이 없을 때 전송됩니다. 비워 두면 아무 응답도 하지 않습니다."
         },
         "fallbackCooldownSec": {
-          "title": "기본 응답 대기 시간 (채팅별 초)"
+          "title": "기본 응답 대기 시간 (채팅별 초)",
+          "description": "같은 채팅에 보내는 기본 응답 사이의 최소 간격(초)입니다. 0이면 매번 응답합니다."
         },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답"
@@ -301,13 +340,16 @@
       "description": "Membalas pesan WhatsApp berdasarkan aturan kata kunci dan ekspresi reguler yang dapat dikonfigurasi.",
       "config": {
         "rules": {
-          "title": "Aturan (JSON)"
+          "title": "Aturan (JSON)",
+          "description": "Array JSON berisi objek { mode: 'contains'|'exact'|'regex', pattern, reply }. Gunakan tanda kutip ganda. Objek tunggal juga diterima. Contoh: [{\"mode\":\"contains\",\"pattern\":\"openwa\",\"reply\":\"yes?\"}]"
         },
         "fallbackReply": {
-          "title": "Balasan cadangan"
+          "title": "Balasan cadangan",
+          "description": "Dikirim jika tidak ada aturan yang cocok. Kosongkan agar tetap diam."
         },
         "fallbackCooldownSec": {
-          "title": "Jeda balasan cadangan (detik per chat)"
+          "title": "Jeda balasan cadangan (detik per chat)",
+          "description": "Jumlah detik minimum antara balasan cadangan ke chat yang sama. 0 = balas setiap kali."
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup"

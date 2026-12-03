@@ -116,7 +116,7 @@ Targets OpenWA **≥ 0.8.0**, the release that introduced `net.allowConfigHosts`
 uses the v0.7 `ctx.net.fetch` capability, but on a 0.7.x host only the shipped loopback entries are
 reachable, so any other `libretranslateUrl` is refused and nothing is translated. Declares
 `messages:send`, `engine:read` (for admin checks), `net:fetch`, and `storage:use` (each group's
-settings and learned participant languages).
+settings and its members' languages and display names, see **Stored data** under Security).
 
 A message whose id the engine could not read (whatsapp-web.js after WhatsApp Web renames the field) is
 translated and posted unquoted, since there is nothing to quote.
@@ -195,6 +195,23 @@ WhatsApp does not return the group's admin list, nobody counts as an admin for t
 controllers still do), and `denyReply` decides whether the sender is told. A `/tr` command is claimed
 as soon as it is recognized, so no other plugin answers it even when the lookup is slow. The
 per-call timeout (≤ the host hook budget) and circuit breaker keep a slow backend from stalling the host.
+
+### Stored data
+
+For each group the plugin keeps one `group:<session id>:<group id>` record: its settings, the WhatsApp ids
+of members an admin gave control with `/tr grant` (kept until `/tr revoke`), and, for every member who
+wrote a translatable message there (or was named in a command), the member's WhatsApp id, the language
+learned or set for them, and their
+WhatsApp display name, which helps recognize a member whose id arrives in another form. A member's
+learned entry is deleted after 90 days in which they wrote no message the plugin translates (a forward,
+or a message it skips such as a very short one, does not count); their language is learned again from
+their next one. A member who only reads therefore stops receiving translations into their language 90
+days after they last wrote, unless an admin pins it with `/tr setlang`. A setting someone made with a
+command (`/tr setlang`, `/tr ignore`, `/tr grant`) is kept until it is changed or the plugin is
+uninstalled, display name included, even for a group the account has left, so an ignored member is never
+translated again by accident. The expiry is checked whenever the group's state is saved,
+when the plugin is enabled and hourly while it runs. Message text is never stored. From OpenWA 0.11.0,
+uninstalling the plugin deletes all of it.
 
 ## Changelog
 

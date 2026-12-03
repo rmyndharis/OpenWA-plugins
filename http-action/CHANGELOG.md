@@ -10,6 +10,15 @@ and the top entry's version must match `manifest.json`.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+
+### Fixed
+
+- Give the chat's cooldown slot back when WhatsApp refuses the reply or the request intent cannot be stored, so a redelivered message is answered; a reply that may have gone out keeps it.
+- Add English titles to the `authType`, `apiKeyHeader`, `respondInGroups`, `timeoutMs` and `cooldownSeconds` config fields, which showed their raw keys in the dashboard.
+- Keep message ids, which carry the sender's number on whatsapp-web.js, out of log lines.
+- Expire dedup records older than three days when the plugin is enabled and hourly after that, not only when a later command is written to the same bucket.
 
 ## [0.2.23] - 2026-12-01
 

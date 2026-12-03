@@ -7,6 +7,10 @@ import { isBroadcastChat } from './filters.ts';
 // and the max pending entries kept (older ones are dropped on overflow to bound ctx.storage).
 export const RETRY_INTERVAL_MS = 30_000;
 export const MAX_RETRY_ATTEMPTS = 5;
+// An entry waits beyond its attempts only while no config resolves for its session (see the skip in
+// drainRetries), which lasts as long as that session sends nothing. Message content must not sit in
+// storage for good, so an entry older than this is dropped like a dead letter, relayed or not.
+export const RETRY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // Cap the media blob persisted per queued entry. A larger blob is stripped (retried as a placeholder)
 // rather than stored, so a queued entry stays small enough to persist. ~200 KB base64 ≈ ~150 KB binary,
 // which still covers a typical WhatsApp photo faithfully.
@@ -49,6 +53,7 @@ export async function drainRetries(
   relay: (sessionId: string, chatId: string, msg: IncomingMessage) => Promise<void>,
   maxAttempts: number,
   canRelay: (sessionId: string, destination?: string) => boolean = () => true,
+  nowMs: number = Date.now(),
 ): Promise<{ deadLettered: number }> {
   // Stream by key so a large media backlog is never fully resident: fetch one entry at a time.
   const keys = await deps.store.listRetryKeys();
@@ -56,6 +61,14 @@ export async function drainRetries(
   for (const key of keys) {
     const e = await deps.store.getRetry(key);
     if (!e) continue; // key vanished since the scan (already drained/dropped) — nothing to do
+    // Before the canRelay skip: the entries that sit longest are the ones it passes over. An entry without
+    // a usable enqueuedAt cannot show its age, so it goes too.
+    if (!(nowMs - e.enqueuedAt <= RETRY_MAX_AGE_MS)) {
+      deps.log(`inbound relay dropped after ${RETRY_MAX_AGE_MS / 86_400_000} days in the retry queue`);
+      await deps.store.deleteRetry(e.key);
+      deadLettered++;
+      continue;
+    }
     // ctx.storage is plugin-GLOBAL, so this queue holds EVERY session's entries while the tick that
     // drains it runs outside any hook dispatch, the one place a per-session config resolves. An entry
     // whose session the caller cannot resolve a config for is left exactly as it is: not relayed (that
@@ -85,7 +98,7 @@ export async function drainRetries(
       } catch (err) {
         const attempts = e.attempts + 1;
         if (attempts >= maxAttempts) {
-          deps.log(`inbound relay dead-lettered after ${attempts} attempts (chat ${e.chatId}, msg ${e.msg.id})`, err);
+          deps.log(`inbound relay dead-lettered after ${attempts} attempts`, err);
           await deps.store.deleteRetry(e.key);
           deadLettered++;
         } else {

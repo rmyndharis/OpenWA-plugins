@@ -308,3 +308,45 @@ test('malformed omnichannel webhook payload is ignored without triggering retry 
     await plugin.onDisable();
   }
 });
+
+test('the first timer tick after enable empties a namespace unused for 30 days, configured or not, but its chat mappings', async (t) => {
+  const { ctx } = harness();
+  const links = [{ chatId: '15550001111@c.us', token: 'tok' }];
+  const rows = new Map<string, unknown>([
+    [
+      'rocket-v1:retired',
+      {
+        version: 1,
+        links,
+        pending: [],
+        dead: [],
+        inboundSeen: [JSON.stringify(['15550001111@c.us', 'wa-1'])],
+        outboundSeen: [],
+        savedAt: Date.now() - 31 * 24 * 60 * 60 * 1000,
+      },
+    ],
+  ]);
+  const warnings: string[] = [];
+  Object.assign(ctx, {
+    storage: {
+      get: async (k: string) => structuredClone(rows.get(k) ?? null),
+      set: async (k: string, v: unknown) => void rows.set(k, structuredClone(v)),
+      delete: async (k: string) => void rows.delete(k),
+      list: async (prefix = '') => [...rows.keys()].filter((k) => k.startsWith(prefix)),
+    },
+    logger: { error: () => {}, log: () => {}, warn: (m: string) => warnings.push(m) },
+  });
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const adapter = new Adapter();
+  await adapter.onEnable(ctx);
+  t.mock.timers.tick(10_000);
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  const retired = rows.get('rocket-v1:retired') as { links: unknown; inboundSeen: unknown[] };
+  assert.deepEqual(retired.links, links);
+  assert.deepEqual(retired.inboundSeen, []);
+  assert.deepEqual(warnings, [
+    'Rocket.Chat retention cleared queued messages and delivery history in 1 namespace(s) unused for 30 days',
+  ]);
+  await adapter.onDisable();
+});
+

@@ -103,6 +103,9 @@ function readBool(
 
 const MAX_COORDINATORS = 64;
 
+// A group nobody writes in is never saved, so the participant expiry also runs on this timer.
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+
 interface CoordinatorSlot {
   sig: string;
   coordinator: TranslationCoordinator;
@@ -114,21 +117,35 @@ export class TranslationPlugin implements IPlugin {
   private coordinator: TranslationCoordinator | null = null;
   // State writes must stay ordered when configuration replaces the coordinator.
   private readonly groupLocks = new Map<string, Promise<unknown>>();
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
 
-  onEnable(context: PluginContext): Promise<void> {
+  async onEnable(context: PluginContext): Promise<void> {
     this.sessionSlots.clear();
     const base = { sig: this.configSignature(context.config), coordinator: this.buildCoordinator(context) };
     this.baseSlot = base;
     this.coordinator = base.coordinator;
+    // Before the hook exists, so no message is saving a group while it is swept. A failed sweep only delays
+    // the expiry until each group is next written, so it must not keep the plugin from starting.
+    await new PluginConfigStore(context.storage).sweep().catch((err) =>
+      context.logger.warn("participant expiry sweep failed", { action: "translation_sweep_failed", error: String(err) }),
+    );
     context.registerHook(
       "message:received",
       (ctx) => this.onMessage(context, ctx as HookContext<IncomingMessage>),
       HOOK_PRIORITY,
     );
+    this.stopSweep();
+    this.sweepTimer = setInterval(() => {
+      void new PluginConfigStore(context.storage)
+        .sweep(Date.now(), (key, fn) => this.withGroupLock(key, fn))
+        .catch((err) =>
+          context.logger.warn("participant expiry sweep failed", { action: "translation_sweep_failed", error: String(err) }),
+        );
+    }, SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
     context.logger.log("Translation plugin enabled", {
       action: "translation_enabled",
     });
-    return Promise.resolve();
   }
 
   onConfigChange(context: PluginContext): Promise<void> {
@@ -221,8 +238,25 @@ export class TranslationPlugin implements IPlugin {
     return new TranslationCoordinator(translator, store, gateway, opts, logger, this.groupLocks);
   }
 
+  // Runs fn behind that group's messages, on the same chain TranslationCoordinator.handleMessage uses.
+  private withGroupLock(key: string, fn: () => Promise<void>): Promise<void> {
+    const run = (this.groupLocks.get(key) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => {});
+    this.groupLocks.set(key, tail);
+    void tail.then(() => {
+      if (this.groupLocks.get(key) === tail) this.groupLocks.delete(key);
+    });
+    return run;
+  }
+
+  private stopSweep(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
+  }
+
   onDisable(context: PluginContext): Promise<void> {
     // The loader unregisters this plugin's hooks on disable; drop cached coordinators too.
+    this.stopSweep();
     this.sessionSlots.clear();
     this.baseSlot = null;
     this.coordinator = null;
@@ -233,6 +267,7 @@ export class TranslationPlugin implements IPlugin {
   }
 
   onUnload(): Promise<void> {
+    this.stopSweep();
     this.sessionSlots.clear();
     this.baseSlot = null;
     this.coordinator = null;

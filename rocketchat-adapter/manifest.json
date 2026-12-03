@@ -110,295 +110,365 @@
   "i18n": {
     "es": {
       "name": "Conector Rocket.Chat",
-      "description": "Conecta WhatsApp con la atención Omnichannel de Rocket.Chat.",
+      "description": "Versión preliminar en desarrollo: reenvía los mensajes de texto directos de WhatsApp a la atención Omnichannel de Rocket.Chat y las respuestas de texto de los agentes de vuelta a WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Origen de Rocket.Chat"
+          "title": "Origen de Rocket.Chat",
+          "description": "Solo el origen HTTPS de Rocket.Chat, sin rutas ni credenciales incrustadas."
         },
         "sessionId": {
-          "title": "ID de sesión de WhatsApp"
+          "title": "ID de sesión de WhatsApp",
+          "description": "UUID exacto de la sesión de OpenWA. Vincula la instancia de ingress a esta misma sesión."
         },
         "department": {
-          "title": "Departamento Omnichannel"
+          "title": "Departamento Omnichannel",
+          "description": "Nombre o ID opcional del departamento de Rocket.Chat que se usa al registrar visitantes. Cambiarlo crea un nuevo espacio de nombres de asignaciones."
         },
         "deadLetterAction": {
-          "title": "Acción para mensajes fallidos"
+          "title": "Acción para mensajes fallidos",
+          "description": "Mantenimiento por parte del operador: volver a procesar los mensajes fallidos retenidos o borrarlos sin eliminar las asignaciones de chats. Requiere un ID de acción nuevo."
         },
         "deadLetterActionId": {
-          "title": "ID de la acción"
+          "title": "ID de la acción",
+          "description": "ID de solicitud único (1-100 letras, dígitos, guiones o guiones bajos). Reutilizar un ID no repite la operación."
         }
       }
     },
     "zh-CN": {
       "name": "Rocket.Chat 连接器",
-      "description": "将 WhatsApp 与 Rocket.Chat 全渠道客服连接。",
+      "description": "开发预览版：将 WhatsApp 私聊文本消息转发到 Rocket.Chat 全渠道客服，并将客服的文本回复发回 WhatsApp。",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat 源地址"
+          "title": "Rocket.Chat 源地址",
+          "description": "仅限 Rocket.Chat 的 HTTPS 源地址，不得包含路径或内嵌凭据。"
         },
         "sessionId": {
-          "title": "WhatsApp 会话 ID"
+          "title": "WhatsApp 会话 ID",
+          "description": "OpenWA 会话的确切 UUID。请将入站（ingress）实例绑定到同一个会话。"
         },
         "department": {
-          "title": "全渠道部门"
+          "title": "全渠道部门",
+          "description": "可选，注册访客时使用的 Rocket.Chat 部门名称或 ID。更改后会创建新的映射命名空间。"
         },
         "deadLetterAction": {
-          "title": "失败消息操作"
+          "title": "失败消息操作",
+          "description": "运维操作：重放保留的失败消息，或在不删除聊天映射的情况下将其清除。需要使用新的操作 ID。"
         },
         "deadLetterActionId": {
-          "title": "操作 ID"
+          "title": "操作 ID",
+          "description": "唯一的请求 ID（1-100 个字母、数字、连字符或下划线）。重复使用同一 ID 不会再次执行该操作。"
         }
       }
     },
     "de": {
       "name": "Rocket.Chat-Adapter",
-      "description": "Verbindet WhatsApp mit Rocket.Chat Omnichannel.",
+      "description": "Entwicklungsvorschau: leitet direkte WhatsApp-Textnachrichten an Rocket.Chat Omnichannel weiter und Textantworten der Agenten zurück an WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat-Ursprung"
+          "title": "Rocket.Chat-Ursprung",
+          "description": "Nur der HTTPS-Ursprung von Rocket.Chat, ohne Pfade oder eingebettete Zugangsdaten."
         },
         "sessionId": {
-          "title": "WhatsApp-Sitzungs-ID"
+          "title": "WhatsApp-Sitzungs-ID",
+          "description": "Exakte UUID der OpenWA-Sitzung. Binden Sie die Ingress-Instanz an genau diese Sitzung."
         },
         "department": {
-          "title": "Omnichannel-Abteilung"
+          "title": "Omnichannel-Abteilung",
+          "description": "Optional: Name oder ID der Rocket.Chat-Abteilung, die beim Registrieren von Besuchern verwendet wird. Eine Änderung erzeugt einen neuen Namensraum für Zuordnungen."
         },
         "deadLetterAction": {
-          "title": "Aktion für fehlgeschlagene Nachrichten"
+          "title": "Aktion für fehlgeschlagene Nachrichten",
+          "description": "Wartung durch den Betreiber: Aufbewahrte fehlgeschlagene Nachrichten erneut verarbeiten oder verwerfen, ohne Chat-Zuordnungen zu löschen. Erfordert eine neue Aktions-ID."
         },
         "deadLetterActionId": {
-          "title": "Aktions-ID"
+          "title": "Aktions-ID",
+          "description": "Eindeutige Anfrage-ID (1 bis 100 Buchstaben, Ziffern, Bindestriche oder Unterstriche). Wird eine ID wiederverwendet, wird der Vorgang nicht wiederholt."
         }
       }
     },
     "he": {
       "name": "מחבר Rocket.Chat",
-      "description": "חיבור WhatsApp לשירות Omnichannel של Rocket.Chat.",
+      "description": "תצוגה מקדימה בפיתוח: מעביר הודעות טקסט ישירות מ-WhatsApp לשירות Omnichannel של Rocket.Chat, ואת תשובות הטקסט של הנציגים בחזרה ל-WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "כתובת המקור של Rocket.Chat"
+          "title": "כתובת המקור של Rocket.Chat",
+          "description": "כתובת מקור HTTPS של Rocket.Chat בלבד, ללא נתיבים או פרטי הזדהות מוטמעים."
         },
         "sessionId": {
-          "title": "מזהה הפעלת WhatsApp"
+          "title": "מזהה הפעלת WhatsApp",
+          "description": "ה-UUID המדויק של הפעלת OpenWA. יש לקשור את מופע ה-ingress לאותה הפעלה עצמה."
         },
         "department": {
-          "title": "מחלקת Omnichannel"
+          "title": "מחלקת Omnichannel",
+          "description": "שם או מזהה אופציונלי של מחלקה ב-Rocket.Chat, המשמש לרישום מבקרים. שינוי שלו יוצר מרחב שמות חדש למיפויים."
         },
         "deadLetterAction": {
-          "title": "פעולה להודעות שנכשלו"
+          "title": "פעולה להודעות שנכשלו",
+          "description": "תחזוקה על ידי המפעיל: עיבוד חוזר של הודעות שנכשלו ונשמרו, או ניקוי שלהן בלי למחוק את מיפויי הצ'אטים. דורש מזהה פעולה חדש."
         },
         "deadLetterActionId": {
-          "title": "מזהה פעולה"
+          "title": "מזהה פעולה",
+          "description": "מזהה בקשה ייחודי (1-100 אותיות, ספרות, מקפים או קווים תחתונים). שימוש חוזר במזהה אינו מבצע את הפעולה שוב."
         }
       }
     },
     "tr": {
       "name": "Rocket.Chat Bağlayıcısı",
-      "description": "WhatsApp ile Rocket.Chat Omnichannel bağlantısı.",
+      "description": "Geliştirme önizlemesi: doğrudan WhatsApp metin mesajlarını Rocket.Chat Omnichannel'a, temsilcilerin metin yanıtlarını da WhatsApp'a iletir.",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat adresi"
+          "title": "Rocket.Chat adresi",
+          "description": "Yalnızca Rocket.Chat'in HTTPS adresi (origin), yol veya gömülü kimlik bilgileri olmadan."
         },
         "sessionId": {
-          "title": "WhatsApp oturum kimliği"
+          "title": "WhatsApp oturum kimliği",
+          "description": "OpenWA oturumunun birebir UUID değeri. Ingress örneğini de aynı oturuma bağlayın."
         },
         "department": {
-          "title": "Omnichannel departmanı"
+          "title": "Omnichannel departmanı",
+          "description": "Ziyaretçiler kaydedilirken kullanılan, isteğe bağlı Rocket.Chat departman adı veya kimliği. Değiştirilmesi yeni bir eşleme ad alanı oluşturur."
         },
         "deadLetterAction": {
-          "title": "Başarısız ileti işlemi"
+          "title": "Başarısız ileti işlemi",
+          "description": "Operatör bakımı: saklanan başarısız iletileri yeniden işleyin veya sohbet eşlemelerini silmeden temizleyin. Yeni bir işlem kimliği gerektirir."
         },
         "deadLetterActionId": {
-          "title": "İşlem kimliği"
+          "title": "İşlem kimliği",
+          "description": "Benzersiz istek kimliği (1-100 harf, rakam, kısa çizgi veya alt çizgi). Bir kimliği yeniden kullanmak işlemi tekrarlamaz."
         }
       }
     },
     "zh-HK": {
       "name": "Rocket.Chat 連接器",
-      "description": "將 WhatsApp 與 Rocket.Chat 全渠道客服連接。",
+      "description": "開發預覽版：將 WhatsApp 私人對話的文字訊息轉發至 Rocket.Chat 全渠道客服，並將客服的文字回覆傳回 WhatsApp。",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat 來源網址"
+          "title": "Rocket.Chat 來源網址",
+          "description": "只限 Rocket.Chat 的 HTTPS 來源網址，不可包含路徑或內嵌憑證。"
         },
         "sessionId": {
-          "title": "WhatsApp 工作階段 ID"
+          "title": "WhatsApp 工作階段 ID",
+          "description": "OpenWA 工作階段的確切 UUID。請將入站（ingress）實例綁定到同一個工作階段。"
         },
         "department": {
-          "title": "全渠道部門"
+          "title": "全渠道部門",
+          "description": "可選，登記訪客時使用的 Rocket.Chat 部門名稱或 ID。更改此值會建立新的映射命名空間。"
         },
         "deadLetterAction": {
-          "title": "失敗訊息操作"
+          "title": "失敗訊息操作",
+          "description": "營運維護：重新處理保留的失敗訊息，或在不刪除對話映射的情況下將其清除。需要使用新的操作 ID。"
         },
         "deadLetterActionId": {
-          "title": "操作 ID"
+          "title": "操作 ID",
+          "description": "唯一的請求 ID（1-100 個字母、數字、連字號或底線）。重複使用同一 ID 不會再次執行該操作。"
         }
       }
     },
     "ar": {
       "name": "موصل Rocket.Chat",
-      "description": "يربط WhatsApp بخدمة العملاء متعددة القنوات في Rocket.Chat.",
+      "description": "معاينة قيد التطوير: يمرّر رسائل WhatsApp النصية المباشرة إلى خدمة العملاء متعددة القنوات في Rocket.Chat، وردود الوكلاء النصية عائدةً إلى WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "عنوان Rocket.Chat"
+          "title": "عنوان Rocket.Chat",
+          "description": "عنوان Rocket.Chat بصيغة أصل HTTPS فقط، دون مسارات أو بيانات اعتماد مضمّنة."
         },
         "sessionId": {
-          "title": "معرف جلسة WhatsApp"
+          "title": "معرف جلسة WhatsApp",
+          "description": "معرّف UUID الدقيق لجلسة OpenWA. اربط نسخة ingress بهذه الجلسة نفسها."
         },
         "department": {
-          "title": "قسم القنوات المتعددة"
+          "title": "قسم القنوات المتعددة",
+          "description": "اسم أو معرّف اختياري لقسم Rocket.Chat يُستخدَم عند تسجيل الزوار. تغييره يُنشئ مساحة أسماء جديدة للتعيينات."
         },
         "deadLetterAction": {
-          "title": "إجراء الرسائل الفاشلة"
+          "title": "إجراء الرسائل الفاشلة",
+          "description": "صيانة يجريها المشغّل: إعادة معالجة الرسائل الفاشلة المحتفَظ بها أو مسحها دون حذف تعيينات المحادثات. يتطلب معرّف إجراء جديداً."
         },
         "deadLetterActionId": {
-          "title": "معرف الإجراء"
+          "title": "معرف الإجراء",
+          "description": "معرّف طلب فريد (من 1 إلى 100 من الأحرف أو الأرقام أو الشرطات أو الشرطات السفلية). إعادة استخدام المعرّف لا تكرّر العملية."
         }
       }
     },
     "te": {
       "name": "Rocket.Chat కనెక్టర్",
-      "description": "WhatsApp ను Rocket.Chat Omnichannel తో కలుపుతుంది.",
+      "description": "డెవలప్‌మెంట్ ప్రివ్యూ: నేరుగా వచ్చే WhatsApp టెక్స్ట్ సందేశాలను Rocket.Chat Omnichannel కు, ఏజెంట్ల టెక్స్ట్ ప్రత్యుత్తరాలను తిరిగి WhatsApp కు పంపుతుంది.",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat మూల చిరునామా"
+          "title": "Rocket.Chat మూల చిరునామా",
+          "description": "Rocket.Chat HTTPS మూల చిరునామా (origin) మాత్రమే, పాత్‌లు లేదా అందులో చేర్చిన క్రెడెన్షియల్స్ లేకుండా."
         },
         "sessionId": {
-          "title": "WhatsApp సెషన్ ID"
+          "title": "WhatsApp సెషన్ ID",
+          "description": "ఖచ్చితమైన OpenWA సెషన్ UUID. ఇన్‌గ్రెస్ ఇన్‌స్టాన్స్‌ను ఇదే సెషన్‌కు బైండ్ చేయండి."
         },
         "department": {
-          "title": "Omnichannel విభాగం"
+          "title": "Omnichannel విభాగం",
+          "description": "ఐచ్ఛికం: విజిటర్‌లను నమోదు చేసేటప్పుడు ఉపయోగించే Rocket.Chat విభాగం పేరు లేదా ID. దీన్ని మార్చితే కొత్త మ్యాపింగ్ నేమ్‌స్పేస్ ఏర్పడుతుంది."
         },
         "deadLetterAction": {
-          "title": "విఫల సందేశాల చర్య"
+          "title": "విఫల సందేశాల చర్య",
+          "description": "ఆపరేటర్ నిర్వహణ: నిల్వ ఉన్న విఫల సందేశాలను రీప్లే చేయండి, లేదా చాట్ మ్యాపింగ్‌లను తొలగించకుండా వాటిని క్లియర్ చేయండి. దీనికి కొత్త చర్య ID అవసరం."
         },
         "deadLetterActionId": {
-          "title": "చర్య ID"
+          "title": "చర్య ID",
+          "description": "ప్రత్యేకమైన అభ్యర్థన ID (1-100 అక్షరాలు, అంకెలు, హైఫన్‌లు లేదా అండర్‌స్కోర్‌లు). ఒక ID ని మళ్లీ వాడితే ఆపరేషన్ పునరావృతం కాదు."
         }
       }
     },
     "fr": {
       "name": "Connecteur Rocket.Chat",
-      "description": "Relie WhatsApp au service Omnichannel de Rocket.Chat.",
+      "description": "Préversion de développement : relaie les messages texte WhatsApp directs vers le service Omnichannel de Rocket.Chat, et les réponses texte des agents vers WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Origine Rocket.Chat"
+          "title": "Origine Rocket.Chat",
+          "description": "Uniquement l’origine HTTPS de Rocket.Chat, sans chemin ni identifiants intégrés."
         },
         "sessionId": {
-          "title": "Identifiant de session WhatsApp"
+          "title": "Identifiant de session WhatsApp",
+          "description": "UUID exact de la session OpenWA. Liez l’instance ingress à cette même session."
         },
         "department": {
-          "title": "Département Omnichannel"
+          "title": "Département Omnichannel",
+          "description": "Nom ou identifiant facultatif du département Rocket.Chat utilisé lors de l’enregistrement des visiteurs. Le modifier crée un nouvel espace de noms de correspondances."
         },
         "deadLetterAction": {
-          "title": "Action sur les messages en échec"
+          "title": "Action sur les messages en échec",
+          "description": "Maintenance par l’opérateur : rejouer les messages en échec conservés ou les effacer sans supprimer les correspondances de chats. Nécessite un nouvel identifiant d’action."
         },
         "deadLetterActionId": {
-          "title": "Identifiant de l’action"
+          "title": "Identifiant de l’action",
+          "description": "Identifiant de requête unique (1-100 lettres, chiffres, traits d’union ou tirets bas). Réutiliser un identifiant ne répète pas l’opération."
         }
       }
     },
     "it": {
       "name": "Connettore Rocket.Chat",
-      "description": "Collega WhatsApp a Rocket.Chat Omnichannel.",
+      "description": "Anteprima di sviluppo: inoltra i messaggi di testo diretti di WhatsApp a Rocket.Chat Omnichannel e le risposte testuali degli agenti a WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Origine Rocket.Chat"
+          "title": "Origine Rocket.Chat",
+          "description": "Solo l'origine HTTPS di Rocket.Chat, senza percorsi né credenziali incorporate."
         },
         "sessionId": {
-          "title": "ID sessione WhatsApp"
+          "title": "ID sessione WhatsApp",
+          "description": "UUID esatto della sessione OpenWA. Associa l'istanza ingress a questa stessa sessione."
         },
         "department": {
-          "title": "Reparto Omnichannel"
+          "title": "Reparto Omnichannel",
+          "description": "Nome o ID facoltativo del reparto Rocket.Chat usato durante la registrazione dei visitatori. Modificarlo crea un nuovo spazio dei nomi per le mappature."
         },
         "deadLetterAction": {
-          "title": "Azione sui messaggi non riusciti"
+          "title": "Azione sui messaggi non riusciti",
+          "description": "Manutenzione da parte dell'operatore: rielabora i messaggi non riusciti conservati oppure cancellali senza eliminare le mappature delle chat. Richiede un nuovo ID azione."
         },
         "deadLetterActionId": {
-          "title": "ID azione"
+          "title": "ID azione",
+          "description": "ID richiesta univoco (1-100 lettere, cifre, trattini o trattini bassi). Riutilizzare un ID non ripete l'operazione."
         }
       }
     },
     "pt-BR": {
       "name": "Conector Rocket.Chat",
-      "description": "Conecta o WhatsApp ao Rocket.Chat Omnichannel.",
+      "description": "Prévia de desenvolvimento: encaminha mensagens de texto diretas do WhatsApp para o Rocket.Chat Omnichannel e as respostas em texto dos agentes de volta ao WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Origem do Rocket.Chat"
+          "title": "Origem do Rocket.Chat",
+          "description": "Somente a origem HTTPS do Rocket.Chat, sem caminhos nem credenciais embutidas."
         },
         "sessionId": {
-          "title": "ID da sessão do WhatsApp"
+          "title": "ID da sessão do WhatsApp",
+          "description": "UUID exato da sessão do OpenWA. Vincule a instância de ingress a esta mesma sessão."
         },
         "department": {
-          "title": "Departamento Omnichannel"
+          "title": "Departamento Omnichannel",
+          "description": "Nome ou ID opcional do departamento do Rocket.Chat usado ao registrar visitantes. Alterá-lo cria um novo namespace de mapeamentos."
         },
         "deadLetterAction": {
-          "title": "Ação para mensagens com falha"
+          "title": "Ação para mensagens com falha",
+          "description": "Manutenção pelo operador: reprocessar as mensagens com falha retidas ou limpá-las sem excluir os mapeamentos de conversas. Exige um novo ID de ação."
         },
         "deadLetterActionId": {
-          "title": "ID da ação"
+          "title": "ID da ação",
+          "description": "ID de requisição único (1-100 letras, dígitos, hífens ou sublinhados). Reutilizar um ID não repete a operação."
         }
       }
     },
     "ko": {
       "name": "Rocket.Chat 연결기",
-      "description": "WhatsApp과 Rocket.Chat 옴니채널을 연결합니다.",
+      "description": "개발 미리보기: WhatsApp 1:1 텍스트 메시지를 Rocket.Chat 옴니채널로 전달하고, 상담원의 텍스트 답장을 WhatsApp으로 돌려보냅니다.",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat 원본 주소"
+          "title": "Rocket.Chat 원본 주소",
+          "description": "경로나 내장된 자격 증명 없이 Rocket.Chat HTTPS 원본 주소만 입력합니다."
         },
         "sessionId": {
-          "title": "WhatsApp 세션 ID"
+          "title": "WhatsApp 세션 ID",
+          "description": "정확한 OpenWA 세션 UUID입니다. 인그레스 인스턴스를 이와 동일한 세션에 바인딩하십시오."
         },
         "department": {
-          "title": "옴니채널 부서"
+          "title": "옴니채널 부서",
+          "description": "방문자를 등록할 때 사용하는 Rocket.Chat 부서 이름 또는 ID입니다(선택 사항). 변경하면 새 매핑 네임스페이스가 생성됩니다."
         },
         "deadLetterAction": {
-          "title": "실패 메시지 작업"
+          "title": "실패 메시지 작업",
+          "description": "운영자 유지 관리용: 보관된 실패 메시지를 재처리하거나, 채팅 매핑은 삭제하지 않고 실패 메시지를 비웁니다. 새 작업 ID가 필요합니다."
         },
         "deadLetterActionId": {
-          "title": "작업 ID"
+          "title": "작업 ID",
+          "description": "고유한 요청 ID입니다(문자, 숫자, 하이픈 또는 밑줄로 된 1-100자). ID를 재사용해도 같은 작업이 다시 실행되지 않습니다."
         }
       }
     },
     "hi": {
       "name": "Rocket.Chat कनेक्टर",
-      "description": "WhatsApp को Rocket.Chat Omnichannel से जोड़ता है।",
+      "description": "डेवलपमेंट प्रीव्यू: सीधे WhatsApp टेक्स्ट संदेशों को Rocket.Chat Omnichannel तक और एजेंटों के टेक्स्ट जवाबों को वापस WhatsApp तक पहुँचाता है।",
       "config": {
         "baseUrl": {
-          "title": "Rocket.Chat मूल पता"
+          "title": "Rocket.Chat मूल पता",
+          "description": "केवल Rocket.Chat का HTTPS मूल पता (origin), बिना किसी पाथ या उसमें जुड़े क्रेडेंशियल्स के।"
         },
         "sessionId": {
-          "title": "WhatsApp सत्र ID"
+          "title": "WhatsApp सत्र ID",
+          "description": "सटीक OpenWA सत्र UUID। इनग्रेस इंस्टेंस को इसी सत्र से बाइंड करें।"
         },
         "department": {
-          "title": "Omnichannel विभाग"
+          "title": "Omnichannel विभाग",
+          "description": "वैकल्पिक: विज़िटर्स को रजिस्टर करते समय इस्तेमाल होने वाले Rocket.Chat विभाग का नाम या ID। इसे बदलने पर एक नया मैपिंग नेमस्पेस बनता है।"
         },
         "deadLetterAction": {
-          "title": "विफल संदेश कार्रवाई"
+          "title": "विफल संदेश कार्रवाई",
+          "description": "ऑपरेटर रखरखाव: सहेजे गए विफल संदेशों को रिप्ले करें, या चैट मैपिंग हटाए बिना उन्हें साफ़ करें। इसके लिए एक नई कार्रवाई ID ज़रूरी है।"
         },
         "deadLetterActionId": {
-          "title": "कार्रवाई ID"
+          "title": "कार्रवाई ID",
+          "description": "अद्वितीय अनुरोध ID (1-100 अक्षर, अंक, हाइफ़न या अंडरस्कोर)। किसी ID को दोबारा इस्तेमाल करने पर ऑपरेशन दोहराया नहीं जाता।"
         }
       }
     },
     "id": {
       "name": "Konektor Rocket.Chat",
-      "description": "Menghubungkan WhatsApp dengan Rocket.Chat Omnichannel.",
+      "description": "Pratinjau pengembangan: meneruskan pesan teks WhatsApp langsung ke Rocket.Chat Omnichannel dan balasan teks agen kembali ke WhatsApp.",
       "config": {
         "baseUrl": {
-          "title": "Asal Rocket.Chat"
+          "title": "Asal Rocket.Chat",
+          "description": "Hanya asal HTTPS Rocket.Chat, tanpa jalur atau kredensial yang disematkan."
         },
         "sessionId": {
-          "title": "ID sesi WhatsApp"
+          "title": "ID sesi WhatsApp",
+          "description": "UUID sesi OpenWA yang tepat. Tautkan instans ingress ke sesi yang sama ini."
         },
         "department": {
-          "title": "Departemen Omnichannel"
+          "title": "Departemen Omnichannel",
+          "description": "Nama atau ID departemen Rocket.Chat opsional yang digunakan saat mendaftarkan pengunjung. Mengubahnya akan membuat namespace pemetaan baru."
         },
         "deadLetterAction": {
-          "title": "Tindakan pesan gagal"
+          "title": "Tindakan pesan gagal",
+          "description": "Pemeliharaan oleh operator: proses ulang pesan gagal yang disimpan, atau bersihkan tanpa menghapus pemetaan chat. Memerlukan ID tindakan baru."
         },
         "deadLetterActionId": {
-          "title": "ID tindakan"
+          "title": "ID tindakan",
+          "description": "ID permintaan unik (1-100 huruf, angka, tanda hubung, atau garis bawah). Menggunakan kembali sebuah ID tidak akan mengulang operasinya."
         }
       }
     }

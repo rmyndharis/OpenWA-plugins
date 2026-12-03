@@ -139,10 +139,10 @@ export async function handleInbound(
           // The enqueue itself failed, so the message is gone: it is already marked seen (or failed to be),
           // and nothing is stored for the drain to pick up. Report it — the retry queue cannot count an
           // entry that was never written, so this is invisible to healthCheck otherwise.
-          deps.onInboundLost(msg.id, e);
-          return null;
+          deps.onInboundLost(e);
+          return 0;
         });
-      if (dropped) deps.log(`retry queue full; dropped oldest pending inbound (msg ${dropped})`);
+      if (dropped) deps.log(`retry queue full; dropped the ${dropped} oldest pending inbound message(s)`);
     }
   });
 }

@@ -5,6 +5,9 @@ import { MappingStore, destinationIdentity } from './mapping-store.ts';
 import { RETRY_INTERVAL_MS } from './retry.ts';
 import type { HookContext, IncomingMessage, PluginContext, WebhookRequest } from '../types/openwa';
 
+// A wall-clock base for queue fixtures: drainRetries drops entries older than RETRY_MAX_AGE_MS.
+const T0 = Date.now();
+
 const initial = { baseUrl: 'https://chat.example.com', accountId: 3, inboxId: 7, apiToken: 'token', relayOwnMessages: false };
 const message = (id: string): IncomingMessage => ({
   id, from: '621@c.us', to: 'me', chatId: '621@c.us', body: id, type: 'chat',
@@ -83,8 +86,8 @@ test('destination changes rebuild mappings and do not reuse old contact or conve
 test('retry draining holds old destinations and unattributed legacy customer data', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const h = setup();
-  await h.store.forDestination(initial).enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('old-destination'), enqueuedAt: 1 }, 80);
-  await h.store.enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('legacy'), enqueuedAt: 2 }, 80);
+  await h.store.forDestination(initial).enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('old-destination'), enqueuedAt: T0 + 1 }, 80);
+  await h.store.enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('legacy'), enqueuedAt: T0 + 2 }, 80);
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(h.ctx);
   h.ctx.config = { ...initial, accountId: 4 };
@@ -100,7 +103,7 @@ test('retry draining holds old destinations and unattributed legacy customer dat
 test('a config update invalidates retry snapshots until a fresh session dispatch', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const h = setup();
-  await h.store.forDestination(initial).enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('pending'), enqueuedAt: 1 }, 80);
+  await h.store.forDestination(initial).enqueueRetry({ sessionId: 'sess', chatId: '621@c.us', msg: message('pending'), enqueuedAt: T0 + 1 }, 80);
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(h.ctx);
   await h.emit('capture', true);

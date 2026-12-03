@@ -12,6 +12,15 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Translate config field descriptions in all 14 dashboard locales.
+- Document in the README what the plugin stores and for how long.
+- Correct the README: there is no dead-letter export, and the base configuration's queue drains again as soon as the plugin is enabled.
+
+### Fixed
+
+- Delete dead letters older than seven days hourly, not only at the next change to the stored state.
+- Delete queued messages, dead letters and delivery history nothing has written for 30 days, including those of a configuration no longer in use, instead of keeping them until uninstall. Chat mappings stay, so an agent can still answer an old room.
+- Say in every dashboard locale that the plugin is a development preview for direct text messages, as the English description does.
 
 ## [0.1.4] - 2026-12-01
 

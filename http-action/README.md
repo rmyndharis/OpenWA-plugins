@@ -157,8 +157,9 @@ logs the invalid config.
   retries that saved reply without another POST or cooldown delay. An unknown backend outcome, a 2xx
   POST response whose body or reply template cannot be rendered, or a changed backend, credential,
   action or chat, produces an operator-confirmation notice instead of repeating the write or exposing
-  a saved response. Pending records expire after three days; completed
-  markers age out on subsequent bucket writes. GET send retries perform a fresh lookup after cooldown.
+  a saved response. Pending records and completed markers expire after three days (see **Stored data**
+  under Security). A reply WhatsApp refused gives the chat's cooldown slot
+  back, so a GET redelivered after it runs a fresh lookup at once; a reply that may have gone out keeps it.
   The in-memory per-chat cooldown fails open. The handler returns synchronously and floats the
   fetch/render/send, so a slow upstream never stalls the inbound hook. It returns `{ continue: false }`
   for a message that matched an action, claiming it so a keyword bot or a flow does not answer the same
@@ -167,8 +168,8 @@ logs the invalid config.
   and does not provide an exactly-once guarantee across storage loss, multiple workers or expired
   records. When the backend supports idempotency keys, configure its documented header in
   `request.headers`, for example `"Idempotency-Key": "{{session.id}}:{{message.id}}"`. The backend must
-  enforce that key. Pending records contain a rendered reply of at most 4,000 characters and a hashed
-  configuration identity, so protect plugin storage as application data.
+  enforce that key. Pending records contain the chat id, a rendered reply of at most 4,000 characters
+  and a hashed configuration identity, so protect plugin storage as application data.
 - **Secrets.** `authToken` is marked `secret` in `configSchema`, so the dashboard masks it and preserves
   the stored value on save. Per-action `request.headers` values are **not** masked: the host redacts
   config per schema field, and every action lives inside the single `actions` textarea, so marking that
@@ -177,6 +178,28 @@ logs the invalid config.
   warning naming any action that sets one.
 - **Redirects.** Cross-host redirect and private-IP filtering are the host proxy's responsibility —
   `ctx.net.fetch` exposes no `redirect` option — so the plugin makes no redirect guarantee.
+
+### Stored data
+
+The plugin keeps a record of each command it handles, so that a redelivered message is not run twice.
+
+- `dedupb:s0` to `dedupb:s255`: the records, spread over these 256 keys by a hash of the session id and
+  the WhatsApp message id. Each record holds those two ids and a time; on whatsapp-web.js hosts a message
+  id carries the sender's phone number. Before a `POST` request is sent, its record also takes the chat
+  id and a hash of the backend address, credentials and action, and once the backend answers, the reply
+  rendered for the contact: at most 4,000 characters, which can contain backend data, the command text,
+  or the sender's id, number or name, whatever its template uses. Once WhatsApp accepts the reply, the
+  record is cut back to the two ids and the time, so the chat id and the reply stay only when the send
+  did not succeed or the record could not be updated afterwards.
+- `dedup:__prune__`: when the plugin last swept the per-command `dedup:<session id>:<message id>` keys
+  that versions before 0.2.7 wrote, each holding only a time. The plugin no longer writes those keys; the
+  sweep below deletes the ones older than three days. The sweep time itself is overwritten, never
+  deleted.
+
+A record is deleted once it is three days old: when a record is next written to the same key, or by a
+sweep that runs when the plugin is enabled and about once an hour after that, whether or not commands arrive.
+A disabled plugin runs no code, so the sweep next runs when it is enabled again. The per-chat cooldown is
+kept in memory only. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
 
 ## Changelog
 

@@ -588,7 +588,7 @@ test('sent 404 recovery yields to a handover webhook that reached the new conver
     ...overStore(mappingStore),
     link: async (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string }) => {
       await mappingStore.link(s, c, i, l);
-      await handleOutbound(outbound, { rawBody: assigned, sessionId: 'sess' } as WebhookRequest);
+      await handleOutbound(outbound, { rawBody: assigned, sessionId: 'sess', verified: true } as WebhookRequest);
     },
   };
   await handleSent(d, 'sess', 'Engine', { ...own, id: 'o-404-assigned', chatId: '628@lid' });

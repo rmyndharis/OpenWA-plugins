@@ -26,7 +26,7 @@ async function fetchHistory(deps: InboundDeps, sessionId: string, chatId: string
     // ignore them (and bulk sweep never creates an empty conversation for a window with only HD copies).
     return history.filter(m => !m.hdCopyOf).sort((a, b) => a.timestamp - b.timestamp);
   } catch (err) {
-    deps.log(`history fetch failed for ${chatId}`, err);
+    deps.log('history fetch failed', err);
     return null;
   }
 }
@@ -55,7 +55,7 @@ async function replayHistory(
       await relayMessage(deps, sessionId, conversationId, msg, msg.fromMe ? 'outgoing' : 'incoming');
       if (identifiable) await deps.store.markSeen('wa', msg.id, sessionId);
     } catch (err) {
-      deps.log(`history message ${msg.id} failed`, err);
+      deps.log('a history message could not be posted', err);
       allPosted = false;
     }
   }
@@ -130,7 +130,7 @@ export async function backfillAllChats(deps: InboundDeps, sessionId: string): Pr
           // lost for good instead of being picked up (and counted) by the lazy path's own retry budget.
           if (allPosted) await deps.store.patch(sessionId, chat.id, { backfillDone: true });
         } catch (err) {
-          deps.log(`bulk backfill failed for ${chat.id}`, err);
+          deps.log('bulk backfill of a chat failed', err);
         }
       });
     }
