@@ -6,6 +6,13 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-03
+
+### Changed
+
+- Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Document that a media bubble whose URL redirects is sent from OpenWA `0.34.1`; earlier hosts skip that part of the turn.
+
 ## [0.3.14] - 2026-12-01
 
 ### Fixed

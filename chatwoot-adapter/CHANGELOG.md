@@ -6,6 +6,13 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.26] - 2026-12-03
+
+### Changed
+
+- Verify compatibility with OpenWA `0.35.0` and bump `testedOpenWAVersion`.
+- Document that agent attachments need OpenWA `0.34.1` or later, the first host that follows the redirect a Chatwoot attachment link answers with.
+
 ## [0.9.25] - 2026-12-01
 
 ### Fixed

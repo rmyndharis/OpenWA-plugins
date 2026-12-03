@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.34.0, verified
+// Last aligned against OpenWA core v0.35.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,18 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.34.0 -> 0.35.0 (through 0.34.1): no interface member, hook, sandbox, manifest, ingress, or i18n
+// change. Engine behavior a plugin can observe:
+//   1. Media by URL (`conversations.send` with `mediaUrl`) follows up to five redirects from 0.34.1, each
+//      hop checked by the SSRF guard as the first URL is; a longer chain, an https to http hop (unless
+//      PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true) or a Location carrying credentials is refused with a
+//      fixed 400. Every earlier host refused any redirect, so an attachment link that redirects (Chatwoot's
+//      Active Storage links do) never sent. `net.fetch` still refuses every redirect.
+//   2. whatsapp-web.js refuses, with a 400 and nothing sent, an id its page could not build, including a
+//      phone id whose digits can be no number with its country code (a leading 0 or 10, fewer than 5 or
+//      more than 20 digits); ids handed to it are trimmed and lower-cased, and `checkNumberExists` asks
+//      about a number's digits only. Baileys still asks WhatsApp about such digits but no longer waits on a
+//      LID lookup first, so a send to one that holds no account fails at once.
 // 0.33.0 -> 0.34.0: no plugin runtime, sandbox, manifest, ingress, or i18n change. Two optional fields
 // added on `IncomingMessage` (Baileys only) plus album-send hook behavior:
 //   1. `IncomingMessage.album?: { id: string; index?: number }`: set on Baileys for photos/videos in a
