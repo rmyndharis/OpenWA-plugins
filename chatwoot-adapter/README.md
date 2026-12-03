@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.25 |
-| **Released** | 2026-12-01 |
+| **Version** | 0.9.26 |
+| **Released** | 2026-12-03 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.34.0) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.35.0) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -163,12 +163,17 @@ instance id or route — so re-copy the ingress URL from the mint response.
 
 ## Compatibility
 
-Checked against the OpenWA v0.34.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+Checked against the OpenWA v0.35.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
   sandbox-bridged `engine.getChatHistory` for the history backfill, and `engine.canonicalChatId` for `@lid`
   resolution.
+- **Agent attachments need OpenWA 0.34.1 or later.** Chatwoot hands an attachment over as a link that
+  redirects to the stored file (`/rails/active_storage/blobs/redirect/...`). OpenWA follows a media redirect
+  from 0.34.1, up to five hops, each checked by its SSRF guard; earlier hosts refuse it, so an agent reply
+  that carries an attachment, its text included, fails and is retried into the dead-letter queue. A hop from
+  `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`.
 - **Messages that arrived while the session was disconnected are relayed after it reconnects** (from
   OpenWA 0.23.6 on the Baileys engine). Chatwoot shows each at the time it was relayed, not when it was
   sent, and in the order they reached the gateway, which during that catch-up can differ from the order
