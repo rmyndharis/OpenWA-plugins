@@ -12,6 +12,11 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 - Verify compatibility with OpenWA `0.36.0` and bump `testedOpenWAVersion`.
 - Document that from OpenWA `0.36.0` the host returns held chats to the bots when the plugin leaves their session, and deletes its conversation mappings on uninstall.
+- Document that imported history shows the import time and does not carry profile pictures or pinned chats.
+
+### Fixed
+
+- Import the newest 25 messages' attachments when `backfillLimit` is above 25, where every attachment arrived as a placeholder.
 
 ## [0.9.26] - 2026-12-03
 
