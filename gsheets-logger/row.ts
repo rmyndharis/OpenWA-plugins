@@ -7,16 +7,16 @@ export const COLUMNS = [
 
 // `message:failed` used to fire only from sendText, so a hardcoded 'text' type and an `input.text` body
 // were accurate. It now fires from every sender (image, video, voice, audio, document, location, contact, poll,
-// sticker, reply, forward, bulk, and from OpenWA 0.34.0 `album` when send-album fails before any photo starts)
-// through one shared failure path that carries the real `type`, and a media send's DTO holds its caption in
-// `caption`, not `text`. It does NOT fire from edit, which has no failure path of its own: the `body` fallback
-// below is future-proofing for one. A bulk item carries neither `chatId` nor a per-recipient field: its payload
-// is the shared content, so those columns are genuinely blank.
+// sticker, reply, click-button, forward, bulk, and from OpenWA 0.34.0 `album` when send-album fails before any
+// photo starts) through one shared failure path that carries the real `type`, and a media send's DTO holds its
+// caption in `caption`, not `text`. It does NOT fire from edit, which has no failure path of its own: the `body`
+// fallback below is future-proofing for one. A forward names its recipient `toChatId`. Before OpenWA 0.23.7 a
+// bulk item carried only the shared content, so its recipient columns are blank on those hosts.
 type FailedPayload = {
   sessionId?: string;
   error?: string;
   type?: string;
-  input?: { chatId?: string; text?: string; caption?: string; body?: string };
+  input?: { chatId?: string; toChatId?: string; text?: string; caption?: string; body?: string };
 };
 type AckPayload = { messageId?: string; status?: string };
 
@@ -81,8 +81,9 @@ export function buildRow(ctx: HookContext): string[] {
 
   if (event === 'message:failed') {
     const p = (ctx.data ?? {}) as FailedPayload;
-    // A failed send carries no recipient field, so the destination (to) mirrors chatId; from is unknown.
-    return [timestamp, sessionId, event, direction, strId(p.input?.chatId), '', strId(p.input?.chatId),
+    // The only recipient is the request's chat, so the destination (to) mirrors chatId; from is unknown.
+    const chatId = strId(p.input?.chatId ?? p.input?.toChatId);
+    return [timestamp, sessionId, event, direction, chatId, '', chatId,
             '', '', strId(p.type ?? 'text'), strText(p.input?.text ?? p.input?.caption ?? p.input?.body),
             '', '', strText(p.error)];
   }

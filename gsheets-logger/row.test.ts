@@ -152,7 +152,24 @@ test('a payload without a type falls back to text', () => {
   assert.equal(row[COLUMNS.indexOf('type')], 'text');
 });
 
-// Bulk sends emit the shared content, with the recipient on the enclosing item — so there is no chatId
+// A failed forward reports its request body, which names the recipient `toChatId` and has no `chatId`.
+test('a failed forward logs its destination as the recipient', () => {
+  const row = buildRow({
+    event: 'message:failed', sessionId: 's1', timestamp: new Date(0), source: 'MessageService',
+    data: {
+      sessionId: 's1',
+      type: 'forward',
+      error: 'engine down',
+      input: { fromChatId: '62811@c.us', toChatId: '62812@c.us', messageId: 'M1' },
+    },
+  } as never);
+  assert.equal(row[COLUMNS.indexOf('chatId')], '62812@c.us');
+  assert.equal(row[COLUMNS.indexOf('to')], '62812@c.us');
+  assert.equal(row[COLUMNS.indexOf('from')], '');
+  assert.equal(row[COLUMNS.indexOf('messageId')], '');
+});
+
+// Before OpenWA 0.23.7 a bulk failure carried only the shared content, so there is no chatId
 // to log. Blank is the honest value; the row is still attributable by sessionId + error + timestamp.
 test('a bulk failure logs blank recipient columns rather than inventing one', () => {
   const row = buildRow({
