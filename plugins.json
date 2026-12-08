@@ -1424,7 +1424,7 @@
     "repoPath": "chatwoot-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.27/chatwoot-adapter.zip#sha256=bc292e1cfaf7c8a7d12f8c0ec0bb06036b94171abcc4c1418ccbc5a07bfe9a65",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.27/chatwoot-adapter.zip#sha256=754289df34a7bb33dc908c90b36af7de300ef6b19ff5a5cf0d0082a72e1243f1",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -1480,7 +1480,7 @@
           },
           "backfillLimit": {
             "title": "Relleno de historial (mensajes por chat)",
-            "description": "Cuando un chat se abre por primera vez en Chatwoot, importa esta cantidad de mensajes recientes (en ambas direcciones) para que los agentes vean el contexto previo. 0 desactiva la importación. Los adjuntos solo se importan con un valor de 25 o menos: por encima, la importación superaría el límite de tiempo de 30 segundos del host y fallaría, así que, en su lugar, el contenido multimedia más antiguo llega como una línea de marcador de posición. El host lo limita a 100. Requiere OpenWA 0.8.6+."
+            "description": "Cuando un chat se abre por primera vez en Chatwoot, importa esta cantidad de mensajes recientes (en ambas direcciones) para que los agentes vean el contexto previo. 0 desactiva la importación. Los adjuntos llegan con los 25 mensajes más recientes (un rango mayor no se puede leer con sus archivos dentro del límite de tiempo de 30 segundos del host); el contenido multimedia más antiguo llega como una línea de marcador de posición. El host lo limita a 100. Requiere OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Importar todos los chats en masa una vez al configurar",
@@ -1522,7 +1522,7 @@
           },
           "backfillLimit": {
             "title": "Remplissage d'historique (messages par chat)",
-            "description": "Lorsqu'un chat s'ouvre pour la première fois dans Chatwoot, ce nombre de messages récents (dans les deux sens) est importé pour que les agents voient le contexte antérieur. 0 désactive le remplissage. Les pièces jointes ne sont importées que pour une valeur de 25 ou moins : au-delà, l'import dépasserait le budget de 30 secondes de l'hôte et échouerait, donc les médias plus anciens arrivent à la place sous forme de ligne de substitution. Plafonné à 100 côté hôte. Nécessite OpenWA 0.8.6+."
+            "description": "Lorsqu'un chat s'ouvre pour la première fois dans Chatwoot, ce nombre de messages récents (dans les deux sens) est importé pour que les agents voient le contexte antérieur. 0 désactive le remplissage. Les pièces jointes accompagnent les 25 messages les plus récents (une fenêtre plus large ne peut pas être lue avec ses médias dans le budget de 30 secondes de l'hôte) ; les médias plus anciens arrivent sous forme de ligne de substitution. Plafonné à 100 côté hôte. Nécessite OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Importer en masse tous les chats une fois à la configuration",
@@ -1564,7 +1564,7 @@
           },
           "backfillLimit": {
             "title": "Recupero cronologia (messaggi per chat)",
-            "description": "Quando una chat si apre per la prima volta in Chatwoot, importa questo numero di messaggi recenti (in entrambe le direzioni) così gli agenti vedono il contesto precedente. 0 disattiva il recupero. Gli allegati vengono importati solo con un valore pari o inferiore a 25: oltre, l'importazione supererebbe il budget di 30 secondi dell'host e fallirebbe, quindi i media più vecchi arrivano invece come riga segnaposto. Limitato a 100 lato host. Richiede OpenWA 0.8.6+."
+            "description": "Quando una chat si apre per la prima volta in Chatwoot, importa questo numero di messaggi recenti (in entrambe le direzioni) così gli agenti vedono il contesto precedente. 0 disattiva il recupero. Gli allegati arrivano con i 25 messaggi più recenti (una finestra più ampia non può essere letta con i suoi media entro il budget di 30 secondi dell'host); i media più vecchi arrivano come riga segnaposto. Limitato a 100 lato host. Richiede OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Importa in blocco tutte le chat una volta alla configurazione",
@@ -1606,7 +1606,7 @@
           },
           "backfillLimit": {
             "title": "استكمال السجل (رسائل لكل محادثة)",
-            "description": "عند فتح محادثة في Chatwoot لأول مرة، يُستورَد هذا العدد من أحدث الرسائل (في كلا الاتجاهين) ليطّلع الوكلاء على السياق السابق. القيمة 0 تعطّل ذلك. لا تُستورَد المرفقات إلا عندما تكون القيمة 25 أو أقل؛ فإذا تجاوزتها، سيتخطى الاستيراد الميزانية الزمنية للخادم المضيف البالغة 30 ثانية ويفشل، لذا تصل الوسائط الأقدم بدلاً من ذلك في صورة سطر نائب. يُقيَّد بحد أقصى 100 على جانب الخادم المضيف. يتطلب الإصدار 0.8.6+ من OpenWA."
+            "description": "عند فتح محادثة في Chatwoot لأول مرة، يُستورَد هذا العدد من أحدث الرسائل (في كلا الاتجاهين) ليطّلع الوكلاء على السياق السابق. القيمة 0 تعطّل ذلك. تأتي المرفقات مع أحدث 25 رسالة (لا يمكن قراءة نافذة أكبر مع وسائطها ضمن الميزانية الزمنية للخادم المضيف البالغة 30 ثانية)؛ وتصل الوسائط الأقدم في صورة سطر نائب. يُقيَّد بحد أقصى 100 على جانب الخادم المضيف. يتطلب الإصدار 0.8.6+ من OpenWA."
           },
           "backfillAllOnce": {
             "title": "استيراد جميع المحادثات دفعة واحدة عند الإعداد",
@@ -1648,7 +1648,7 @@
           },
           "backfillLimit": {
             "title": "מילוי היסטוריה (הודעות לכל צ'אט)",
-            "description": "כשצ'אט נפתח לראשונה ב-Chatwoot, מיובא מספר זה של הודעות אחרונות (בשני הכיוונים) כדי שהסוכנים יראו את ההקשר הקודם. הערך 0 מבטל זאת. קבצים מצורפים מיובאים רק כשהערך הוא 25 ומטה; מעל זה הייבוא יחרוג מתקציב הזמן של 30 שניות בשרת המארח וייכשל, ולכן מדיה ישנה יותר מגיעה במקום זאת כשורת מציין מיקום. מוגבל ל-100 בצד השרת המארח. נדרשת גרסה 0.8.6+ של OpenWA."
+            "description": "כשצ'אט נפתח לראשונה ב-Chatwoot, מיובא מספר זה של הודעות אחרונות (בשני הכיוונים) כדי שהסוכנים יראו את ההקשר הקודם. הערך 0 מבטל זאת. קבצים מצורפים מגיעים עם 25 ההודעות האחרונות (לא ניתן לקרוא חלון גדול יותר עם המדיה שלו במסגרת תקציב הזמן של 30 שניות בשרת המארח); מדיה ישנה יותר מגיעה כשורת מציין מיקום. מוגבל ל-100 בצד השרת המארח. נדרשת גרסה 0.8.6+ של OpenWA."
           },
           "backfillAllOnce": {
             "title": "ייבוא המוני של כל הצ'אטים פעם אחת בהתקנה",
@@ -1690,7 +1690,7 @@
           },
           "backfillLimit": {
             "title": "హిస్టరీ బ్యాక్‌ఫిల్ (చాట్‌కు సందేశాలు)",
-            "description": "Chatwoot లో ఒక చాట్ మొదటిసారి తెరుచుకున్నప్పుడు, ఏజెంట్‌లు మునుపటి సందర్భాన్ని చూడగలిగేలా ఇన్ని ఇటీవలి సందేశాలను (రెండు దిశల్లోనూ) ఇంపోర్ట్ చేస్తుంది. 0 అయితే ఇది నిలిపివేయబడుతుంది. ఈ విలువ 25 లేదా అంతకంటే తక్కువ ఉన్నప్పుడే అటాచ్‌మెంట్‌లు ఇంపోర్ట్ అవుతాయి; అంతకు మించితే ఇంపోర్ట్ హోస్ట్ యొక్క 30 సెకన్ల బడ్జెట్‌ను దాటి విఫలమవుతుంది, కాబట్టి పాత మీడియా దానికి బదులుగా ఒక ప్లేస్‌హోల్డర్ లైన్‌గా వస్తుంది. హోస్ట్ వైపు గరిష్టంగా 100 కి పరిమితం. OpenWA 0.8.6+ అవసరం."
+            "description": "Chatwoot లో ఒక చాట్ మొదటిసారి తెరుచుకున్నప్పుడు, ఏజెంట్‌లు మునుపటి సందర్భాన్ని చూడగలిగేలా ఇన్ని ఇటీవలి సందేశాలను (రెండు దిశల్లోనూ) ఇంపోర్ట్ చేస్తుంది. 0 అయితే ఇది నిలిపివేయబడుతుంది. అటాచ్‌మెంట్‌లు అత్యంత ఇటీవలి 25 సందేశాలతో వస్తాయి (అంతకంటే పెద్ద విండోను దాని మీడియాతో సహా హోస్ట్ యొక్క 30 సెకన్ల బడ్జెట్‌లో చదవలేము); పాత మీడియా ఒక ప్లేస్‌హోల్డర్ లైన్‌గా వస్తుంది. హోస్ట్ వైపు గరిష్టంగా 100 కి పరిమితం. OpenWA 0.8.6+ అవసరం."
           },
           "backfillAllOnce": {
             "title": "సెటప్ సమయంలో అన్ని చాట్‌లను ఒకేసారి బల్క్-ఇంపోర్ట్ చేయి",
@@ -1732,7 +1732,7 @@
           },
           "backfillLimit": {
             "title": "历史回填（每个会话的消息数）",
-            "description": "某个会话首次在 Chatwoot 中打开时，导入此数量的最近消息（双向），让客服能看到之前的上下文。设为 0 则禁用。仅当此值不超过 25 时才会导入附件；超过时，导入会超出宿主 30 秒的时间预算而失败，因此较早的媒体会改为显示一行占位文字。宿主端会将此值限制在 100 以内。需要 OpenWA 0.8.6+。"
+            "description": "某个会话首次在 Chatwoot 中打开时，导入此数量的最近消息（双向），让客服能看到之前的上下文。设为 0 则禁用。附件随最近的 25 条消息一并导入（更大的范围无法在宿主 30 秒的时间预算内连同媒体一起读取）；较早的媒体显示为一行占位文字。宿主端会将此值限制在 100 以内。需要 OpenWA 0.8.6+。"
           },
           "backfillAllOnce": {
             "title": "设置时一次性批量导入所有会话",
@@ -1774,7 +1774,7 @@
           },
           "backfillLimit": {
             "title": "歷史回填（每個對話的訊息數）",
-            "description": "當對話首次在 Chatwoot 開啟時，匯入此數量的最近訊息（雙向），讓客服看到之前的上下文。設為 0 即停用。只有當此值為 25 或以下時才會匯入附件；超過時，匯入會超出宿主 30 秒的時間預算而失敗，因此較舊的媒體會改以一行佔位文字顯示。宿主端會將此值限制在 100 以內。需要 OpenWA 0.8.6+。"
+            "description": "當對話首次在 Chatwoot 開啟時，匯入此數量的最近訊息（雙向），讓客服看到之前的上下文。設為 0 即停用。附件會隨最近 25 則訊息一併匯入（更大的範圍無法在宿主 30 秒的時間預算內連同媒體一起讀取）；較舊的媒體以一行佔位文字顯示。宿主端會將此值限制在 100 以內。需要 OpenWA 0.8.6+。"
           },
           "backfillAllOnce": {
             "title": "設定時一次性批量匯入所有對話",
@@ -1816,7 +1816,7 @@
           },
           "backfillLimit": {
             "title": "हिस्ट्री बैकफ़िल (संदेश प्रति चैट)",
-            "description": "जब कोई चैट पहली बार Chatwoot में खुलती है, तो इतने हालिया संदेश (दोनों दिशाओं के) इंपोर्ट करें, ताकि एजेंट पिछला संदर्भ देख सकें। 0 इसे बंद कर देता है। अटैचमेंट केवल तभी इंपोर्ट होते हैं जब यह मान 25 या उससे कम हो; इससे ऊपर इंपोर्ट होस्ट के 30 सेकंड के बजट से आगे निकलकर विफल हो जाता, इसलिए पुराना मीडिया उसकी जगह एक प्लेसहोल्डर लाइन के रूप में आता है। होस्ट-साइड पर इसे अधिकतम 100 तक सीमित किया जाता है। OpenWA 0.8.6+ ज़रूरी है।"
+            "description": "जब कोई चैट पहली बार Chatwoot में खुलती है, तो इतने हालिया संदेश (दोनों दिशाओं के) इंपोर्ट करें, ताकि एजेंट पिछला संदर्भ देख सकें। 0 इसे बंद कर देता है। अटैचमेंट सबसे हालिया 25 संदेशों के साथ आते हैं (इससे बड़ी विंडो को उसके मीडिया के साथ होस्ट के 30 सेकंड के बजट में नहीं पढ़ा जा सकता); पुराना मीडिया एक प्लेसहोल्डर लाइन के रूप में आता है। होस्ट-साइड पर इसे अधिकतम 100 तक सीमित किया जाता है। OpenWA 0.8.6+ ज़रूरी है।"
           },
           "backfillAllOnce": {
             "title": "सेटअप पर एक बार में सभी चैट्स को बल्क-इंपोर्ट करें",
@@ -1858,7 +1858,7 @@
           },
           "backfillLimit": {
             "title": "Verlauf importieren (Nachrichten pro Chat)",
-            "description": "Wenn ein Chat zum ersten Mal in Chatwoot geöffnet wird, wird diese Anzahl der neuesten Nachrichten (in beide Richtungen) importiert, damit Agenten den bisherigen Kontext sehen. 0 deaktiviert den Import. Anhänge werden nur bei einem Wert von 25 oder weniger importiert; darüber würde der Import das 30-Sekunden-Budget des Hosts überschreiten und fehlschlagen, daher kommen ältere Medien stattdessen als Platzhalterzeile an. Wird hostseitig auf 100 begrenzt. Erfordert OpenWA 0.8.6+."
+            "description": "Wenn ein Chat zum ersten Mal in Chatwoot geöffnet wird, wird diese Anzahl der neuesten Nachrichten (in beide Richtungen) importiert, damit Agenten den bisherigen Kontext sehen. 0 deaktiviert den Import. Anhänge kommen mit den neuesten 25 Nachrichten (ein größeres Fenster lässt sich nicht samt Medien innerhalb des 30-Sekunden-Budgets des Hosts lesen); ältere Medien kommen als Platzhalterzeile an. Wird hostseitig auf 100 begrenzt. Erfordert OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Alle Chats bei der Einrichtung einmal importieren",
@@ -1900,7 +1900,7 @@
           },
           "backfillLimit": {
             "title": "Geçmişi aktar (sohbet başına mesaj)",
-            "description": "Bir sohbet Chatwoot'ta ilk kez açıldığında, temsilcilerin önceki bağlamı görebilmesi için bu sayıda son mesaj (her iki yönde) içe aktarılır. 0 bu özelliği kapatır. Ekler yalnızca değer 25 veya altındayken içe aktarılır; daha yüksek değerlerde içe aktarma ana sistemin 30 saniyelik süre bütçesini aşıp başarısız olacağından eski medya bunun yerine bir yer tutucu satırı olarak gelir. Ana sistem tarafında 100 ile sınırlandırılır. OpenWA 0.8.6+ gerektirir."
+            "description": "Bir sohbet Chatwoot'ta ilk kez açıldığında, temsilcilerin önceki bağlamı görebilmesi için bu sayıda son mesaj (her iki yönde) içe aktarılır. 0 bu özelliği kapatır. Ekler en yeni 25 mesajla birlikte gelir (daha büyük bir aralık, medyasıyla birlikte ana sistemin 30 saniyelik süre bütçesi içinde okunamaz); eski medya bir yer tutucu satırı olarak gelir. Ana sistem tarafında 100 ile sınırlandırılır. OpenWA 0.8.6+ gerektirir."
           },
           "backfillAllOnce": {
             "title": "Kurulumda tüm sohbetleri bir kez içe aktar",
@@ -1942,7 +1942,7 @@
           },
           "backfillLimit": {
             "title": "Importar histórico (mensagens por conversa)",
-            "description": "Quando uma conversa é aberta pela primeira vez no Chatwoot, importa esta quantidade de mensagens recentes (nas duas direções) para que os agentes vejam o contexto anterior. 0 desativa a importação. Os anexos só são importados com valor de 25 ou menos: acima disso, a importação ultrapassaria o limite de tempo de 30 segundos do host e falharia, então, em vez disso, a mídia mais antiga chega como uma linha de espaço reservado. O host limita o valor a 100. Requer OpenWA 0.8.6+."
+            "description": "Quando uma conversa é aberta pela primeira vez no Chatwoot, importa esta quantidade de mensagens recentes (nas duas direções) para que os agentes vejam o contexto anterior. 0 desativa a importação. Os anexos vêm com as 25 mensagens mais recentes (um intervalo maior não pode ser lido com suas mídias dentro do limite de tempo de 30 segundos do host); a mídia mais antiga chega como uma linha de espaço reservado. O host limita o valor a 100. Requer OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Importar todas as conversas uma vez na configuração",
@@ -1984,7 +1984,7 @@
           },
           "backfillLimit": {
             "title": "기록 가져오기 (채팅별 메시지 수)",
-            "description": "Chatwoot에서 채팅이 처음 열릴 때 최근 메시지를 이 개수만큼(양방향) 가져와 상담원이 이전 맥락을 볼 수 있게 합니다. 0이면 비활성화됩니다. 첨부 파일은 이 값이 25 이하일 때만 가져옵니다. 그보다 크면 가져오기가 호스트의 30초 시간 예산을 초과해 실패하므로, 이전 미디어는 대신 자리 표시용 텍스트 한 줄로 들어옵니다. 호스트 측에서 최대 100으로 제한됩니다. OpenWA 0.8.6+ 버전이 필요합니다."
+            "description": "Chatwoot에서 채팅이 처음 열릴 때 최근 메시지를 이 개수만큼(양방향) 가져와 상담원이 이전 맥락을 볼 수 있게 합니다. 0이면 비활성화됩니다. 첨부 파일은 가장 최근 메시지 25개와 함께 가져옵니다(그보다 큰 범위는 호스트의 30초 시간 예산 안에 미디어까지 읽을 수 없습니다). 이전 미디어는 자리 표시용 텍스트 한 줄로 들어옵니다. 호스트 측에서 최대 100으로 제한됩니다. OpenWA 0.8.6+ 버전이 필요합니다."
           },
           "backfillAllOnce": {
             "title": "설정 시 모든 채팅을 한 번 가져오기",
@@ -2026,7 +2026,7 @@
           },
           "backfillLimit": {
             "title": "Impor riwayat (pesan per chat)",
-            "description": "Saat chat pertama kali dibuka di Chatwoot, impor sejumlah pesan terbaru ini (dua arah) agar agen melihat konteks sebelumnya. 0 menonaktifkannya. Lampiran hanya diimpor jika nilai ini 25 atau kurang; di atas itu, impor akan melebihi jatah waktu 30 detik milik host dan gagal, sehingga media lama muncul sebagai baris pengganti. Dibatasi maksimal 100 di sisi host. Memerlukan OpenWA 0.8.6+."
+            "description": "Saat chat pertama kali dibuka di Chatwoot, impor sejumlah pesan terbaru ini (dua arah) agar agen melihat konteks sebelumnya. 0 menonaktifkannya. Lampiran ikut pada 25 pesan terbaru (rentang yang lebih besar tidak bisa dibaca beserta medianya dalam jatah waktu 30 detik milik host); media yang lebih lama muncul sebagai baris pengganti. Dibatasi maksimal 100 di sisi host. Memerlukan OpenWA 0.8.6+."
           },
           "backfillAllOnce": {
             "title": "Impor semua chat sekali saat penyiapan",

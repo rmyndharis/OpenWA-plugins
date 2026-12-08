@@ -2,32 +2,48 @@ import type { ChatSummary, IncomingMessage } from '../types/openwa';
 import { relayMessage, ensureConversation, resolvePhone, historyScope, type InboundDeps } from './relay.ts';
 import { isBroadcastChat } from './filters.ts';
 
-// Media is inlined only for a window small enough to plausibly fit the host's 30 s per-capability budget.
-// Above it the host downloads every blob serially — one Puppeteer round trip each, each separately bounded
-// at 30 s — and the whole call times out with the history discarded. There is no cursor on getChatHistory,
-// so paging is not an option; this is the only lever besides a smaller limit. Media messages above the
-// threshold still relay as placeholderFor() lines, so the conversation's shape survives, only old
-// attachments are absent.
+// Media is inlined only for a read small enough to plausibly fit the host's 30 s per-capability budget.
+// Above it the host downloads every blob serially (one Puppeteer round trip each, each separately bounded
+// at 30 s) and the whole call times out with the history discarded. There is no cursor on getChatHistory,
+// so a larger window is read without media and its newest messages are read once more with it. Older media
+// messages relay as placeholderFor() lines, so the conversation's shape survives.
 const BACKFILL_MEDIA_MAX_LIMIT = 25;
+const MEDIA_TYPES = new Set(['image', 'video', 'audio', 'voice', 'document', 'sticker']);
 
 // Fetch a chat's recent history oldest->newest. Returns `null` when the FETCH FAILED — a capability
 // timeout, or an engine without history support (Baileys rejects) — and `[]` when the chat genuinely has
 // no history. Callers MUST NOT treat the two alike: consuming a done-marker on a failure loses that
 // chat's history permanently, which is exactly the bug this signature exists to prevent.
 async function fetchHistory(deps: InboundDeps, sessionId: string, chatId: string): Promise<IncomingMessage[] | null> {
+  const inline = deps.backfillLimit <= BACKFILL_MEDIA_MAX_LIMIT;
   try {
-    const history = await deps.engine.getChatHistory(
-      sessionId,
-      chatId,
-      deps.backfillLimit,
-      deps.backfillLimit <= BACKFILL_MEDIA_MAX_LIMIT,
-    );
+    const history = await deps.engine.getChatHistory(sessionId, chatId, deps.backfillLimit, inline);
     // OpenWA 0.34.0 (Baileys): drop HD dual-upload copies here so both lazy backfill and bulk sweep
     // ignore them (and bulk sweep never creates an empty conversation for a window with only HD copies).
-    return history.filter(m => !m.hdCopyOf).sort((a, b) => a.timestamp - b.timestamp);
+    const ordered = history.filter(m => !m.hdCopyOf).sort((a, b) => a.timestamp - b.timestamp);
+    return inline || !deps.relayMedia ? ordered : await withRecentMedia(deps, sessionId, chatId, ordered);
   } catch (err) {
     deps.log('history fetch failed', err);
     return null;
+  }
+}
+
+// Give the newest messages of a window read without media their attachments. A failure here keeps the
+// placeholders: the history was read, so it still imports.
+async function withRecentMedia(
+  deps: InboundDeps,
+  sessionId: string,
+  chatId: string,
+  ordered: IncomingMessage[],
+): Promise<IncomingMessage[]> {
+  if (!ordered.slice(-BACKFILL_MEDIA_MAX_LIMIT).some(m => MEDIA_TYPES.has(m.type))) return ordered;
+  try {
+    const recent = await deps.engine.getChatHistory(sessionId, chatId, BACKFILL_MEDIA_MAX_LIMIT, true);
+    const media = new Map(recent.filter(m => m.id && m.media).map(m => [m.id, m.media]));
+    return ordered.map(m => (media.has(m.id) ? { ...m, media: media.get(m.id) } : m));
+  } catch (err) {
+    deps.log('recent attachments could not be read; they import as placeholders', err);
+    return ordered;
   }
 }
 

@@ -13,6 +13,7 @@ function makeDeps(
     store?: Record<string, unknown>;
     client?: Record<string, unknown>;
     relayGroups?: boolean;
+    relayMedia?: boolean;
     backfillLimit?: number;
     failOn?: string;
   } = {},
@@ -54,7 +55,7 @@ function makeDeps(
     engine: { getChatHistory: async () => [], getChats: async () => [], ...over.engine },
     instanceId: 'inst',
     relayGroups: over.relayGroups ?? true,
-    relayMedia: true,
+    relayMedia: over.relayMedia ?? true,
     backfillLimit: over.backfillLimit ?? 20,
     backfillAllOnce: false,
     log: () => {},
@@ -217,6 +218,62 @@ test('media is requested only for a window small enough to fit the 30s capabilit
     { limit: 25, includeMedia: true },
     { limit: 26, includeMedia: false },
   ]);
+});
+
+const image = (id: string, ts: number): IncomingMessage => ({ ...hist(id, ts, false, ''), type: 'image' });
+
+test('a window too large to inline whole still imports the newest attachments', async () => {
+  const reads: Array<[number, boolean]> = [];
+  const posts: string[] = [];
+  const { deps } = makeDeps({
+    backfillLimit: 100,
+    engine: {
+      getChatHistory: async (_s: string, _c: string, limit: number, includeMedia: boolean) => {
+        reads.push([limit, includeMedia]);
+        // The second read holds only the newest messages, this time with their media.
+        return includeMedia
+          ? [{ ...image('new', 20), media: { mimetype: 'image/jpeg', data: 'aGk=' } }]
+          : [image('old', 10), image('new', 20)];
+      },
+    },
+    client: {
+      postText: async (_c: number, body: string) => (posts.push(body), { id: 1 }),
+      postMedia: async () => (posts.push('<media>'), { id: 2 }),
+    },
+  });
+  await backfillHistory(deps, 'sess', 'c@c.us', 55);
+  assert.deepEqual(reads, [[100, false], [25, true]]);
+  assert.deepEqual(posts, ['📷 Photo', '<media>']);
+});
+
+test('a failed attachment read still imports the history, with placeholders', async () => {
+  const { deps, posts } = makeDeps({
+    backfillLimit: 100,
+    engine: {
+      getChatHistory: async (_s: string, _c: string, _limit: number, includeMedia: boolean) => {
+        if (includeMedia) throw new Error("capability 'engine.getChatHistory' timed out after 30000ms");
+        return [image('m1', 10)];
+      },
+    },
+  });
+  assert.equal(await backfillHistory(deps, 'sess', 'c@c.us', 55), true);
+  assert.deepEqual(posts.map(p => p.body), ['📷 Photo']);
+});
+
+test('no attachment read when media is not relayed', async () => {
+  const reads: boolean[] = [];
+  const { deps } = makeDeps({
+    backfillLimit: 100,
+    relayMedia: false,
+    engine: {
+      getChatHistory: async (_s: string, _c: string, _limit: number, includeMedia: boolean) => {
+        reads.push(includeMedia);
+        return [image('m1', 10)];
+      },
+    },
+  });
+  await backfillHistory(deps, 'sess', 'c@c.us', 55);
+  assert.deepEqual(reads, [false]);
 });
 
 test('backfillHistory distinguishes a failed fetch from a genuinely empty history', async () => {
