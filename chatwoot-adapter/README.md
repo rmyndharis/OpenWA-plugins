@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.26 |
-| **Released** | 2026-12-03 |
+| **Version** | 0.9.27 |
+| **Released** | 2026-12-08 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.35.0) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.36.0) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -153,7 +153,7 @@ Work down this list:
 | Cause | Check | Fix |
 | --- | --- | --- |
 | The instance's ingress secret ≠ the Chatwoot webhook secret (by far the most common — every instance minted from the dashboard has an auto-generated secret that can't match Chatwoot's) | Compare the secret on the Chatwoot webhook edit form with the one the instance was minted with | Delete the instance and re-mint via the REST API with `secret` = the Chatwoot webhook secret (Setup step 3) |
-| The Chatwoot webhook was re-created (or its secret reset) after the instance was minted | Same as above | Re-mint the instance with the new secret |
+| The Chatwoot webhook was re-created (or its secret reset) after the instance was minted | Same as above | Re-mint the instance with the new secret. From OpenWA 0.36.0, deleting a session's only instance returns the chats agents hold there to the bots (see [Compatibility](#compatibility)) |
 | Clock skew beyond the 300-second signature tolerance | Compare `date -u` on the Chatwoot and OpenWA hosts | Sync both hosts with NTP |
 | Chatwoot older than v4.12.0 | Its account webhooks are unsigned | Upgrade Chatwoot |
 
@@ -163,7 +163,7 @@ instance id or route — so re-copy the ingress URL from the mint response.
 
 ## Compatibility
 
-Checked against the OpenWA v0.35.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+Checked against the OpenWA v0.36.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
@@ -174,6 +174,12 @@ Checked against the OpenWA v0.35.0 worker runtime with isolated services. A webh
   from 0.34.1, up to five hops, each checked by its SSRF guard; earlier hosts refuse it, so an agent reply
   that carries an attachment, its text included, fails and is retried into the dead-letter queue. A hop from
   `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`.
+- **From OpenWA 0.36.0, leaving a session gives its held chats back to the bots.** When the plugin stops
+  running on a session and none of its instances, enabled or not, is bound to it, as after deleting or
+  moving the instance bound there (a delete and re-mint from Troubleshooting included), the host returns the
+  chats an agent holds there to the bots. Each start does the same for chats an earlier host left held that
+  way. Disabling an instance keeps them. A chat given back stays with the bots when the plugin returns, while
+  Chatwoot still shows the agent assigned, so unassign and assign again to hold it.
 - **Messages that arrived while the session was disconnected are relayed after it reconnects** (from
   OpenWA 0.23.6 on the Baileys engine). Chatwoot shows each at the time it was relayed, not when it was
   sent, and in the order they reached the gateway, which during that catch-up can differ from the order
@@ -311,8 +317,10 @@ inbox id they belong to, never the API token.
 For each chat it links, the plugin also has OpenWA keep a row in the host's conversation-mapping table
 (`ctx.mappings`): the session id, the chat id, the Chatwoot conversation and the chat's handover state,
 which the plugin sets through `ctx.handover`. That row is OpenWA's data, not plugin storage. The plugin
-cannot delete it, and OpenWA keeps it when the plugin is uninstalled, its instance removed or its session
-deleted; from OpenWA 0.25.0, uninstalling hands a chat an agent holds back to the bots.
+cannot delete it, and OpenWA keeps it when its instance is removed or its session deleted. From OpenWA
+0.36.0, uninstalling the plugin deletes its rows. Earlier hosts keep them (from 0.25.0 uninstalling only
+hands a chat an agent holds back to the bots); to delete rows left that way, install the plugin again and
+uninstall it on 0.36.0 or later.
 
 Disabling the plugin keeps everything, and no limit above is applied until it is enabled again. Apart
 from the host's row, all of this is plugin storage.

@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `gsheets-logger` |
-| **Version** | 0.3.24 |
-| **Released** | 2026-12-03 |
+| **Version** | 0.3.25 |
+| **Released** | 2026-12-08 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.35.0) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.36.0) |
 | **Keywords** | google-sheets, logging, audit, crm, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/gsheets-logger](https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger) |
 <!-- END DETAILS -->
@@ -216,7 +216,7 @@ The target tab must exist, **with a header row of your choosing** — the plugin
 
 ## Compatibility
 
-Checked against the OpenWA v0.35.0 worker runtime with isolated services. On a spreadsheet or credential change, undelivered rows are parked before switching clients. If parking fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. On OpenWA 0.34.0+ (Baileys), every emitted event is still recorded unfiltered (including `hdCopyOf` copies), and a `send-album` failure before any photo starts logs with `type` set to `album`.
+Checked against the OpenWA v0.36.0 worker runtime with isolated services. On a spreadsheet or credential change, undelivered rows are parked before switching clients. If parking fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. On OpenWA 0.34.0+ (Baileys), every emitted event is still recorded unfiltered (including `hdCopyOf` copies), and a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
 
 External plugins run **sandboxed in a worker thread** (since OpenWA **v0.6.0**). Requires OpenWA
 **≥ 0.7.0** — all outbound HTTP (OAuth token + Sheets append) goes through the host-proxied,

@@ -8,6 +8,17 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-12-08
+
+### Changed
+
+- Verify compatibility with OpenWA `0.36.0` and bump `testedOpenWAVersion`.
+- Document that from OpenWA `0.36.0` a failed row carries the chat id as the host files it, not as the request wrote it.
+
+### Fixed
+
+- Log the destination of a failed forward in `chatId` and `to`, which were left blank.
+
 ## [0.3.24] - 2026-12-03
 
 ### Changed
