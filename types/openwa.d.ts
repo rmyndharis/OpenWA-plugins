@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.35.0, verified
+// Last aligned against OpenWA core v0.36.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,21 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.35.0 -> 0.36.0: no interface member, hook name, sandbox protocol, manifest, ingress dispatch, or i18n
+// change. Host behavior a plugin can observe:
+//   1. `message:sending`, `message:persisted` and `message:failed` carry a send's chat id as it is filed
+//      (trimmed, lower-cased, without a `:` or `.0` suffix, a hosted id as its account's `@c.us` or
+//      `@lid`), where they carried it as the request wrote it. A failed forward's `input` names its chats
+//      `fromChatId` and `toChatId`, as before. `message:received` and `message:sent` are still built from
+//      the engine's own events.
+//   2. A phone id with a `.` or `_` in its user part besides the `.0` agent suffix names no number, and
+//      `checkNumberExists` answers false for a group, channel or privacy id without asking WhatsApp.
+//   3. Uninstalling a plugin deletes its conversation mappings with its storage.
+//   4. A session-scoped plugin that stops running on a session where none of its instances (enabled or
+//      not) is bound has its `human` and `closed` takeovers there set back to `bot`, at the change and at
+//      each start, and they stay so when it returns (a session another node holds on a live lease is
+//      left alone). A takeover keeps other plugins from a chat only while the plugin holding it is
+//      installed.
 // 0.34.0 -> 0.35.0 (through 0.34.1): no interface member, hook, sandbox, manifest, ingress, or i18n
 // change. Engine behavior a plugin can observe:
 //   1. Media by URL (`conversations.send` with `mediaUrl`) follows up to five redirects from 0.34.1, each

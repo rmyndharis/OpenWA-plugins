@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `typebot-connector` |
-| **Version** | 0.3.15 |
-| **Released** | 2026-12-03 |
+| **Version** | 0.3.16 |
+| **Released** | 2026-12-08 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.2 (tested 0.35.0) |
+| **Requires OpenWA** | ≥ 0.8.2 (tested 0.36.0) |
 | **Keywords** | typebot, chatbot, flow, bot, no-code, two-way, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/typebot-connector](https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector) |
 <!-- END DETAILS -->
@@ -109,7 +109,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.35.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so one HD photo or video upload never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.36.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so one HD photo or video upload never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - Targets OpenWA **≥ 0.8.2** — uses the live Typebot Chat API over `ctx.net.fetch`
   (`allowConfigHosts` resolves `apiHost`/`mediaHost` from config) and `ctx.conversations.send` for

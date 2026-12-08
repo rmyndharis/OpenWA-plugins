@@ -6,6 +6,13 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.27] - 2026-12-08
+
+### Changed
+
+- Verify compatibility with OpenWA `0.36.0` and bump `testedOpenWAVersion`.
+- Document that from OpenWA `0.36.0` the host returns held chats to the bots when the plugin leaves their session, and deletes its conversation mappings on uninstall.
+
 ## [0.9.26] - 2026-12-03
 
 ### Changed

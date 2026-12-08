@@ -2,7 +2,7 @@
   {
     "id": "after-hours",
     "name": "After-Hours Auto-Reply",
-    "version": "0.2.20",
+    "version": "0.2.21",
     "type": "extension",
     "status": "stable",
     "description": "Auto-replies with a configurable away/closing message to messages received outside business hours.",
@@ -17,12 +17,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.7.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "after-hours",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/after-hours",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/after-hours-v0.2.20/after-hours.zip#sha256=a1763be8af3b79efb40afff48faee68c67be197746e4d3c7b1bfabb9d5c87fae",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/after-hours-v0.2.21/after-hours.zip#sha256=fa5833198aeef15b80fb04cdd650d486694a3efc5aaa1dcc3c9bbbde7b6b1cb4",
     "permissions": [
       "messages:send"
     ],
@@ -385,7 +385,7 @@
   {
     "id": "ai-responder",
     "name": "AI Responder",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "type": "extension",
     "status": "beta",
     "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Single-turn, rate-limited per chat and per session, and last in the responder chain.",
@@ -401,12 +401,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "ai-responder",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v0.1.11/ai-responder.zip#sha256=9c997f5c530421e2f8cad1ac1fd7abaf185410a07a2c92c96a2358069f36cfda",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v0.1.12/ai-responder.zip#sha256=7804217c52fceb28c6eee1b44cdd1961b372287e593b37ab2cf5365c24360ba0",
     "permissions": [
       "net:fetch",
       "messages:send"
@@ -1073,7 +1073,7 @@
   {
     "id": "chat-flow",
     "name": "Chat Flow",
-    "version": "1.1.24",
+    "version": "1.1.25",
     "type": "extension",
     "status": "stable",
     "description": "Interactive, stateful auto-reply: a trigger word starts a greeting + numbered menu, replies traverse a configurable menu tree, and the menu position resets after 15 minutes of inactivity.",
@@ -1089,12 +1089,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.7.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "chat-flow",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chat-flow",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chat-flow-v1.1.24/chat-flow.zip#sha256=cd51669a792870de6f8ca9e6c06e360a748c86634f567222e06dc41a4e9fbb1f",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chat-flow-v1.1.25/chat-flow.zip#sha256=072fca94b770a5e363f8457d06441adb85a46e167cc1b041fd5d35721aba65f1",
     "permissions": [
       "messages:send",
       "storage:use"
@@ -1402,7 +1402,7 @@
   {
     "id": "chatwoot-adapter",
     "name": "Chatwoot Adapter",
-    "version": "0.9.26",
+    "version": "0.9.27",
     "type": "extension",
     "status": "stable",
     "description": "Two-way sync between a WhatsApp session and a Chatwoot inbox: relays WhatsApp messages (1:1 and groups, with media) into Chatwoot as an API-channel inbox, sends agent replies back to WhatsApp, and hands a chat over to a human agent — silencing other OpenWA bots — when an agent takes it in Chatwoot. First consumer of the OpenWA Integration SDK v1; runs sandboxed in the plugin worker.",
@@ -1419,12 +1419,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.7",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "chatwoot-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.26/chatwoot-adapter.zip#sha256=bfa1e3d40955fc6c9b291d32c1a48813d86682912f877e53f5a0a282a1969b58",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.27/chatwoot-adapter.zip#sha256=bc292e1cfaf7c8a7d12f8c0ec0bb06036b94171abcc4c1418ccbc5a07bfe9a65",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -2039,7 +2039,7 @@
   {
     "id": "faq-bot",
     "name": "FAQ / Auto-Reply Bot",
-    "version": "0.2.26",
+    "version": "0.2.27",
     "type": "extension",
     "status": "stable",
     "description": "Auto-replies to inbound WhatsApp messages from configurable FAQ keyword/regex rules.",
@@ -2054,12 +2054,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.7.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "faq-bot",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/faq-bot",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/faq-bot-v0.2.26/faq-bot.zip#sha256=9f89a646708ddc1f75bdfd18ba9e731ef0108929e107b58534694059fe22dc44",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/faq-bot-v0.2.27/faq-bot.zip#sha256=29473bda556d833361fe20eb5c4f7ef4a79ea4300187e2656f625c967d1dedf6",
     "permissions": [
       "messages:send"
     ],
@@ -2366,7 +2366,7 @@
   {
     "id": "group-translate",
     "name": "Group Auto-Translation",
-    "version": "1.3.23",
+    "version": "1.3.24",
     "type": "extension",
     "status": "stable",
     "description": "Auto-translates group messages between participants' languages via a LibreTranslate backend. Configure in-chat with /tr commands. Admin-gated; disabled until enabled.",
@@ -2381,12 +2381,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "group-translate",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/group-translate",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/group-translate-v1.3.23/group-translate.zip#sha256=f0f72f4ae10efbd02635ecbd7893b3204a4117003ac75580227413174190818f",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/group-translate-v1.3.24/group-translate.zip#sha256=6e0fcc3d9fb83d174c4eab08f598a6e08df31bbd00c65ec96e16bae9feaafc24",
     "permissions": [
       "messages:send",
       "engine:read",
@@ -2900,7 +2900,7 @@
   {
     "id": "gsheets-logger",
     "name": "Google Sheets Logger",
-    "version": "0.3.24",
+    "version": "0.3.25",
     "type": "extension",
     "status": "stable",
     "description": "Logs WhatsApp message events to a Google Sheet via a service account.",
@@ -2915,12 +2915,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.7.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "gsheets-logger",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.24/gsheets-logger.zip#sha256=06148073d2b7ad5f7a41ba7518b822bcdf0b272a783d1edcc302f5cc8be89048",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.25/gsheets-logger.zip#sha256=091dae6bdf22fe8de8b86c2c8921d468aed1d042635eba1dc1e5795075347aca",
     "permissions": [
       "net:fetch",
       "storage:use"
@@ -3261,7 +3261,7 @@
   {
     "id": "http-action",
     "name": "HTTP Action Bot",
-    "version": "0.2.24",
+    "version": "0.2.25",
     "type": "extension",
     "status": "stable",
     "description": "Triggers safe REST API requests from WhatsApp commands and renders JSON responses back to chat.",
@@ -3276,12 +3276,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "http-action",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/http-action",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/http-action-v0.2.24/http-action.zip#sha256=0869f5e1460ed23192e634786652dc2c88119169e5ec5450a387fbcaf44942cc",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/http-action-v0.2.25/http-action.zip#sha256=09694368cf210bb9f3a66b9e1c3c014fa785c356d0351071119d18c9470df084",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -3777,7 +3777,7 @@
   {
     "id": "rocketchat-adapter",
     "name": "Rocket.Chat Adapter",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "type": "extension",
     "status": "development",
     "description": "Development preview: relay direct WhatsApp text messages to Rocket.Chat Omnichannel and agent text replies back to WhatsApp.",
@@ -3790,12 +3790,12 @@
       "helpdesk"
     ],
     "minOpenWAVersion": "0.30.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "rocketchat-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/rocketchat-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/rocketchat-adapter-v0.1.5/rocketchat-adapter.zip#sha256=10307963faaf7202b68b40b43912fa75494e85e39a9b8dcbf4aa14a40dbe44b9",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/rocketchat-adapter-v0.1.6/rocketchat-adapter.zip#sha256=342425712855d8f8ae3ca2c915986bbf49cb62460a4662945f711587ef54a2fd",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -4186,7 +4186,7 @@
   {
     "id": "supabase-otp-hook",
     "name": "Supabase Auth OTP",
-    "version": "0.3.21",
+    "version": "0.3.22",
     "type": "extension",
     "status": "beta",
     "description": "Deliver Supabase Auth phone OTPs over WhatsApp.",
@@ -4203,12 +4203,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.16",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "supabase-otp-hook",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/supabase-otp-hook",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/supabase-otp-hook-v0.3.21/supabase-otp-hook.zip#sha256=2871ba78fd660e65986e8f2e574efc514635ca01545139fe1b4510890ee5cf9b",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/supabase-otp-hook-v0.3.22/supabase-otp-hook.zip#sha256=8f7f47eabf9e1fe83f1390bf8663c33bcabd24a6415816f9a658c3f03a321756",
     "permissions": [
       "webhook:ingress",
       "messages:send"
@@ -4535,7 +4535,7 @@
   {
     "id": "typebot-connector",
     "name": "Typebot Connector",
-    "version": "0.3.15",
+    "version": "0.3.16",
     "type": "extension",
     "status": "stable",
     "description": "Runs a Typebot flow as the brain of a WhatsApp bot: inbound messages drive a Typebot chat session via the live Chat API, and the bot's replies — text, media, and numbered-choice inputs — are sent back to WhatsApp. Auto-starts every chat, handles file-upload steps, and resets when the flow ends or after an idle timeout. Runs sandboxed in the plugin worker; no public URL or webhook required.",
@@ -4552,12 +4552,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.2",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "typebot-connector",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.15/typebot-connector.zip#sha256=156f3af150e520d7d597d6c6053fc48d0310abce6e9c0ae79593a5eb37ee02aa",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.16/typebot-connector.zip#sha256=6b8d8b0a321985b2014de5abc2edc886cf60a3c0649e8edc22f186d5c07391b1",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -5054,7 +5054,7 @@
   {
     "id": "voice-transcription",
     "name": "Voice Note Transcription",
-    "version": "1.3.13",
+    "version": "1.3.14",
     "type": "extension",
     "status": "beta",
     "description": "Transcribes inbound WhatsApp voice notes to text via an OpenAI-compatible speech-to-text backend (self-hosted Speaches/faster-whisper or hosted Groq/OpenAI) and delivers a `message.transcription` event to your webhook — so bots and AI can read and reply to audio. Off the message-delivery path; disabled until enabled.",
@@ -5071,12 +5071,12 @@
       "openwa"
     ],
     "minOpenWAVersion": "0.8.0",
-    "testedOpenWAVersion": "0.35.0",
-    "releasedAt": "2026-12-03",
+    "testedOpenWAVersion": "0.36.0",
+    "releasedAt": "2026-12-08",
     "repoPath": "voice-transcription",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/voice-transcription",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/voice-transcription-v1.3.13/voice-transcription.zip#sha256=3bf3810f589489a74d0628385e47efaa519349900ee7c7a9fc5f9fb200b39cfa",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/voice-transcription-v1.3.14/voice-transcription.zip#sha256=527fd0cc0f2027e7d811e43f4f98e86b5c89d714a0a71617e9dd462397572664",
     "permissions": [
       "net:fetch",
       "messages:send",
