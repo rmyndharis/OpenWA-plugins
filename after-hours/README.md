@@ -13,13 +13,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `after-hours` |
-| **Version** | 0.2.21 |
-| **Released** | 2026-12-08 |
+| **Version** | 0.2.22 |
+| **Released** | 2026-12-11 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.36.0) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.37.0) |
 | **Keywords** | after-hours, business-hours, away, auto-reply, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/after-hours](https://github.com/rmyndharis/OpenWA-plugins/tree/main/after-hours) |
 <!-- END DETAILS -->
@@ -91,7 +91,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.36.0 worker runtime with isolated services. The hook claims an attempted reply before delivery completes, so a slow send cannot let another responder answer the same message. A failed send is logged and retains its claim; the existing failure backoff controls later attempts. A send the host reports as possibly delivered ("may or may not have been sent", OpenWA 0.31.0) also keeps the cooldown, so the away message is not sent twice on a guess. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a single HD photo or video does not draw a duplicate away reply. Pending sends are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.37.0 worker runtime with isolated services. The hook claims an attempted reply before delivery completes, so a slow send cannot let another responder answer the same message. A failed send is logged and retains its claim; the existing failure backoff controls later attempts. A send the host reports as possibly delivered ("may or may not have been sent", OpenWA 0.31.0) also keeps the cooldown, so the away message is not sent twice on a guess. From OpenWA 0.37.0 on Baileys, a send that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both release the cooldown like any other failed send. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a single HD photo or video does not draw a duplicate away reply. Pending sends are best-effort and may be interrupted when the worker stops.
 
 Targets OpenWA **≥ 0.7.0**, which is what the manifest declares and what the catalog publishes. The
 runtime features it relies on — sandboxed `Intl` timezone data and `onConfigChange` forwarding, so
