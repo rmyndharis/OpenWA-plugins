@@ -5,6 +5,13 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-12-11
+
+### Changed
+
+- Verify compatibility with OpenWA `0.37.0` and bump `testedOpenWAVersion`.
+- Document that from OpenWA `0.37.0` a Baileys reply cut short by a reconnect or stop before anything was written, or whose recipient lookup goes unanswered, reports that nothing was sent, so the chat's cooldown slot is given back.
+
 ## [0.2.25] - 2026-12-08
 
 ### Changed

@@ -8,6 +8,13 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-12-11
+
+### Changed
+
+- Verify compatibility with OpenWA `0.37.0` and bump `testedOpenWAVersion`.
+- Document that from OpenWA `0.37.0` a Baileys send cut short by a reconnect or stop before anything was written, or whose recipient lookup goes unanswered, reports that nothing was sent, so its cooldown slot is released.
+
 ## [0.2.27] - 2026-12-08
 
 ### Changed

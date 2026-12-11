@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.36.0, verified
+// Last aligned against OpenWA core v0.37.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,27 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.36.0 -> 0.37.0: no interface member this file tracks, hook name, sandbox protocol, manifest, plugin
+// loader, ingress dispatch, or i18n change: src/core, src/modules/plugins and src/modules/integration are
+// unchanged, and the engine interface adds only `ChatUpdateEvent` and engine-internal callbacks. Baileys
+// moves from 7.0.0-rc14 to 7.1.1. Host behavior a plugin can observe:
+//   1. Baileys sends (`messages.sendText`, `messages.reply`, `conversations.send`): one whose recipient
+//      lookup WhatsApp never answers fails within a minute with a 503 saying nothing was sent ("WhatsApp did
+//      not answer a lookup of the recipient the send depends on"). One a reconnect or stop cut short before
+//      anything was written answers its own not-sent error ("The WhatsApp connection closed before the
+//      message was sent", that lookup error, or the 429 throttle 503), where it answered the 409 saying the
+//      message "may or may not have been sent"; one cut short once the write may have started still answers
+//      that 409. `message:failed` carries the same text in `error`.
+//   2. Baileys inbound media: 7.1.1 refuses a file that fails its MAC check or is cut short, and a download
+//      redirected off WhatsApp's media hosts, so such a message arrives with the `omitted` marker (the
+//      failed-download cause on `media.omitted`), where its bytes could be delivered before.
+//   3. `engine.getChats`: whatsapp-web.js no longer lists a chat deleted on the phone or through the API as
+//      an empty chat, Baileys keeps one deleted while unlinked out of the list after a relink or a restart,
+//      and Baileys lists a chat with the mute, pin and archive a newly linked account syncs for it.
+//      `ChatSummary` is unchanged.
+//   4. `chat.update` (a chat's mute and archive state) is a new webhook and WebSocket event on both engines,
+//      delivered to `*` webhooks too, so a `webhook:before` handler and the later `webhook:*` hooks of its
+//      deliveries can see that event name. It is not a hook.
 // 0.35.0 -> 0.36.0: no interface member, hook name, sandbox protocol, manifest, ingress dispatch, or i18n
 // change. Host behavior a plugin can observe:
 //   1. `message:sending`, `message:persisted` and `message:failed` carry a send's chat id as it is filed
