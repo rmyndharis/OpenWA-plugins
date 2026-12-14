@@ -203,6 +203,16 @@ test('a reserved id is refused however it is cased', () => {
   assert.doesNotThrow(() => validateManifest('demo', { ...OK }));
 });
 
+test('a manifest id longer than 120 characters is refused', () => {
+  const atLimit = 'a'.repeat(120);
+  const overLimit = 'a'.repeat(121);
+  assert.doesNotThrow(() => validateManifest(atLimit, { ...OK, id: atLimit }));
+  assert.throws(
+    () => validateManifest(overLimit, { ...OK, id: overLimit }),
+    /exceeds maximum length of 120 characters/,
+  );
+});
+
 test('an id containing ".." is refused, as the host refuses it', () => {
   assert.throws(() => validateManifest('a..b', { ...OK, id: 'a..b' }), /does not match/);
 });

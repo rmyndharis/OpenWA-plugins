@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.27 |
-| **Released** | 2026-12-08 |
+| **Version** | 0.9.28 |
+| **Released** | 2026-12-14 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.36.0) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.38.0) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -168,7 +168,7 @@ instance id or route — so re-copy the ingress URL from the mint response.
 
 ## Compatibility
 
-Checked against the OpenWA v0.36.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+Checked against the OpenWA v0.38.0 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
@@ -178,7 +178,15 @@ Checked against the OpenWA v0.36.0 worker runtime with isolated services. A webh
   redirects to the stored file (`/rails/active_storage/blobs/redirect/...`). OpenWA follows a media redirect
   from 0.34.1, up to five hops, each checked by its SSRF guard; earlier hosts refuse it, so an agent reply
   that carries an attachment, its text included, fails and is retried into the dead-letter queue. A hop from
-  `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`.
+  `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`. On OpenWA
+  0.38.0+ (Baileys), outbound image attachments that are SVG or exceed 50M pixels are also refused with
+  `400` before writing to the socket.
+- **Wildcard instance isolation from OpenWA 0.38.0.** When any enabled wildcard (`*`) instance exists, the
+  host withholds base `plugin.config` from concrete instances (and from wildcard instances when more than
+  one enabled wildcard exists) during ingress dispatch and `allowConfigHosts` resolution, and retracts both
+  secret and non-secret keys projected by a wildcard instance when it is disabled, removed or narrowed. In
+  multi-tenant setups mixing wildcard and concrete instances, set each instance's config on the instance
+  itself.
 - **From OpenWA 0.36.0, leaving a session gives its held chats back to the bots.** When the plugin stops
   running on a session and none of its instances, enabled or not, is bound to it, as after deleting or
   moving the instance bound there (a delete and re-mint from Troubleshooting included), the host returns the

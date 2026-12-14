@@ -40,6 +40,7 @@ const RELEASE_OWNERS = new Set(['rmyndharis']);
 // list at its "Reserved ids" line. Neither was checked anywhere, so a plugin could take an id the
 // standard forbids and the catalogue would publish it.
 const ID_SHAPE = /^[a-z0-9][a-z0-9._-]*$/i;
+const MAX_PLUGIN_ID_LENGTH = 120;
 const RESERVED_IDS = new Set(['whatsapp-web.js', 'baileys', 'auto-reply', 'translation']);
 
 const HOST_PERMISSIONS = new Set([
@@ -64,6 +65,11 @@ export function validateManifest(id, manifest) {
   // shape (plugin-manifest.ts). Refuse it here rather than on the operator's gateway, after release.
   if (!ID_SHAPE.test(manifest.id ?? '') || String(manifest.id).includes('..')) {
     throw new Error(`${id}: manifest.id "${manifest.id}" does not match ${ID_SHAPE} (PLUGIN-STANDARD.md)`);
+  }
+  if (String(manifest.id).length > MAX_PLUGIN_ID_LENGTH) {
+    throw new Error(
+      `${id}: manifest.id "${manifest.id}" exceeds maximum length of ${MAX_PLUGIN_ID_LENGTH} characters`,
+    );
   }
   // Lowercased before the lookup, the way the host does it. ID_SHAPE accepts mixed case, so a manifest
   // id of `Auto-Reply` passed every gate here, took a tag, a published artifact and a catalogue slot,

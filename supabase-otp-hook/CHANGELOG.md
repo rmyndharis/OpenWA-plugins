@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-14
+
+### Changed
+
+- Verify compatibility with OpenWA `0.38.0`, bump `testedOpenWAVersion`, and document wildcard instance base-config isolation.
+
 ## [0.3.22] - 2026-12-08
 
 ### Changed
