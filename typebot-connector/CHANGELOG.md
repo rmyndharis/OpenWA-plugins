@@ -6,6 +6,12 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-14
+
+### Changed
+
+- Verify compatibility with OpenWA `0.38.0`, bump `testedOpenWAVersion`, and document Baileys outbound SVG and >50M-pixel image bubble refusal (`400`).
+
 ## [0.3.16] - 2026-12-08
 
 ### Changed

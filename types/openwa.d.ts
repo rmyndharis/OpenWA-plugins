@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.37.0, verified
+// Last aligned against OpenWA core v0.38.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
 // worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
@@ -15,6 +15,35 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.37.0 -> 0.38.0: `IncomingMessage` adds optional `adReferral?: AdReferral` (Baileys only),
+// `plugin-manifest.ts` caps `manifest.id` at 120 characters, `plugin-net.ts` matches `net.allow`
+// entries case-insensitively, and Baileys moves from 7.1.1 to 7.2.0. Hook names, capability
+// signatures, sandbox protocol messages and the 16 dashboard i18n locales are unchanged. Host
+// behavior a plugin can observe:
+//   1. `IncomingMessage.adReferral?: AdReferral` (Baileys only): set on a message sent by tapping a
+//      Meta Click-to-WhatsApp ad or promoted Facebook post (`sourceType` tells `ad` from `post`).
+//      Sender-supplied and unverified; carried on own-sends written from an ad too (read with
+//      `fromMe`), and stripped on revoked messages.
+//   2. `manifest.id` is rejected above 120 characters (`MAX_PLUGIN_ID_LENGTH = 120`, matching the
+//      `varchar(120)` column in `plugin_registry` and `plugin_kv`).
+//   3. `PluginStorageService` and `PluginWorkerHost`: local KV writes run on a per-plugin async
+//      `fs.promises` queue that drains on teardown/uninstall and enforces symlink/realpath
+//      containment; opt-in `MAIN_DATABASE_TYPE=postgres` stores `plugin_registry` and `plugin_kv`
+//      in PostgreSQL with Redis pub/sub HA sync. Worker `storage.*` calls arriving while active
+//      capability calls are at `maxInFlightCaps` (32) queue FIFO up to `maxInFlightCaps * 2` (64
+//      total active + unsettled + queued) instead of throwing immediately, and queued `storage.*`
+//      calls belonging to a timed-out webhook dispatch are evicted with the timeout error.
+//   4. Webhook retry send dedup (`sendSeqByHash`) keys per-delivery send sequence by deterministic
+//      payload hash and coalesces concurrent callers waiting on the same in-flight send without
+//      bypassing TTL.
+//   5. Wildcard (`*`) integration instances: when any enabled wildcard instance exists, base
+//      `plugin.config` is withheld from concrete instances (and from wildcard instances when more
+//      than one enabled wildcard exists) during ingress dispatch and `ctx.net.fetch`
+//      `allowConfigHosts` resolution; disabling, deleting, editing or narrowing a wildcard instance
+//      retracts both secret and non-secret projected keys from base `plugin.config`.
+//   6. Baileys outbound image guard: `conversations.send` with `type: 'image'` (and REST image,
+//      product, album and image-status sends) rejects SVGs and images over 50M pixels with `400`
+//      before writing to the socket. Baileys 7.2.0 also preserves `429` throttling errors on sends.
 // 0.36.0 -> 0.37.0: no interface member this file tracks, hook name, sandbox protocol, manifest, plugin
 // loader, ingress dispatch, or i18n change: src/core, src/modules/plugins and src/modules/integration are
 // unchanged, and the engine interface adds only `ChatUpdateEvent` and engine-internal callbacks. Baileys
@@ -1025,6 +1054,37 @@ export interface IncomingMessage {
    * each picture or video once skips any message carrying this field.
    */
   hdCopyOf?: string;
+  /**
+   * Set on the message a contact sends by tapping a Meta Click-to-WhatsApp ad (Facebook or Instagram)
+   * or the Send-message button of a promoted Facebook post (host 0.38.0+, Baileys only). Sender-supplied
+   * and unverified; carried on own-sends written from an ad too (read with `fromMe`), and stripped when
+   * delivered already deleted.
+   */
+  adReferral?: AdReferral;
+}
+
+/**
+ * Click-to-WhatsApp ad attribution carried on `IncomingMessage.adReferral` (host 0.38.0+, Baileys only).
+ * Every member is optional and holds what the sender's client wrote, unverified.
+ */
+export interface AdReferral {
+  sourceType?: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  sourceApp?: string;
+  title?: string;
+  body?: string;
+  mediaType?: 'image' | 'video';
+  thumbnailUrl?: string;
+  ctwaClid?: string;
+  greetingMessageBody?: string;
+  automatedGreetingMessageShown?: boolean;
+  showAdAttribution?: boolean;
+  conversionSource?: string;
+  entryPointConversionSource?: string;
+  entryPointConversionApp?: string;
+  entryPointConversionExternalSource?: string;
+  entryPointConversionExternalMedium?: string;
 }
 
 /**

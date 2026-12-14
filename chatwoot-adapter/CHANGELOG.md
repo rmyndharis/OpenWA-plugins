@@ -6,6 +6,12 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.28] - 2026-12-14
+
+### Changed
+
+- Verify compatibility with OpenWA `0.38.0`, bump `testedOpenWAVersion`, and document Baileys outbound SVG and >50M-pixel image refusal (`400`) plus wildcard instance base-config isolation.
+
 ## [0.9.27] - 2026-12-08
 
 ### Changed
