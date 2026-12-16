@@ -77,11 +77,14 @@ test('a success resets the consecutive-failure counter', async () => {
 });
 
 test('host concurrency rejections do not increment the circuit breaker counter', async () => {
-  const rejectConcurrent = async () => {
+  const rejectCapability = async () => {
     throw new Error('Plugin group-translate has too many concurrent capability calls');
   };
+  const rejectPerPluginFetch = async () => {
+    throw new Error('too many concurrent net.fetch calls for plugin group-translate (max 8); retry shortly');
+  };
   const ok = async () => res({ body: { translatedText: 'hola' } });
-  const { net } = fakeNet([rejectConcurrent, rejectConcurrent, ok]);
+  const { net } = fakeNet([rejectCapability, rejectPerPluginFetch, ok]);
   const c = new LibreTranslateClient({ url: 'http://lt:7001', timeoutMs: 4000, net, failureThreshold: 2 });
   await assert.rejects(c.translate('a', 'en', 'es'), /too many concurrent/i);
   await assert.rejects(c.translate('b', 'en', 'es'), /too many concurrent/i);

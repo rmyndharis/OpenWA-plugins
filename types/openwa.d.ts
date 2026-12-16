@@ -1,13 +1,15 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.38.0, verified
+// Last aligned against OpenWA core v0.39.2, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
-// plugin-net.ts, plugin-capability-context.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
-// worker-capability,worker-hooks,worker-log-limiter,worker-webhooks}.ts and
+// plugin-net.ts, plugin-capability-context.ts, conversation-send-facade.ts, plugin-manifest.ts,
+// plugin-storage.service.ts, plugin-lifecycle.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
+// worker-capability,worker-hooks,worker-log-limiter,worker-webhooks,capability-router}.ts and
 // src/engine/interfaces/whatsapp-engine.interface.ts, with behavior the interfaces do not show read from
-// hook-manager.service.ts, plugin-sandbox-bridge.ts, sending-gate.ts, plugin-storage.service.ts,
-// src/modules/plugins/plugin-installer.ts, both engines' message mappers and media paths, and
+// hook-manager.service.ts, plugin-sandbox-bridge.ts, sending-gate.ts,
+// src/modules/plugins/plugin-installer.ts, src/modules/search/providers/plugin-search-provider.ts,
+// src/modules/webhook/utils/delivery-preflight.ts, both engines' message mappers and media paths, and
 // src/modules/integration/ingress{.controller,.service,-ack,-preflight}.ts. Where this file narrows the
 // host on purpose it says so; where the host is stricter than this file, the comment names the runtime
 // consequence.
@@ -15,6 +17,53 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.38.0 -> 0.39.2 (spanning 0.39.0 to 0.39.2): no interface member in plugin.interfaces.ts or
+// whatsapp-engine.interface.ts changed. Host runtime, IPC, capability, registry, search, and webhook
+// behavior a plugin can observe:
+//   1. PostgreSQL HA registry & storage: `PLUGIN_REGISTRY_RESYNC_INTERVAL_MS` (`plugins.registryResyncIntervalMs`,
+//      default 15000 ms, positive int <= 2147483647) drives periodic registry resync diffing (`hasPeriodicSyncDelta`);
+//      config and per-session `sessionConfig` writes use row-locked `SELECT ... FOR UPDATE` transactions,
+//      preserving built-in base config, comparing JSONB independent of key order, and preserving
+//      `sessionConfig` / rethrowing validation errors (`CallbackRejectedError`). `PluginLoaderService` and
+//      `EngineFactory` await `PluginStorageService.whenHydrated()` before boot scan/reconciliation.
+//   2. NUL-byte (`U+0000`) rejection: `validatePluginManifest` rejects NUL characters in `manifest.json`,
+//      `parsePluginPackage` rejects NUL bytes in archive entry paths, and `PluginStorageService` rejects
+//      NUL bytes in all PostgreSQL `plugin_registry` writes (`PluginRegistryNulError`) before mutating
+//      in-memory state (legacy `registry.json` import skips NUL-containing entries with a warning).
+//   3. Strict capability authorization and argument validation: `CapabilityDispatcher.assertAuthorized`
+//      checks `CAPABILITY_VERB_PERMISSION` on the manifest synchronously before send dedup or digesting;
+//      `capability-router.ts` and capability facades reject non-string defined `storage.list` `prefix`,
+//      invalid `net.fetch` URL/init (`validatePluginNetInit`: plain object, string `method`, plain
+//      string-record `headers`, string or `Uint8Array` `body`, string `sessionId`), invalid
+//      `conversation.send` envelopes (`validateConversationSendEnvelope`: plain object, required non-empty
+//      string `sessionId`, string optional fields, plain object `source` with optional string
+//      `provider`/`externalConversationId`), and non-plain `mappingKey` objects.
+//   4. Per-plugin `net.fetch` concurrency cap: `MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8` within the global
+//      `MAX_INFLIGHT_FETCHES = 16` cap. Exceeding the per-plugin limit throws
+//      `too many concurrent net.fetch calls for plugin <id> (max 8); retry shortly`.
+//   5. `ctx.storage.set` pre-check: `serializePluginStorageValue` / `estimateMinJsonBytesOrThrow`
+//      rejects binary values (`Buffer`, `ArrayBuffer`, `TypedArray`, `SharedArrayBuffer`, `DataView`) and
+//      boxed primitives (`String`, `Number`, `Boolean`, `BigInt` objects) upfront, separates omitted-property
+//      caps from real JSON bytes, and accounts compact JSON (`JSON.stringify(value)`) bytes against
+//      `PLUGIN_STORAGE_MAX_BYTES`.
+//   6. Sandbox IPC & lifecycle hardening: `PluginWorkerHost` enforces visited-node (50,000), depth (32),
+//      and expanded-byte (4 MiB general; 128 MiB for `net.fetch` and `conversation.send`; `Infinity` bytes
+//      with node/depth bounds for `storage.set`; `max(4 MiB, dispatchedBytes + 4 MiB)` for `hook-result`)
+//      limits on `cap`, `hook-result`, `search-result`, and `webhook-result` headers (counting extra array
+//      properties and `ArrayBuffer` slices). Streaming `computeSendArgsDigest` (10,000 nodes, 32 depth)
+//      bounds webhook send dedup hashing. `worker-hooks.ts` drops `hookOriginStore` (`originHook` on `cap`
+//      is a legacy ignored wire field) and omits `data` from `hook-result` unless a handler returned
+//      non-undefined `data` that modified it. `webhook-result` requires integer `status` in 100..599,
+//      plain string-record `headers`, and string `body` <= 4 MiB (invalid replies resolve
+//      `{ ok: false, status: 502, error: 'malformed webhook-result: ...' }`). Webhook dispatch deadlines use
+//      monotonic `performance.now()`; `dispatchHook` fails fast (`{ continue: true }`) when dead or
+//      terminated; `terminate()`/`handleExit()` drain parked `pacedRoomWaiters` and `pacedTurns`; and
+//      `PluginLifecycle.notifyConfigChange` catches and logs `onConfigChange` rejections.
+//   7. `PluginSearchProvider` and `DeliveryPreflight`: `PluginSearchProvider` bounds raw hits scanned
+//      (`limit` unscoped, `max(limit * 10, 1000)` when `sessionIds` scoped) and whitelists only documented
+//      `SearchResults` / `SearchHit` fields (`pickSearchHit`); `DeliveryPreflight` checks expanded JSON
+//      bounds (`checkExpandedJsonBounds`) before `JSON.stringify`, retrying `shedInlineMedia(..., 0)` if
+//      over `webhook.maxPayloadBytes`.
 // 0.37.0 -> 0.38.0: `IncomingMessage` adds optional `adReferral?: AdReferral` (Baileys only),
 // `plugin-manifest.ts` caps `manifest.id` at 120 characters, `plugin-net.ts` matches `net.allow`
 // entries case-insensitively, and Baileys moves from 7.1.1 to 7.2.0. Hook names, capability
@@ -339,7 +388,7 @@
 //   reported unhealthy, not hung);
 //   32 concurrent capability calls per plugin (the 33rd throws), and at most 64 unanswered ones per worker (the
 //   worker holds the rest, up to 10000, and refuses a send still held after its hook handler returned);
-//   16 concurrent net.fetch calls GLOBALLY — shared across ALL plugins and workers, not per plugin;
+//   8 concurrent net.fetch calls per plugin within the global cap of 16 shared across all plugins and workers;
 //   50 MiB total ctx.storage per plugin, and 184 UTF-8 bytes max per storage key on set() (0.28.0+);
 //   10 MiB net.fetch response body; 256 MB worker heap;
 //   198 log lines / 10 s (the worker drops the rest), 8 KiB per line.
@@ -438,7 +487,8 @@ export interface PluginLogger {
  *   drop a trailing high surrogate, as the key helpers in this repo do.
  * - `list()` with no prefix returns every key in the directory, which in a layout where package files
  *   and state share a directory can include `manifest`/`package`; pass a prefix (the host filters for
- *   you) or re-filter. On a read error `list` resolves `[]` rather than rejecting.
+ *   you) or re-filter. From host 0.39.2 a non-string defined `prefix` rejects (`Plugin storage.list
+ *   prefix must be a string`), while filesystem/DB read errors still resolve `[]` rather than rejecting.
  */
 export interface PluginStorage {
   get<T = unknown>(key: string): Promise<T | null>;
@@ -829,7 +879,9 @@ export interface WebhookRequest {
 /**
  * IGNORED by the host: the ingress pipeline reads only whether your handler resolved or threw. The
  * provider's synchronous reply is computed host-side from `manifest.ingress[].response.ack` (default
- * 202). Kept on the signature so existing handlers still typecheck — do not design against it.
+ * 202). From host 0.39.2 the worker bridge still validates `webhook-result` (`status` integer in
+ * 100..599, plain string-record `headers`, string `body` <= 4 MiB). Kept on the signature so existing
+ * handlers still typecheck; do not design against it.
  */
 export type WebhookResponse = { status?: number; headers?: Record<string, string>; body?: string };
 export type WebhookHandler = (req: WebhookRequest) => Promise<WebhookResponse | void> | WebhookResponse | void;

@@ -8,6 +8,12 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.3.26] - 2026-12-16
+
+### Changed
+
+- Verify compatibility with OpenWA `0.39.2`, bump `testedOpenWAVersion`, and cover per-plugin 8-slot `net.fetch` backpressure in `LibreTranslateClient` tests.
+
 ## [1.3.25] - 2026-12-14
 
 ### Changed

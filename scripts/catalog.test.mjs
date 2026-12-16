@@ -271,3 +271,19 @@ test('ingress manifest rules enforce array and string header fields', () => {
     /signature\.dedupHeader must be a string/,
   );
 });
+
+test('NUL characters in manifest string values or object keys are refused', () => {
+  assert.throws(
+    () => validateManifest('demo', { ...OK, description: 'bad\u0000desc' }),
+    /must not contain NUL characters/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, keywords: ['ok', 'bad\u0000kw'] }),
+    /must not contain NUL characters/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, configSchema: { type: 'object', properties: { ['bad\u0000key']: { type: 'string', title: 'X' } } } }),
+    /must not contain NUL characters/,
+  );
+  assert.doesNotThrow(() => validateManifest('demo', { ...OK, description: 'clean' }));
+});

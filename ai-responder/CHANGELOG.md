@@ -8,6 +8,12 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-16
+
+### Changed
+
+- Verify compatibility with OpenWA `0.39.2`, bump `testedOpenWAVersion`, and note the host per-plugin 8-slot `net.fetch` concurrency cap alongside `MAX_IN_FLIGHT = 8`.
+
 ## [0.1.13] - 2026-12-14
 
 ### Changed

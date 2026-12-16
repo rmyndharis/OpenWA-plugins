@@ -53,8 +53,51 @@ const HOST_PERMISSIONS = new Set([
   'search:provide',
 ]);
 
+// Iterative check matching OpenWA `containsNul` (`src/common/validation/no-nul-character.ts`):
+// PostgreSQL text/varchar columns reject U+0000, so manifest.ts refuses NUL anywhere in manifest.json.
+function containsNul(value) {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (typeof value !== 'object' || value === null) return false;
+  const visited = new WeakSet();
+  const stack = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current === 'string') {
+      if (current.includes('\u0000')) return true;
+      continue;
+    }
+    if (typeof current !== 'object' || current === null) continue;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    if (Array.isArray(current)) {
+      for (let i = current.length - 1; i >= 0; i--) {
+        const item = current[i];
+        if (typeof item === 'string') {
+          if (item.includes('\u0000')) return true;
+        } else if (typeof item === 'object' && item !== null) {
+          stack.push(item);
+        }
+      }
+      continue;
+    }
+    for (const key of Object.keys(current)) {
+      if (key.includes('\u0000')) return true;
+      const entry = current[key];
+      if (typeof entry === 'string') {
+        if (entry.includes('\u0000')) return true;
+      } else if (typeof entry === 'object' && entry !== null) {
+        stack.push(entry);
+      }
+    }
+  }
+  return false;
+}
+
 // Manifest hygiene gates (hard failures) and soft warnings. Keep these aligned with PLUGIN-STANDARD.md.
 export function validateManifest(id, manifest) {
+  if (containsNul(manifest)) {
+    throw new Error(`${id}: manifest.json must not contain NUL characters`);
+  }
   // `id` here is the DIRECTORY name, and it is what every path in this repo is built from — the plugin
   // folder, the zip name, the release tag. `manifest.id` is what the host installs under and what the
   // catalogue publishes. If the two disagree, the download URL points at one plugin and the installed

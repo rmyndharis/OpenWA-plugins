@@ -156,6 +156,7 @@ test('host backpressure does not open the circuit breaker', async () => {
   // the rejections are immediate and therefore consecutive, and five in a row stopped transcription for
   // the whole cooldown.
   assert.equal(isHostBackpressure(new Error('too many concurrent plugin net.fetch calls (max 16); retry shortly')), true);
+  assert.equal(isHostBackpressure(new Error('too many concurrent net.fetch calls for plugin voice-transcription (max 8); retry shortly')), true);
   assert.equal(isHostBackpressure(new Error('capability call rejected: too many concurrent capability calls (limit 32)')), true);
   assert.equal(isHostBackpressure(new Error('ECONNREFUSED 127.0.0.1:7000')), false);
   assert.equal(isHostBackpressure(new Error('STT 500 Internal Server Error')), false);

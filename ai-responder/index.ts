@@ -82,9 +82,9 @@ const SEEN_PER_SESSION = 500;
 
 const HOUR_MS = 60 * 60_000;
 
-// Provider calls open at once. The host allows 16 concurrent `net.fetch` calls across every plugin and
-// refuses the next one, and a model call can hold its slot for the whole timeout, so an unbounded burst
-// would starve the other plugins' requests and fail its own excess calls after claiming them.
+// Provider calls open at once. The host allows 8 concurrent `net.fetch` calls per plugin within a
+// global cap of 16 across all plugins and refuses the next one, and a model call can hold its slot for
+// the whole timeout, so keeping MAX_IN_FLIGHT = 8 matches the per-plugin cap and prevents bursting past it.
 const MAX_IN_FLIGHT = 8;
 
 // Cut to `max` UTF-16 code units without leaving half of a surrogate pair at the end.
