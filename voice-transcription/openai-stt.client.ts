@@ -90,14 +90,14 @@ export class OpenAiSttClient implements SttProvider {
       this.consecutiveFailures = 0;
       return result;
     } catch (err) {
-      // Host backpressure is not a backend failure. The host rejects a fetch past its GLOBAL 16-slot
-      // limit ("too many concurrent plugin net.fetch calls") and a capability call past the per-plugin
-      // in-flight limit ("too many concurrent capability calls"), both instantly and both shared with
-      // every other plugin on the gateway. Counting them opened the breaker on a perfectly healthy
-      // backend: a busy line saturates the pool, the rejections are immediate and therefore
-      // consecutive, and five in a row stopped transcription for the whole cooldown. Matched on the
-      // message because the host throws a plain Error with no code; matched loosely so a reworded
-      // limit still lands here rather than being counted as a backend fault.
+      // Host backpressure is not a backend failure. The host rejects a fetch past its per-plugin 8-slot
+      // limit ("too many concurrent net.fetch calls for plugin <id> (max 8); retry shortly"), its GLOBAL
+      // 16-slot limit ("too many concurrent plugin net.fetch calls"), and a capability call past the
+      // per-plugin in-flight limit ("too many concurrent capability calls"), all instantly. Counting them
+      // opened the breaker on a perfectly healthy backend: a busy line saturates the pool, the rejections
+      // are immediate and therefore consecutive, and five in a row stopped transcription for the whole
+      // cooldown. Matched on the message because the host throws a plain Error with no code; matched
+      // loosely so a reworded limit still lands here rather than being counted as a backend fault.
       if (!isHostBackpressure(err)) {
         this.consecutiveFailures++;
         if (this.consecutiveFailures >= this.failureThreshold) {
