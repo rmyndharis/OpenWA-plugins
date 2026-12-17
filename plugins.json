@@ -2900,7 +2900,7 @@
   {
     "id": "gsheets-logger",
     "name": "Google Sheets Logger",
-    "version": "0.3.27",
+    "version": "0.3.28",
     "type": "extension",
     "status": "stable",
     "description": "Logs WhatsApp message events to a Google Sheet via a service account.",
@@ -2916,11 +2916,11 @@
     ],
     "minOpenWAVersion": "0.7.0",
     "testedOpenWAVersion": "0.39.2",
-    "releasedAt": "2026-12-16",
+    "releasedAt": "2026-12-17",
     "repoPath": "gsheets-logger",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.27/gsheets-logger.zip#sha256=0a7361284c29f29ec2de61cead52bad7f9233cc3b0be9ced32d73b7577a29b6c",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.28/gsheets-logger.zip#sha256=64ad033c095a45230bc81f02d76e374bf2c0f14e5817482719e484a70af3a8c8",
     "permissions": [
       "net:fetch",
       "storage:use"
