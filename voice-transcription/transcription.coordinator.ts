@@ -169,8 +169,8 @@ export class TranscriptionCoordinator {
       let claimed = true;
       if (msg.id) {
         try {
-          claimed = await this.serialize(sessionId, async () => {
-            const seenKey = boundStorageKey(`seen:${sessionId}`);
+          const seenKey = boundStorageKey(`seen:${sessionId}`, '_');
+          claimed = await this.serialize(seenKey, async () => {
             const now = this.now();
             const seen = liveSeen(await store.get(seenKey), now);
             if (seen.some(([id]) => id === msg.id)) return false;
@@ -214,15 +214,15 @@ export class TranscriptionCoordinator {
       // One key per session holding {bucket, count}, not one key per session per HOUR — the hourly keys
       // were never deleted, so they accumulated for the life of the install.
       //
-      // Serialized on the same per-session tail as the claim, because collapsing the hours into ONE key
+      // Serialized per rate key, because collapsing the hours into ONE key
       // turned this into a read-modify-write that the old scheme did not have: two notes straddling an
       // hour boundary wrote different keys before, but now the pre-boundary write can land last and
       // restore the previous bucket, restarting the new hour's count at zero and doubling a cap whose
       // stated job is bounding paid-API spend.
       let withinCap: boolean;
       try {
-        withinCap = await this.serialize(sessionId, async () => {
-          const rateKey = boundStorageKey(`rate:${sessionId}`);
+        const rateKey = boundStorageKey(`rate:${sessionId}`, '_');
+        withinCap = await this.serialize(rateKey, async () => {
           const bucket = Math.floor(this.now() / 3_600_000);
           const rate = await store.get<{ bucket: number; count: number }>(rateKey);
           const count = rate?.bucket === bucket ? rate.count : 0;
@@ -334,7 +334,7 @@ export class TranscriptionCoordinator {
       const keys = (await store.list(prefix)).filter(k => k.startsWith(prefix) && !k.includes(':', prefix.length));
       for (const key of keys) {
         // On the claim's own tail: a rewrite racing a claim would drop the id the claim just added.
-        await this.serialize(key.slice(prefix.length), async () => {
+        await this.serialize(key, async () => {
           const raw = await store.get(key);
           if (raw == null) return;
           const live = liveSeen(raw, this.now());

@@ -568,6 +568,71 @@ test('bounds seen and rate storage keys to <= 184 UTF-8 bytes', async () => {
   assert.equal(keysWritten.length, 2);
 });
 
+test('bounded seen and rate keys survive sweepAllLegacy and expire cleanly in expireSeen', async () => {
+  let now = 1_758_000_000_000;
+  const store = makeStore();
+  const { co } = setup({ store, now: () => now, config: { maxPerHour: 10_000 } });
+  const longUtf8Session = 'sesi-' + 'あ'.repeat(80);
+  assert.ok(Buffer.byteLength(longUtf8Session, 'utf8') > 184);
+
+  await co.handle(longUtf8Session, voiceMsg({ id: 'm-utf8-1' }));
+  const seenKeyBefore = store.keys().find((k) => k.startsWith('seen:'));
+  const rateKeyBefore = store.keys().find((k) => k.startsWith('rate:'));
+  assert.ok(seenKeyBefore, 'bounded seen key should be stored');
+  assert.ok(rateKeyBefore, 'bounded rate key should be stored');
+
+  await co.sweepAllLegacy();
+  assert.ok(store.keys().includes(seenKeyBefore), 'bounded seen key must survive sweepAllLegacy');
+  assert.ok(store.keys().includes(rateKeyBefore), 'bounded rate key must survive sweepAllLegacy');
+
+  now += 3 * DAY + 1;
+  await co.expireSeen();
+  assert.ok(!store.keys().includes(seenKeyBefore), 'bounded seen key should be removed after TTL');
+  assert.ok(store.keys().includes(rateKeyBefore), 'bounded rate key must remain after expireSeen');
+});
+
+test('expireSeen and handle serialize on hashed seen keys without dropping concurrent claims', async () => {
+  const now = 1_758_000_000_000;
+  const inner = makeStore();
+  const tick = () => new Promise((r) => setTimeout(r, 2));
+  const slow: KvStore & { keys(): string[] } = {
+    get: async <T>(k: string) => {
+      await tick();
+      return inner.get<T>(k);
+    },
+    set: async (k, v) => {
+      await tick();
+      return inner.set(k, v);
+    },
+    delete: async (k) => {
+      await tick();
+      return inner.delete(k);
+    },
+    list: (p) => inner.list(p),
+    keys: () => inner.keys(),
+  };
+  const { co } = setup({ store: slow, now: () => now, config: { maxPerHour: 10_000 } });
+  const longUtf8Session = 'sesi-' + 'あ'.repeat(80);
+  await co.handle(longUtf8Session, voiceMsg({ id: 'm-initial' }));
+  const seenKey = slow.keys().find((k) => k.startsWith('seen:'));
+  assert.ok(seenKey);
+
+  // Make the existing entry expired so expireSeen deletes it while handle claims m-concurrent.
+  await inner.set(seenKey, [['m-expired', now - 4 * DAY]]);
+
+  await Promise.all([
+    co.expireSeen(),
+    co.handle(longUtf8Session, voiceMsg({ id: 'm-concurrent' })),
+  ]);
+
+  const seen = (await inner.get<Array<[string, number]>>(seenKey)) ?? [];
+  assert.deepEqual(
+    seen.map(([id]) => id),
+    ['m-concurrent'],
+    'concurrent expireSeen must not delete or overwrite a claim on the same hashed seen key',
+  );
+});
+
 test('handles empty msg.id without poisoning seen or quoting empty id, and blocks group JIDs on chatDelivery=self', async () => {
   const { co, provider, chatSends } = setup({ chatDelivery: 'reply', noDelivery: true });
   await co.handle('s1', voiceMsg({ id: '' }));

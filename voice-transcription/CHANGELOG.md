@@ -6,6 +6,13 @@ All notable changes to the Voice Note Transcription plugin are documented here. 
 
 ## [Unreleased]
 
+## [1.3.17] - 2026-12-17
+
+### Fixed
+
+- Use `_` instead of `:` when hashing oversized `seen:` and `rate:` storage keys so `sweepAllLegacy()` no longer deletes bounded session keys and `expireSeen()` reaches them.
+- Serialize `handle()` and `expireSeen()` on the exact bounded storage key so concurrent claim and expiry operations stay ordered even when session keys are hashed.
+
 ## [1.3.16] - 2026-12-16
 
 ### Changed

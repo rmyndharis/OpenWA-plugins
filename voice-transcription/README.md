@@ -14,8 +14,8 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `voice-transcription` |
-| **Version** | 1.3.16 |
-| **Released** | 2026-12-16 |
+| **Version** | 1.3.17 |
+| **Released** | 2026-12-17 |
 | **Status** | beta |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
