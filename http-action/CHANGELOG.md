@@ -5,6 +5,12 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-17
+
+### Changed
+
+- Verify compatibility with OpenWA `0.40.0` and bump `testedOpenWAVersion`.
+
 ## [0.2.28] - 2026-12-16
 
 ### Changed

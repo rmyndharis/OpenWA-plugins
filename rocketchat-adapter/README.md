@@ -13,13 +13,13 @@ Development preview of a text-only bridge between direct WhatsApp conversations 
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `rocketchat-adapter` |
-| **Version** | 0.1.8 |
-| **Released** | 2026-12-16 |
+| **Version** | 0.1.9 |
+| **Released** | 2026-12-17 |
 | **Status** | development |
 | **Author** | yederlv |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.30.0 (tested 0.39.2) |
+| **Requires OpenWA** | ≥ 0.30.0 (tested 0.40.0) |
 | **Keywords** | rocketchat, omnichannel, whatsapp, helpdesk |
 | **Repository** | [OpenWA-plugins/rocketchat-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/rocketchat-adapter) |
 <!-- END DETAILS -->
