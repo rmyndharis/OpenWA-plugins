@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import GSheetsLogger, { parseConfig, flushBuffer } from './index.ts';
+import GSheetsLogger, { parseConfig, flushBuffer, decodeRows } from './index.ts';
 
 const validSa = JSON.stringify({ client_email: 'a@b.iam.gserviceaccount.com', private_key: 'KEY' });
 
@@ -93,7 +93,7 @@ test('onDisable awaits an in-flight failing flush and persists the restored rows
   };
   harness.client = { appendRows: async (): Promise<void> => { await appendGate; throw new Error('sheets 500'); } };
   harness.ctx = {
-    storage: { set: async (_key: string, value: { rows: string[][] }): Promise<void> => { setCalls.push(value.rows.map((r) => [...r])); } },
+    storage: { set: async (_key: string, value: { rows: unknown }): Promise<void> => { setCalls.push(decodeRows(value.rows)); } },
     logger: { error: (): void => {}, warn: (): void => {} },
   };
   harness.buffer = [['a'], ['b']];
@@ -287,7 +287,7 @@ test('rows buffered for the old spreadsheet never cross into the new one', async
   assert.ok(warns.some((w) => /2 row/.test(w)), `the operator must be told, got ${JSON.stringify(warns)}`);
   const parked = Object.entries(stored).find(([k]) => k.includes('undelivered'));
   assert.ok(parked, `the rows must be kept somewhere, stored keys: ${Object.keys(stored)}`);
-  assert.deepEqual((parked?.[1] as { rows: unknown }).rows, [['old-row-1'], ['old-row-2']]);
+  assert.deepEqual(decodeRows((parked?.[1] as { rows: unknown }).rows), [['old-row-1'], ['old-row-2']]);
 });
 
 test('a config change that keeps the same sheet and credentials retains the rows for the timer', async () => {
@@ -388,7 +388,7 @@ test(`${shutdown} restart after failed parking keeps old rows away from the new 
     rejectParking = false;
     await third.onEnable(ctx as never);
     assert.deepEqual((third as unknown as { buffer: string[][] }).buffer, []);
-    assert.deepEqual((stored['buffer:undelivered'] as { rows: unknown }).rows, [['private old row']]);
+    assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows: unknown }).rows), [['private old row']]);
   } finally {
     await Promise.all([first.onUnload(), second.onUnload(), third.onUnload()]);
   }
@@ -459,7 +459,7 @@ test('overlapping config changes leave the latest requested destination active',
     await Promise.all([first, second]);
     assert.equal((harness.client as { spreadsheetId: string }).spreadsheetId, 'C');
     assert.deepEqual(harness.buffer, []);
-    assert.deepEqual((stored['buffer:undelivered'] as { rows: unknown }).rows, [['old row'], ['arrived during parking']]);
+    assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows: unknown }).rows), [['old row'], ['arrived during parking']]);
   } finally {
     release();
     await logger.onUnload();
@@ -715,8 +715,8 @@ test('parked rows older than 30 days are deleted on enable; parked rows without 
   const before = Date.now();
   await second.onEnable(storedCtx(legacy) as never);
   await second.onUnload();
-  const parked = legacy['buffer:undelivered'] as { parkedAt: number; rows: string[][] };
-  assert.deepEqual(parked.rows, [['parked']]);
+  const parked = legacy['buffer:undelivered'] as { parkedAt: number; rows: unknown[] };
+  assert.deepEqual(decodeRows(parked.rows), [['parked']]);
   assert.ok(parked.parkedAt >= before);
 });
 
@@ -734,5 +734,171 @@ test('parked rows that pass 30 days while the plugin runs are deleted within the
   assert.equal(stored['buffer:undelivered'], undefined);
   assert.match(warns.join('\n'), /deleted 1 parked row\(s\) stored more than 30 days ago/);
   await logger.onUnload();
+});
+
+function countNodes(value: unknown): number {
+  if (value === null || typeof value !== 'object') return 1;
+  if (Array.isArray(value)) return 1 + value.reduce((sum: number, item) => sum + countNodes(item), 0);
+  return 1 + Object.values(value).reduce((sum: number, item) => sum + countNodes(item), 0);
+}
+
+function cappedCtx(stored: Record<string, unknown>, maxNodes = 50_000, warns: string[] = [], errors: string[] = []) {
+  return {
+    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa },
+    storage: {
+      get: async (key: string) => structuredClone(stored[key] ?? null),
+      set: async (key: string, value: unknown) => {
+        if (countNodes(value) > maxNodes) {
+          throw new Error(`capability arguments rejected: expanded node count exceeds ${maxNodes}`);
+        }
+        stored[key] = structuredClone(value);
+      },
+      delete: async (key: string) => { delete stored[key]; },
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: {
+      log() {},
+      warn: (m: string) => void warns.push(m),
+      error: (m: string) => void errors.push(m),
+    },
+    registerHook() {},
+  };
+}
+
+const make14ColRow = (i: number): string[] => [
+  '2026-12-17T00:00:00.000Z',
+  'default',
+  'message:received',
+  'in',
+  `1234567890-${i}@c.us`,
+  `1234567890-${i}@c.us`,
+  'me@c.us',
+  `Sender ${i}`,
+  'false',
+  'text',
+  `Message body ${i}`,
+  `MSG-${i}`,
+  '',
+  '',
+];
+
+test('a 5,000-row buffer persists at disable under a 50,000-node storage cap and restores identically', async () => {
+  const stored: Record<string, unknown> = {};
+  const errors: string[] = [];
+  const rows = Array.from({ length: 5_000 }, (_, i) => make14ColRow(i));
+
+  const first = new GSheetsLogger();
+  await first.onEnable(cappedCtx(stored, 50_000, [], errors) as never);
+  const harness = first as unknown as { client: unknown; buffer: string[][] };
+  harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
+  harness.buffer = rows.map((r) => [...r]);
+  await first.onDisable();
+
+  assert.deepEqual(
+    errors.filter((e) => !e.includes('flush failed')),
+    [],
+    `unexpected disable error: ${JSON.stringify(errors)}`,
+  );
+  assert.ok(stored.buffer, 'buffer must be persisted under 50,000-node cap');
+
+  const second = new GSheetsLogger();
+  await second.onEnable(cappedCtx(stored, 50_000) as never);
+  await second.onUnload();
+  assert.deepEqual((second as unknown as { buffer: string[][] }).buffer, rows);
+});
+
+test('checkParked rewrites a 5,000-row legacy bare buffer:undelivered array under a 50,000-node storage cap', async () => {
+  const rows = Array.from({ length: 5_000 }, (_, i) => make14ColRow(i));
+  const stored: Record<string, unknown> = { 'buffer:undelivered': rows.map((r) => [...r]) };
+
+  const logger = new GSheetsLogger();
+  await logger.onEnable(cappedCtx(stored, 50_000) as never);
+  await logger.onUnload();
+
+  const parked = stored['buffer:undelivered'] as { parkedAt?: number; rows?: unknown[] } | undefined;
+  assert.equal(typeof parked?.parkedAt, 'number');
+  assert.deepEqual(decodeRows(parked?.rows), rows);
+});
+
+test('restore accepts bare string[][], object string[][], object string[], and mixed arrays with malformed count', async () => {
+  const r1 = make14ColRow(1);
+  const r2 = make14ColRow(2);
+
+  const shapes: Array<{ stored: unknown; expected: string[][] }> = [
+    { stored: [r1, r2], expected: [r1, r2] },
+    { stored: { target: targetFor('SAME'), rows: [r1, r2], savedAt: Date.now() }, expected: [r1, r2] },
+    {
+      stored: { target: targetFor('SAME'), rows: [JSON.stringify(r1), JSON.stringify(r2)], savedAt: Date.now() },
+      expected: [r1, r2],
+    },
+  ];
+
+  for (const { stored, expected } of shapes) {
+    const warns: string[] = [];
+    const logger = new GSheetsLogger();
+    await logger.onEnable(storedCtx({ buffer: stored }, warns) as never);
+    await logger.onUnload();
+    assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, expected);
+    assert.deepEqual(warns, []);
+  }
+
+  const warns: string[] = [];
+  const mixed = {
+    target: targetFor('SAME'),
+    rows: [JSON.stringify(r1), r2, 'not-json', '{"a":1}', '[123]', null, [42]],
+    savedAt: Date.now(),
+  };
+  const logger = new GSheetsLogger();
+  await logger.onEnable(storedCtx({ buffer: mixed }, warns) as never);
+  await logger.onUnload();
+  assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, [r1, r2]);
+  assert.equal(warns.length, 1);
+  assert.match(warns[0], /5 malformed/);
+});
+
+test("keeps the first destination change's parked rows through a second change", async () => {
+  const stored: Record<string, unknown> = {};
+  const ctx = {
+    config: { spreadsheetId: 'T1', serviceAccountJson: validSa },
+    storage: {
+      get: async (key: string) => structuredClone(stored[key] ?? null),
+      set: async (key: string, value: unknown) => {
+        if (countNodes(value) > 50_000) {
+          throw new Error('capability arguments rejected: expanded node count exceeds 50000');
+        }
+        stored[key] = structuredClone(value);
+      },
+      delete: async (key: string) => { delete stored[key]; },
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn() {}, error() {} },
+    registerHook() {},
+  };
+
+  const r1 = [make14ColRow(1), make14ColRow(2)];
+  const r2 = [make14ColRow(3), make14ColRow(4)];
+
+  const logger = new GSheetsLogger();
+  await logger.onEnable(ctx as never);
+  const harness = logger as unknown as { client: unknown; buffer: string[][] };
+  harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
+  harness.buffer = r1.map((r) => [...r]);
+
+  // First destination change T1 -> T2 parks R1.
+  ctx.config = { spreadsheetId: 'T2', serviceAccountJson: validSa };
+  await logger.onConfigChange(ctx as never, ctx.config);
+  assert.deepEqual(harness.buffer, []);
+
+  // Buffer R2 under T2 (Sheets still down), then change T2 -> T3.
+  harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
+  harness.buffer = r2.map((r) => [...r]);
+  ctx.config = { spreadsheetId: 'T3', serviceAccountJson: validSa };
+  await logger.onConfigChange(ctx as never, ctx.config);
+  await logger.onUnload();
+
+  const parked = stored['buffer:undelivered'] as { rows?: unknown[] } | undefined;
+  assert.ok(Array.isArray(parked?.rows));
+  assert.ok(parked.rows.every((row) => typeof row === 'string'), 'parked rows must be stored as JSON strings');
+  assert.deepEqual(decodeRows(parked.rows), [...r1, ...r2]);
 });
 

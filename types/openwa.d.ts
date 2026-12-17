@@ -46,9 +46,11 @@
 //      boxed primitives (`String`, `Number`, `Boolean`, `BigInt` objects) upfront, separates omitted-property
 //      caps from real JSON bytes, and accounts compact JSON (`JSON.stringify(value)`) bytes against
 //      `PLUGIN_STORAGE_MAX_BYTES`.
-//   6. Sandbox IPC & lifecycle hardening: `PluginWorkerHost` enforces visited-node (50,000), depth (32),
-//      and expanded-byte (4 MiB general; 128 MiB for `net.fetch` and `conversation.send`; `Infinity` bytes
-//      with node/depth bounds for `storage.set`; `max(4 MiB, dispatchedBytes + 4 MiB)` for `hook-result`)
+//   6. Sandbox IPC & lifecycle hardening: `PluginWorkerHost` enforces visited-node (50,000, counting each
+//      primitive/array/object with object keys free and shared references counted on each visit), depth
+//      (32), and expanded-byte (4 MiB general; 128 MiB for `net.fetch` and `conversation.send`; `Infinity`
+//      bytes with the 50,000-node and depth-32 bounds for `storage.set`; `max(4 MiB, dispatchedBytes + 4 MiB)`
+//      for `hook-result`)
 //      limits on `cap`, `hook-result`, `search-result`, and `webhook-result` headers (counting extra array
 //      properties and `ArrayBuffer` slices). Streaming `computeSendArgsDigest` (10,000 nodes, 32 depth)
 //      bounds webhook send dedup hashing. `worker-hooks.ts` drops `hookOriginStore` (`originHook` on `cap`
@@ -489,6 +491,11 @@ export interface PluginLogger {
  *   and state share a directory can include `manifest`/`package`; pass a prefix (the host filters for
  *   you) or re-filter. From host 0.39.2 a non-string defined `prefix` rejects (`Plugin storage.list
  *   prefix must be a string`), while filesystem/DB read errors still resolve `[]` rather than rejecting.
+ * - From host 0.39.2 `set` is also bounded by the sandbox IPC argument check: at most 50,000 expanded
+ *   values and nesting depth 32, counting every primitive, array, or object as one value (object keys
+ *   are free, and a shared reference counts each time it is visited; exceeding the limit rejects with
+ *   `capability arguments rejected: ...`). Store bulk tabular data such as buffered rows as JSON-encoded
+ *   strings rather than nested arrays of cells so large backlogs stay inside the 50,000-value limit.
  */
 export interface PluginStorage {
   get<T = unknown>(key: string): Promise<T | null>;

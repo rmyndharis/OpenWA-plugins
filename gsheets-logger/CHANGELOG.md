@@ -8,6 +8,14 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-17
+
+### Fixed
+
+- Store buffered and parked rows as one JSON string per row (`rows: string[]`) instead of nested arrays of cells (`rows: string[][]`). Under OpenWA 0.39.2's 50,000-value limit on `ctx.storage.set`, nested arrays failed once more than 3,332 rows were buffered (and `parkBuffer` / `onDisable` dropped backlogs); compact row strings keep all 5,000 rows around 5,006 values.
+- Decode legacy bare `string[][]`, `{ rows: string[][] }`, and compact `{ rows: string[] }` shapes on every storage read, including `parkBuffer`'s merge of `buffer:undelivered`, so consecutive destination changes keep earlier parked rows without double-encoding.
+- Downgrade note: rolling back to `0.3.27` or earlier while rows are saved in the new `rows: string[]` shape causes the older version to discard those rows as malformed on enable.
+
 ## [0.3.27] - 2026-12-16
 
 ### Changed

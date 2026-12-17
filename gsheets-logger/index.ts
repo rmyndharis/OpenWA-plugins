@@ -150,6 +150,33 @@ function targetOf(config: LoggerConfig, sa: ServiceAccount): string {
   return createHash('sha256').update([config.spreadsheetId, sa.client_email, sa.private_key].join('\u0000')).digest('hex');
 }
 
+// Each row is stored as one JSON string (`rows: string[]`) so 5,000 rows of 14 cells stay around
+// 5,006 expanded values on `ctx.storage.set` instead of ~75,000 (OpenWA 0.39.2 refuses capability
+// arguments above 50,000 values). Legacy `string[][]` arrays are decoded on read; rows that are
+// already strings are left as-is on write so a second park never double-encodes them.
+export function decodeRows(rows: unknown): string[][] {
+  if (!Array.isArray(rows)) return [];
+  const out: string[][] = [];
+  for (const entry of rows) {
+    let row: unknown = entry;
+    if (typeof row === 'string') {
+      try {
+        row = JSON.parse(row);
+      } catch {
+        continue;
+      }
+    }
+    if (Array.isArray(row) && row.every((cell) => typeof cell === 'string')) {
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+export function encodeRows(rows: unknown[]): unknown[] {
+  return rows.map((row) => (Array.isArray(row) ? JSON.stringify(row) : row));
+}
+
 export default class GSheetsLogger implements IPlugin {
   private buffer: string[][] = [];
   private client: SheetsClient | null = null;
@@ -180,14 +207,14 @@ export default class GSheetsLogger implements IPlugin {
     // an older version, would otherwise stay oversized until the next message arrived.
     await this.checkParked(ctx);
 
-    const restored = await ctx.storage.get<string[][] | { target: string; rows: unknown[]; savedAt?: number }>(BUFFER_KEY);
+    const restored = await ctx.storage.get<unknown[] | { target?: string; rows?: unknown[]; savedAt?: number }>(BUFFER_KEY);
     // Legacy arrays belong to the configured target; newer buffers carry a credential-free fingerprint.
     const rows = Array.isArray(restored) ? restored : restored?.rows;
     if (Array.isArray(rows) && !Array.isArray(restored) && storedTooLong(restored?.savedAt)) {
       ctx.logger.warn(`gsheets-logger: deleted ${rows.length} undelivered row(s) stored more than 30 days ago`);
       await ctx.storage.delete(BUFFER_KEY);
     } else if (Array.isArray(rows)) {
-      this.buffer = rows.filter((row): row is string[] => Array.isArray(row) && row.every((cell) => typeof cell === 'string'));
+      this.buffer = decodeRows(rows);
       const malformed = rows.length - this.buffer.length;
       const capped = capBuffer(this.buffer, MAX_BUFFER, MAX_BUFFER_CHARS);
       // Once, on enable, and only when something was actually lost. This plugin exists to produce a
@@ -199,14 +226,14 @@ export default class GSheetsLogger implements IPlugin {
       if (Array.isArray(restored) || typeof restored?.savedAt !== 'number') {
         // Checkpoint the legacy destination before any config update or abrupt restart can change it, and
         // date rows stored before rows carried one: their age starts now.
-        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: this.buffer, savedAt: Date.now() });
+        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
       }
       if (!Array.isArray(restored) && restored?.target !== this.target) {
         const nextTarget = this.target;
         this.target = typeof restored?.target === 'string' ? restored.target : '';
         await this.parkBuffer(ctx);
         this.target = nextTarget;
-        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: this.buffer, savedAt: Date.now() });
+        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
       }
     }
 
@@ -256,10 +283,10 @@ export default class GSheetsLogger implements IPlugin {
 
   // Parked rows are never sent; they stay for an operator to recover, under the same age limit.
   private async checkParked(ctx: PluginContext): Promise<void> {
-    const parked = await ctx.storage.get<string[][] | { parkedAt?: number; rows?: unknown[] }>(UNDELIVERED_KEY);
+    const parked = await ctx.storage.get<unknown[] | { parkedAt?: number; rows?: unknown[] }>(UNDELIVERED_KEY);
     if (Array.isArray(parked)) {
       // Parked before rows carried a date: their age starts now.
-      await ctx.storage.set(UNDELIVERED_KEY, { parkedAt: Date.now(), rows: parked });
+      await ctx.storage.set(UNDELIVERED_KEY, { parkedAt: Date.now(), rows: encodeRows(parked) });
     } else if (parked && storedTooLong(parked.parkedAt)) {
       ctx.logger.warn(`gsheets-logger: deleted ${parked.rows?.length ?? 0} parked row(s) stored more than 30 days ago`);
       await ctx.storage.delete(UNDELIVERED_KEY);
@@ -272,11 +299,11 @@ export default class GSheetsLogger implements IPlugin {
       const undeliveredCount = this.buffer.length;
       try {
         await flushBuffer(this.buffer, async undelivered => {
-          const existing = await ctx.storage.get<string[][] | { rows?: string[][] }>(UNDELIVERED_KEY);
-          const earlier = Array.isArray(existing) ? existing : existing?.rows;
-          const kept = [...(Array.isArray(earlier) ? earlier : []), ...undelivered];
+          const existing = await ctx.storage.get<unknown[] | { rows?: unknown }>(UNDELIVERED_KEY);
+          const earlier = decodeRows(Array.isArray(existing) ? existing : existing?.rows);
+          const kept = [...earlier, ...undelivered];
           const evicted = capBuffer(kept, MAX_BUFFER, MAX_BUFFER_CHARS);
-          await ctx.storage.set(UNDELIVERED_KEY, { parkedAt: Date.now(), rows: kept });
+          await ctx.storage.set(UNDELIVERED_KEY, { parkedAt: Date.now(), rows: encodeRows(kept) });
           ctx.logger.warn(
             `gsheets-logger: ${undelivered.length} row(s) were still undelivered at a spreadsheet or ` +
               `credential change; parked under "${UNDELIVERED_KEY}" rather than sent to the new sheet` +
@@ -300,10 +327,10 @@ export default class GSheetsLogger implements IPlugin {
       if (this.buffer.length === 0 && this.ctx?.storage.delete) {
         await this.ctx.storage.delete(BUFFER_KEY);
       } else {
-        await this.ctx?.storage.set(BUFFER_KEY, { target: this.target, rows: this.buffer, savedAt: Date.now() });
+        await this.ctx?.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
       }
     } catch (err) {
-      // `set` rejects once the plugin directory would exceed its 50 MiB quota. Nothing here can rescue
+      // `set` can reject on storage quota, IPC argument bounds, or I/O failure. Nothing here can rescue
       // the rows, but an unhandled rejection would both lose them silently and escape onDisable itself.
       this.ctx?.logger.error(`gsheets-logger: could not persist ${this.buffer.length} buffered rows`, err);
     }
@@ -393,7 +420,7 @@ export default class GSheetsLogger implements IPlugin {
           if (this.buffer.length === 0 && this.ctx?.storage.delete) {
             await this.ctx.storage.delete(BUFFER_KEY);
           } else {
-            await this.ctx?.storage.set(BUFFER_KEY, { target: this.target, rows: this.buffer, savedAt: Date.now() });
+            await this.ctx?.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
           }
         } catch (err) {
           this.ctx?.logger.warn(
