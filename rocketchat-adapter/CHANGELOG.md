@@ -7,6 +7,12 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-17
+
+### Changed
+
+- Verify compatibility with OpenWA `0.40.0` and bump `testedOpenWAVersion`.
+
 ## [0.1.8] - 2026-12-16
 
 ### Changed

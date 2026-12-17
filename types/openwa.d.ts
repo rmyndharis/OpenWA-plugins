@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.39.2, verified
+// Last aligned against OpenWA core v0.40.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, conversation-send-facade.ts, plugin-manifest.ts,
 // plugin-storage.service.ts, plugin-lifecycle.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
@@ -17,6 +17,17 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.39.2 -> 0.40.0: no interface member in plugin.interfaces.ts or whatsapp-engine.interface.ts
+// changed for extension plugins (`EngineEventCallbacks.onInboundUnreadable` gained optional internal
+// `account` and `teardown` fields for Baileys teardown recovery). Host runtime behavior a plugin can
+// observe:
+//   1. `ctx.storage.set` expanded argument node budget widened from 50,000 (`MAX_CAP_ARGS_NODES`) to
+//      100,000 (`MAX_STORAGE_SET_ARGS_NODES`), keeping depth 32 and `PLUGIN_STORAGE_MAX_BYTES` while
+//      all other capability verbs stay at 50,000 nodes.
+//   2. `webhook-result` off-shape field handling: an ingress handler returning an out-of-range or
+//      non-integer `status` (defaults to 200), non-string-record or over-budget `headers` (omitted),
+//      or non-string / >4 MiB `body` (omitted) no longer fails an already-handled delivery with 502;
+//      only a throw, timeout, or worker crash fails the delivery.
 // 0.38.0 -> 0.39.2 (spanning 0.39.0 to 0.39.2): no interface member in plugin.interfaces.ts or
 // whatsapp-engine.interface.ts changed. Host runtime, IPC, capability, registry, search, and webhook
 // behavior a plugin can observe:
@@ -492,10 +503,11 @@ export interface PluginLogger {
  *   you) or re-filter. From host 0.39.2 a non-string defined `prefix` rejects (`Plugin storage.list
  *   prefix must be a string`), while filesystem/DB read errors still resolve `[]` rather than rejecting.
  * - From host 0.39.2 `set` is also bounded by the sandbox IPC argument check: at most 50,000 expanded
- *   values and nesting depth 32, counting every primitive, array, or object as one value (object keys
- *   are free, and a shared reference counts each time it is visited; exceeding the limit rejects with
+ *   values on 0.39.2 (widened to 100,000 expanded values from host 0.40.0) and nesting depth 32,
+ *   counting every primitive, array, or object as one value (object keys are free, and a shared
+ *   reference counts each time it is visited; exceeding the limit rejects with
  *   `capability arguments rejected: ...`). Store bulk tabular data such as buffered rows as JSON-encoded
- *   strings rather than nested arrays of cells so large backlogs stay inside the 50,000-value limit.
+ *   strings rather than nested arrays of cells so large backlogs stay well inside both limits.
  */
 export interface PluginStorage {
   get<T = unknown>(key: string): Promise<T | null>;
@@ -886,9 +898,10 @@ export interface WebhookRequest {
 /**
  * IGNORED by the host: the ingress pipeline reads only whether your handler resolved or threw. The
  * provider's synchronous reply is computed host-side from `manifest.ingress[].response.ack` (default
- * 202). From host 0.39.2 the worker bridge still validates `webhook-result` (`status` integer in
- * 100..599, plain string-record `headers`, string `body` <= 4 MiB). Kept on the signature so existing
- * handlers still typecheck; do not design against it.
+ * 202). On host 0.39.2 the worker bridge rejected off-shape `webhook-result` fields with 502; from
+ * host 0.40.0 off-shape `status`, `headers`, or `body` values are ignored (defaulting `status` to 200
+ * and omitting invalid `headers` or `body`) so an already-handled delivery does not fail. Kept on the
+ * signature so existing handlers still typecheck; do not design against it.
  */
 export type WebhookResponse = { status?: number; headers?: Record<string, string>; body?: string };
 export type WebhookHandler = (req: WebhookRequest) => Promise<WebhookResponse | void> | WebhookResponse | void;
