@@ -65,7 +65,7 @@ answers it either. A redelivery of a message already claimed is claimed again an
 Log lines:
 
 - at enable, the plugin version and model;
-- a warning the first time in an hour that a chat hits the per-chat limit (naming the chat id), that a
+- a warning the first time in an hour that a chat hits the per-chat limit, that a
   session hits the per-session cap (naming the session), and that eight provider calls are already
   open;
 - a warning when the config resolved for a session is invalid (the message is skipped);
