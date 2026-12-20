@@ -6,6 +6,12 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.31] - 2026-12-21
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2`, bump `testedOpenWAVersion`, and document OpenWA `0.41.0` built-in automation-rule handover suppression and `INGRESS_RETENTION_DAYS` mapping cleanup.
+
 ## [0.9.30] - 2026-12-17
 
 ### Changed

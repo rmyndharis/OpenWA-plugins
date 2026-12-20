@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `http-action` |
-| **Version** | 0.2.29 |
-| **Released** | 2026-12-17 |
+| **Version** | 0.2.30 |
+| **Released** | 2026-12-21 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.40.0) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
 | **Keywords** | api, rest, automation, connector, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/http-action](https://github.com/rmyndharis/OpenWA-plugins/tree/main/http-action) |
 <!-- END DETAILS -->
@@ -106,7 +106,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.39.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video cannot fire a configured action twice. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video cannot fire a configured action twice. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, the release that introduced both capabilities it relies on
 (`net.allowConfigHosts` and `conversation:send`). Live config edits apply on the next inbound message

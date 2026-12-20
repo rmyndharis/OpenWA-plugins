@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `ai-responder` |
-| **Version** | 0.1.15 |
-| **Released** | 2026-12-17 |
+| **Version** | 0.1.16 |
+| **Released** | 2026-12-21 |
 | **Status** | beta |
 | **Author** | Abhinav Raj |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.40.0) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
 | **Keywords** | ai, openai, llm, auto-reply, chatbot, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/ai-responder](https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder) |
 <!-- END DETAILS -->
@@ -130,7 +130,7 @@ calls are already open.
 
 ## Compatibility
 
-Checked against the OpenWA v0.39.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video does not trigger a duplicate model call. The plugin bounds concurrent provider requests to 8 (`MAX_IN_FLIGHT = 8`), matching OpenWA 0.39.2's per-plugin 8-slot `net.fetch` cap within the global 16-slot pool. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video does not trigger a duplicate model call. The plugin bounds concurrent provider requests to 8 (`MAX_IN_FLIGHT = 8`), matching OpenWA 0.39.2's per-plugin 8-slot `net.fetch` cap within the global 16-slot pool. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` host through
 `net.allowConfigHosts`. Status is beta: it has not yet been smoke-tested on a live gateway.

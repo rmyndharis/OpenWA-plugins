@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.30 |
-| **Released** | 2026-12-17 |
+| **Version** | 0.9.31 |
+| **Released** | 2026-12-21 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.40.0) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.41.2) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -168,7 +168,7 @@ instance id or route — so re-copy the ingress URL from the mint response.
 
 ## Compatibility
 
-Checked against the OpenWA v0.39.2 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+Checked against the OpenWA v0.41.2 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
@@ -181,6 +181,9 @@ Checked against the OpenWA v0.39.2 worker runtime with isolated services. A webh
   `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`. On OpenWA
   0.38.0+ (Baileys), outbound image attachments that are SVG or exceed 50M pixels are also refused with
   `400` before writing to the socket.
+- **From OpenWA 0.41.0, agent handover also silences OpenWA's built-in automation rules.** While a chat is
+  in `human` or `closed` handover, `AutomationRulesService` skips built-in auto-replies without consuming
+  their cooldown, and resumes when the chat returns to `bot`.
 - **Wildcard instance isolation from OpenWA 0.38.0.** When any enabled wildcard (`*`) instance exists, the
   host withholds base `plugin.config` from concrete instances (and from wildcard instances when more than
   one enabled wildcard exists) during ingress dispatch and `allowConfigHosts` resolution, and retracts both
@@ -330,10 +333,12 @@ inbox id they belong to, never the API token.
 For each chat it links, the plugin also has OpenWA keep a row in the host's conversation-mapping table
 (`ctx.mappings`): the session id, the chat id, the Chatwoot conversation and the chat's handover state,
 which the plugin sets through `ctx.handover`. That row is OpenWA's data, not plugin storage. The plugin
-cannot delete it, and OpenWA keeps it when its instance is removed or its session deleted. From OpenWA
-0.36.0, uninstalling the plugin deletes its rows. Earlier hosts keep them (from 0.25.0 uninstalling only
-hands a chat an agent holds back to the bots); to delete rows left that way, install the plugin again and
-uninstall it on 0.36.0 or later.
+cannot delete it; immediate session or instance deletion keeps the row in place for re-pair or
+re-provisioning, and from OpenWA 0.41.0 `IntegrationRetentionService` prunes mappings older than
+`INGRESS_RETENTION_DAYS` (default 90 days) whose session was deleted or whose instance and session binding
+are gone. From OpenWA 0.36.0, uninstalling the plugin deletes its rows immediately. Earlier hosts keep them
+(from 0.25.0 uninstalling only hands a chat an agent holds back to the bots); to delete rows left that way,
+install the plugin again and uninstall it on 0.36.0 or later.
 
 Disabling the plugin keeps everything, and no limit above is applied until it is enabled again. Apart
 from the host's row, all of this is plugin storage.
