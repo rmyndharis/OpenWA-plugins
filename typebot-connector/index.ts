@@ -9,6 +9,28 @@ import { inScope } from './filters.ts';
 // Responder band, late: this plugin auto-starts a flow for every chat it is in scope for, so it is a
 // catch-all brain and should not pre-empt a command or an in-flow menu.
 const HOOK_PRIORITY = 85;
+// Match OpenWA's per-plugin concurrent net.fetch cap (MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8).
+const MAX_CONCURRENT_FETCHES = 8;
+
+function limitConcurrency<TArgs extends unknown[], TRes>(
+  fn: (...args: TArgs) => Promise<TRes>,
+  max = MAX_CONCURRENT_FETCHES,
+): (...args: TArgs) => Promise<TRes> {
+  let inFlight = 0;
+  const queue: Array<() => void> = [];
+  return async (...args: TArgs): Promise<TRes> => {
+    if (inFlight >= max) {
+      await new Promise<void>(resolve => queue.push(resolve));
+    }
+    inFlight++;
+    try {
+      return await fn(...args);
+    } finally {
+      inFlight--;
+      queue.shift()?.();
+    }
+  };
+}
 
 // Read + validate config. Fail-fast on a bad apiHost so a misconfigured plugin never silently no-ops (the
 // host net allowlist only admits an https, credential-free host).
@@ -97,6 +119,9 @@ export default class TypebotConnector implements IPlugin {
     readConfig(ctx.config); // fail fast at enable time
     const lock = new KeyedAsyncLock();
     const store = new SessionStore(ctx.storage, lock);
+    const limitedFetch = limitConcurrency((url: string, init?: Parameters<PluginContext['net']['fetch']>[1]) =>
+      ctx.net.fetch(url, init),
+    );
     // An abandoned row holds a chat id and message ids. The plugin-wide pass runs now and hourly while
     // enabled, so an install that stops receiving messages does not keep them; the timer stops on disable.
     if (this.sweepTimer) clearInterval(this.sweepTimer);
@@ -118,7 +143,7 @@ export default class TypebotConnector implements IPlugin {
           );
           return { continue: true };
         }
-        const client = new TypebotClient(ctx.net.fetch.bind(ctx.net), cfg);
+        const client = new TypebotClient(limitedFetch, cfg);
         // Sweep rows left by contacts who walked away mid-flow. A finished flow clears its own row, so
         // these are the only ones that would otherwise accumulate for the life of the install — and the
         // host (before 0.26.0) stats every stored key on every write, so they tax each later turn. Floated: cleanup must

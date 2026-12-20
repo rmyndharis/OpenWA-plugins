@@ -8,6 +8,11 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [0.3.20] - 2026-12-21
 
+### Fixed
+
+- Cap outbound Typebot fetches at 8 concurrent requests across chats.
+- Restart expired Typebot sessions (HTTP 400 or 404) encountered during file or audio uploads.
+
 ### Changed
 
 - Verify compatibility with OpenWA `0.41.2` and bump `testedOpenWAVersion`.

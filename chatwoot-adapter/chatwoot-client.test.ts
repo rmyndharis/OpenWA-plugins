@@ -186,3 +186,14 @@ test('postMedia on a non-ok response rejects with err.status set (so the 404 map
     (err: Error & { status?: number }) => err.status === 404,
   );
 });
+
+test('searchContact scrubs query strings from rejected fetch errors so phone/JID stays out of healthCheck', async () => {
+  const fn = async (url: string) => {
+    throw new Error(`Plugin chatwoot-adapter may not fetch ${url} - add its host`);
+  };
+  const c = new ChatwootClient(fn, cfg);
+  await assert.rejects(
+    c.searchContact('628123456789@c.us'),
+    (err: Error) => !err.message.includes('628123456789') && err.message.includes('/contacts/search?…'),
+  );
+});

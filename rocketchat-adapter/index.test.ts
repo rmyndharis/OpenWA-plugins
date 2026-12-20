@@ -350,3 +350,40 @@ test('the first timer tick after enable empties a namespace unused for 30 days, 
   await adapter.onDisable();
 });
 
+test('changing a session override destination evicts that session old bridge from timer pumps', async (t) => {
+  const { ctx, fire } = harness();
+  let liveConfig: Record<string, unknown> = { ...ctx.config };
+  Object.defineProperty(ctx, 'config', { get: () => liveConfig, configurable: true });
+  const fetchedUrls: string[] = [];
+  ctx.net.fetch = async (url) => {
+    fetchedUrls.push(url);
+    return { ok: false, status: 503, statusText: 'Service Unavailable', headers: {}, body: '' };
+  };
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const adapter = new Adapter();
+  await adapter.onEnable(ctx);
+
+  // Enqueue one failing message on origin A
+  await fire({
+    data: { id: 'm1', chatId: '15550001111@c.us', from: '15550001111@c.us', to: 'me', body: 'hi', type: 'text', fromMe: false, isGroup: false, timestamp: 1 },
+  });
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  assert.ok(fetchedUrls.some((u) => u.startsWith('https://rocket.example/')));
+
+  // Session switches to origin B; old bridge for session-a is evicted
+  fetchedUrls.length = 0;
+  liveConfig = { ...liveConfig, baseUrl: 'https://rocket-b.example' };
+  await fire({
+    data: { id: 'm2', chatId: '15550001111@c.us', from: '15550001111@c.us', to: 'me', body: 'hi2', type: 'text', fromMe: false, isGroup: false, timestamp: 2 },
+  });
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  assert.ok(fetchedUrls.some((u) => u.startsWith('https://rocket-b.example/')));
+  fetchedUrls.length = 0;
+
+  // Timer tick only pumps origin B, never retired origin A
+  t.mock.timers.tick(60_000);
+  for (let i = 0; i < 10; i++) await new Promise((res) => setImmediate(res));
+  assert.equal(fetchedUrls.some((u) => u.startsWith('https://rocket.example/')), false);
+  await adapter.onDisable();
+});
+

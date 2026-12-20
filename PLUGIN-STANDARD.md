@@ -130,10 +130,10 @@ When both `configUi` and `configSchema` are present, the dashboard prefers the i
 
 A session-scoped plugin (`sessionScoped` ≠ false) may carry per-session config **overrides** on top of
 the base (`'*'`) config. The host resolves them automatically: `ctx.config` is the override
-shallow-merged over the base for the session whose event is firing (the base when there's no override,
-or for a non-session-attributed event). **Read `ctx.config` inside your hook handler** to get the
-right slice; reading it at load/lifecycle time yields the base. No plugin code is needed — the operator
-sets overrides via the dashboard/API.
+deep-merged over the base (plain objects merge recursively; arrays and scalars replace) for the session
+whose event is firing (the base when there's no override, or for a non-session-attributed event).
+**Read `ctx.config` inside your hook handler** to get the right slice; reading it at load/lifecycle
+time yields the base. No plugin code is needed; the operator sets overrides via the dashboard/API.
 
 #### Author requirement: re-resolve config inside the hook
 
@@ -326,7 +326,7 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    at 120 s; 5 s per inline ingress webhook dispatch (or `Math.min(25000, simulateTypingMaxMs + 5000)`,
    default 10 s / max 25 s, for queued ingress webhook dispatch from 0.28.0) and 5 s for `healthCheck`;
    5 s per hook dispatch, after which the host fails **open** with `{ continue: true }` and discards
-   your result; 32 concurrent capability calls per plugin (the 33rd throws, except `storage.*` calls which from 0.38.0 queue FIFO up to 64 total active + unsettled + queued and are evicted on webhook dispatch timeout; from 0.31.0 the worker also holds back calls past 64 unanswered and refuses a send still held after its hook handler returned); 8 concurrent `net.fetch` calls per plugin within the 16 concurrent `net.fetch` calls
+   your result (unless `HOOK_PRE_EGRESS_FAIL_CLOSED=true` is enabled for `message:sending` and `webhook:before`, in which case timeouts and handler errors fail closed); 32 concurrent capability calls per plugin (the 33rd throws, except `storage.*` calls which from 0.38.0 queue FIFO up to 64 total active + unsettled + queued and are evicted on webhook dispatch timeout; from 0.31.0 the worker also holds back calls past 64 unanswered and refuses a send still held after its hook handler returned); 8 concurrent `net.fetch` calls per plugin within the 16 concurrent `net.fetch` calls
    **globally** shared across all plugins and workers (per-plugin overflow throws `too many concurrent net.fetch calls for plugin <id> (max 8); retry shortly`); 50 MiB storage (184 UTF-8 bytes max per storage key on `set` from 0.28.0, and from 0.39.2 binary/boxed-primitive pre-check with compact JSON accounting and strict string `prefix` validation on `storage.list`); 10 MiB
    fetch response body; 198 log lines / 10 s at 8 KiB per line (from 0.31.0 the worker drops the rest itself, and
    counts every level, debug included); plus from 0.39.2 manifest/archive/registry NUL-byte rejection, synchronous `assertVerbPermission` and argument validation on `net.fetch` and `conversation.send`, IPC expanded bounds (50,000 values / depth 32 / 4 MiB general, 128 MiB media, and unlimited IPC bytes with depth 32 and 100,000 values on `ctx.storage.set` from 0.40.0, 50,000 on 0.39.2, counting each value with keys free and shared references counted per visit), off-shape `webhook-result` field filtering from 0.40.0 (validated with 502 on 0.39.2), caught/logged `onConfigChange` rejections, `PluginSearchProvider` hit caps and field whitelisting, `DeliveryPreflight` expanded JSON bounds check, and from 0.41.0 empty worker `execArgv` with `NODE_OPTIONS` stripped, dead/terminated worker guards before `v8.deserialize()` on paced dispatches, strict `/^\d+$/` safe-integer ingress timestamp validation, concrete-scoped `PluginInstance` `allowConfigHosts` on `sessionScoped: false` plugins, and `PluginSearchProvider` `callerScoped` stripping plus anomalous empty-page `total` clamping.
@@ -537,9 +537,10 @@ whether they are signed — is information you want *before* the install, not af
 > the plugin can do nothing. Reading this list as an enforcement guarantee is worse than not
 > publishing it at all — which is why it ships with this paragraph attached.
 
-Size and sha256 are **not** in the catalog — they are release artifacts (GitHub Release notes/assets),
-so the catalog stays deterministic and CI's drift check stays stable. This file is also the data source
-for the OpenWA in-dashboard marketplace, which the Plugins page reads to offer catalog installs
+Package size is **not** in the catalog (it stays a release artifact in GitHub Release notes/assets),
+while each `download` URL pins the archive's SHA-256 digest as a `#sha256=` fragment so OpenWA ≥ 0.20.0
+verifies URL installs in production and CI's drift check stays deterministic. This file is also the data
+source for the OpenWA in-dashboard marketplace, which the Plugins page reads to offer catalog installs
 alongside uploads.
 
 ## Tooling (npm scripts)

@@ -11,6 +11,40 @@ import { drainRetries, RETRY_INTERVAL_MS, MAX_RETRY_ATTEMPTS, MAX_PENDING_RETRIE
 // Observer band. Must run before any responder: a responder returning {continue:false} ends the chain,
 // and at the default priority of 100 this plugin would simply stop seeing claimed messages.
 const HOOK_PRIORITY = 20;
+// Match the host's per-plugin concurrent net.fetch cap (MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8) so bursts
+// across many chats queue locally instead of failing with a concurrency rejection.
+const MAX_CONCURRENT_FETCHES = 8;
+
+function limitConcurrency<TArgs extends unknown[], TRes>(
+  fn: (...args: TArgs) => Promise<TRes>,
+  max = MAX_CONCURRENT_FETCHES,
+): (...args: TArgs) => Promise<TRes> {
+  let inFlight = 0;
+  const queue: Array<() => void> = [];
+  return async (...args: TArgs): Promise<TRes> => {
+    if (inFlight >= max) {
+      await new Promise<void>(resolve => queue.push(resolve));
+    }
+    inFlight++;
+    try {
+      return await fn(...args);
+    } finally {
+      inFlight--;
+      queue.shift()?.();
+    }
+  };
+}
+
+function hasBaseDestinationFields(raw: Record<string, unknown>): boolean {
+  const hasText = (v: unknown) => (typeof v === 'string' ? v.trim().length > 0 : v !== undefined && v !== null);
+  const hasNum = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+  return hasText(raw.baseUrl) || hasText(raw.apiToken) || hasNum(raw.accountId) || hasNum(raw.inboxId);
+}
+
+function isSessionScopeRefusal(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /may not fetch|is not activated for session|not allowed for session/i.test(msg);
+}
 
 interface ChatwootFullConfig {
   baseUrl: string;
@@ -104,10 +138,24 @@ export default class ChatwootAdapter implements IPlugin {
   async onEnable(ctx: PluginContext): Promise<void> {
     this.clearRetryTimer(); // idempotent re-enable: never leak a timer from a prior enable
     this.invalidateConfigs();
-    readConfig(ctx.config); // fail fast on the base config
+    // Allow an empty/default-only base config so multi-tenant installs that configure credentials solely on
+    // concrete session-scoped instances can enable; still fail fast on any partial or malformed base config.
+    if (hasBaseDestinationFields(ctx.config)) {
+      readConfig(ctx.config);
+    }
     const lock = new KeyedAsyncLock();
     const store = new MappingStore(ctx.storage, ctx.mappings);
     this.store = store;
+    const limitedFetch = limitConcurrency(
+      (
+        url: string,
+        init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; sessionId?: string },
+        assertCurrent: () => void,
+      ) => {
+        assertCurrent();
+        return ctx.net.fetch(url, init);
+      },
+    );
     // Shared per-event dependency bag for the inbound and own-send relays (both render into Chatwoot the
     // same way). instanceId = sessionId (a session-scoped instance is 1:1 with its session).
     //
@@ -118,7 +166,16 @@ export default class ChatwootAdapter implements IPlugin {
       const generation = this.configGeneration;
       const destination = destinationIdentity(cfg);
       return () => {
-        const current = sessionId ? this.sessionConfigs.get(sessionId) : readConfig(ctx.config);
+        let current: ChatwootFullConfig | undefined;
+        if (sessionId) {
+          current = this.sessionConfigs.get(sessionId);
+        } else {
+          try {
+            current = readConfig(ctx.config);
+          } catch {
+            current = undefined;
+          }
+        }
         if (generation !== this.configGeneration || !current || destinationIdentity(current) !== destination) {
           throw new Error('Chatwoot destination changed; pending work remains assigned to its original destination');
         }
@@ -135,7 +192,7 @@ export default class ChatwootAdapter implements IPlugin {
       };
       return {
         lock,
-        client: new ChatwootClient((url, init) => { assertCurrent(); return ctx.net.fetch(url, { ...init, sessionId }); }, cfg),
+        client: new ChatwootClient((url, init) => { assertCurrent(); return limitedFetch(url, { ...init, sessionId }, assertCurrent); }, cfg),
         store: store.forDestination(cfg, assertCurrent),
         handover,
         engine: ctx.engine,
@@ -259,6 +316,11 @@ export default class ChatwootAdapter implements IPlugin {
         (sessionId, _chatId, msg) =>
           relayInbound(buildDeps(this.sessionConfigs.get(sessionId)!, sessionId), sessionId, msg, {
             recoverOn404: false,
+          }).catch(err => {
+            // If the host now refuses this session's net allowlist or activation, evict the cached
+            // session config so later drain ticks wait for a fresh dispatch instead of burning retries.
+            if (isSessionScopeRefusal(err)) this.sessionConfigs.delete(sessionId);
+            throw err;
           }),
         MAX_RETRY_ATTEMPTS,
         (sessionId, destination) => {

@@ -117,6 +117,9 @@ test('getPath rejects a prototype key segment', () => {
 test('renderPath rejects a ".." segment (same-origin traversal blocked)', () => {
   assert.throws(() => renderPath('/orders/{{args.0}}', { args: ['..'] }), /traversal|\.\./i);
   assert.throws(() => renderPath('/orders/{{args.0}}', { args: ['../..'] }), /traversal|\.\./i);
+  assert.throws(() => renderPath('/orders/{{args.0}}', { args: ['.'] }), /traversal/i);
+  assert.throws(() => renderPath('/orders/.{{args.0}}', { args: ['.'] }), /traversal/i);
+  assert.throws(() => renderPath('/orders/{{args.0}}.', { args: ['.'] }), /traversal/i);
 });
 
 test('renderPath keeps benign dotted values (version numbers, no "..")', () => {

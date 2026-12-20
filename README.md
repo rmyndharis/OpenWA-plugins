@@ -131,7 +131,7 @@ except `PUT /api/plugins/:id/config/:sessionId`, which a scoped key may call.
 | `POST /api/plugins/:id/disable` | Stop the plugin and unregister its hooks |
 | `POST /api/plugins/:id/update` | Replace an installed plugin in place from a URL, keeping its config and enabled state |
 | `PUT /api/plugins/:id/config` | Update the base config (`{ "config": { ... } }`); fires `onConfigChange` if enabled |
-| `PUT /api/plugins/:id/config/:sessionId` | Set one session's config override, shallow-merged over the base; an empty object clears it |
+| `PUT /api/plugins/:id/config/:sessionId` | Set one session's config override, deep-merged over the base (plain objects merge recursively; arrays and scalars replace); an empty object clears it |
 | `PUT /api/plugins/:id/sessions` | Replace the whole set of sessions a session-scoped plugin is active for |
 | `GET /api/plugins/:id/config-ui` | The plugin's sandboxed-iframe config editor, when it ships one |
 | `DELETE /api/plugins/:id` | Uninstall and remove files (built-ins are protected) |

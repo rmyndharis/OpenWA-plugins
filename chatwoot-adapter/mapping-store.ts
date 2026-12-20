@@ -145,7 +145,7 @@ export class MappingStore {
   // The pre-0.6.0 key: ONE storage file per marker. Still read (see hasSeen) until the last of them has
   // aged out, and still pruned by pruneSeen — never written again.
   private legacySeenKey(kind: 'wa' | 'cw', id: string, scope?: string): string {
-    return this.qualified(scope ? `seen:${scope}:${kind}:${id}` : `seen:${kind}:${id}`);
+    return scope ? `seen:${scope}:${kind}:${id}` : `seen:${kind}:${id}`;
   }
 
   // The logical marker id, scope+kind included so every tenant and both marker kinds share ONE shard
@@ -277,6 +277,11 @@ export class MappingStore {
   // costs no duplicate. A reverse entry with no forward key is inert until then, and points at the
   // chat it always did.
   async link(sessionId: string, chatId: string, instanceId: string, link: ChatLink): Promise<void> {
+    this.assertCurrent();
+    // Mirror into the core mapping table FIRST so a ConversationMappingConflict or inactive-session
+    // rejection fails cleanly before touching any reverse-lookup keys in plugin storage.
+    await this.mappings.upsert({ sessionId, chatId, instanceId }, this.qualified(String(link.conversationId)));
+    this.assertCurrent();
     const rev = { sessionId, chatId };
     await this.writeMapped(this.revKey(sessionId, link.conversationId), rev); // tenant-scoped lookup
     // The unscoped key exists only so mappings written before scoping keep resolving. A Chatwoot
@@ -291,8 +296,6 @@ export class MappingStore {
         await this.writeMapped(legacyKey, { ambiguous: true });
       }
     });
-    this.assertCurrent();
-    await this.mappings.upsert({ sessionId, chatId, instanceId }, this.qualified(String(link.conversationId)));
     await this.writeMapped(this.fwdKey(sessionId, chatId), link); // commit marker, see above
   }
 
@@ -332,6 +335,10 @@ export class MappingStore {
     // from genuinely empty. A flag built on that retires permanently on one transient failure, and the
     // failure it causes is a duplicate message the CUSTOMER sees. The price of not having it is one extra
     // read per not-yet-seen message, against the 43k stat calls per write this release removed.
+    // Legacy per-message `seen:` keys predate destination qualification (<=0.5.7). A destination-scoped
+    // store never wrote those keys and must not spend an extra storage read looking for a prefixed key
+    // that cannot exist.
+    if (this.destination) return false;
     return Boolean(await this.storage.get(this.legacySeenKey(kind, id, scope)));
   }
 

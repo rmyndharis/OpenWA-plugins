@@ -62,7 +62,7 @@ export async function handleTurn(deps: TurnDeps, sessionId: string, source: stri
       }
       let message: ContinueMessage | undefined;
       if (intent.kind === 'file' || intent.kind === 'audio') {
-        let url: string;
+        let url: string | undefined;
         try {
           url = await deps.client.uploadFile(state.sessionId, state.awaiting.blockId, {
             mime: intent.mime,
@@ -70,30 +70,39 @@ export async function handleTurn(deps: TurnDeps, sessionId: string, source: stri
             data: intent.data,
           });
         } catch (e) {
-          deps.log('typebot upload failed', e);
-          await send(deps, sessionId, msg, { type: 'text', text: 'Sorry, that upload failed — please try sending the file again.' });
-          return; // state stays intact so the user can retry
+          if (e instanceof TypebotHttpError && (e.status === 400 || e.status === 404)) {
+            await deps.store.clear(key); // expired session -> restart from the top
+            resp = await deps.client.startChat({ prefilledVariables: prefilled });
+          } else {
+            deps.log('typebot upload failed', e);
+            await send(deps, sessionId, msg, { type: 'text', text: 'Sorry, that upload failed — please try sending the file again.' });
+            return; // state stays intact so the user can retry
+          }
         }
-        // A `file input` block's answer IS the file: Typebot validates message.text as the URL and rejects an
-        // empty text with attachedFileUrls. Text inputs carry captions with attachments; audio clips
-        // use their own message type so Typebot saves the URL in the audio variable.
-        message = intent.kind === 'audio'
-          ? { type: 'audio', url }
-          : state.awaiting.kind === 'file'
-            ? { type: 'text', text: url }
-            : { type: 'text', text: (msg.body ?? '').trim(), attachedFileUrls: [url] };
+        if (resp === undefined && url !== undefined) {
+          // A `file input` block's answer IS the file: Typebot validates message.text as the URL and rejects an
+          // empty text with attachedFileUrls. Text inputs carry captions with attachments; audio clips
+          // use their own message type so Typebot saves the URL in the audio variable.
+          message = intent.kind === 'audio'
+            ? { type: 'audio', url }
+            : state.awaiting.kind === 'file'
+              ? { type: 'text', text: url }
+              : { type: 'text', text: (msg.body ?? '').trim(), attachedFileUrls: [url] };
+        }
       } else if (intent.kind === 'text') {
         message = intent.message;
       }
       // A 'skip' leaves `message` undefined, which is how Typebot skips an optional file step.
-      try {
-        resp = await deps.client.continueChat(state.sessionId, message);
-      } catch (e) {
-        if (e instanceof TypebotHttpError && (e.status === 400 || e.status === 404)) {
-          await deps.store.clear(key); // expired session → restart from the top
-          resp = await deps.client.startChat({ prefilledVariables: prefilled });
-        } else {
-          throw e;
+      if (resp === undefined) {
+        try {
+          resp = await deps.client.continueChat(state.sessionId, message);
+        } catch (e) {
+          if (e instanceof TypebotHttpError && (e.status === 400 || e.status === 404)) {
+            await deps.store.clear(key); // expired session → restart from the top
+            resp = await deps.client.startChat({ prefilledVariables: prefilled });
+          } else {
+            throw e;
+          }
         }
       }
     }

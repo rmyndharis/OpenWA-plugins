@@ -406,8 +406,8 @@ export class TranslationCoordinator {
       });
       return [];
     });
-    const { isAdmin, isController } = await this.authorize(sessionId, msg, state, admins);
     const adminOnly = cmd.name === 'grant' || cmd.name === 'revoke';
+    const { isAdmin, isController } = await this.authorize(sessionId, msg, state, admins, adminOnly);
     if ((adminOnly && !isAdmin) || (!adminOnly && !isController)) {
       // Reply on denial only when the operator opted in (denyReply). Default is silent, so an
       // unauthorized user spamming a restricted command can't amplify replies out of the group.
@@ -483,10 +483,24 @@ export class TranslationCoordinator {
       case 'grant':
       case 'revoke': {
         if (!targetWid) return this.replyError(sessionId, msg, this.targetHelp());
-        const set = new Set(state.delegatedControllers);
-        if (cmd.name === 'grant') set.add(targetWid);
-        else set.delete(targetWid);
-        state.delegatedControllers = [...set];
+        const canonicalTarget = await this.canonicalWid(sessionId, targetWid);
+        const aliases =
+          canonicalTarget && !widEquals(canonicalTarget, targetWid)
+            ? [targetWid, canonicalTarget]
+            : [targetWid];
+        if (cmd.name === 'grant') {
+          const already = state.delegatedControllers.some(c => aliases.some(a => widEquals(c, a)));
+          if (!already) state.delegatedControllers = [...state.delegatedControllers, targetWid];
+        } else {
+          const kept: string[] = [];
+          for (const c of state.delegatedControllers) {
+            if (aliases.some(a => widEquals(c, a))) continue;
+            const canonC = await this.canonicalWid(sessionId, c);
+            if (canonC && aliases.some(a => widEquals(canonC, a))) continue;
+            kept.push(c);
+          }
+          state.delegatedControllers = kept;
+        }
         await this.confirm(
           sessionId,
           msg,
@@ -552,6 +566,7 @@ export class TranslationCoordinator {
     msg: InboundMessage,
     state: GroupState,
     admins: string[],
+    requireAdmin = false,
   ): Promise<{ isAdmin: boolean; isController: boolean }> {
     const decide = (identities: string[]) => {
       const isAdmin = admins.some(a => identities.some(id => widEquals(a, id)));
@@ -562,7 +577,10 @@ export class TranslationCoordinator {
     };
 
     const direct = decide([msg.author]);
-    if (direct.isController) return direct;
+    // Short-circuit only when the direct check already satisfies the required privilege level.
+    // A delegated @lid controller who is also a group admin (listed under @c.us) still needs
+    // canonical resolution when running an admin-only command (/tr grant, /tr revoke).
+    if (direct.isAdmin || (!requireAdmin && direct.isController)) return direct;
 
     const canonical = await this.canonicalWid(sessionId, msg.author);
     if (!canonical || widEquals(canonical, msg.author)) return direct;

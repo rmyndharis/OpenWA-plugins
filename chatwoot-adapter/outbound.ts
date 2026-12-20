@@ -247,14 +247,24 @@ function assigneeChange(evt: ChatwootWebhookMessage): { changed: boolean; assign
   ];
   const conversation = eventConversation(evt);
   if (!attr || typeof attr !== 'object' || Array.isArray(attr)) return { changed: false, assignee: undefined };
+  if (Object.hasOwn(attr, 'current_value')) {
+    const raw = attr.current_value;
+    const valid = typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0;
+    return { changed: raw === null || valid, assignee: valid ? (raw as number) : undefined };
+  }
+  // `current_value` omitted: fall back to `meta.assignee`. A human assignee holds the chat; if a human
+  // was previously assigned (`previous_value > 0`) and `meta.assignee` is now null or a bot, release to bot.
   const metaAssignee = (conversation?.meta ?? evt.meta)?.assignee;
-  const fallbackId =
-    metaAssignee != null && typeof metaAssignee === 'object' && !Array.isArray(metaAssignee) && !isBotAssignee(metaAssignee)
-      ? metaAssignee.id
-      : undefined;
-  const assignee = Object.hasOwn(attr, 'current_value') ? attr.current_value : fallbackId;
-  const valid = typeof assignee === 'number' && Number.isSafeInteger(assignee) && assignee > 0;
-  return { changed: assignee === null || valid, assignee: valid ? assignee as number : undefined };
+  const hasMeta = metaAssignee != null && typeof metaAssignee === 'object' && !Array.isArray(metaAssignee);
+  const metaIsBot = hasMeta && isBotAssignee(metaAssignee);
+  if (metaAssignee === null || metaIsBot) {
+    const prev = (attr as { previous_value?: unknown }).previous_value;
+    const hadHuman = typeof prev === 'number' && Number.isSafeInteger(prev) && prev > 0;
+    return { changed: hadHuman, assignee: undefined };
+  }
+  const fallbackId = hasMeta ? metaAssignee.id : undefined;
+  const valid = typeof fallbackId === 'number' && Number.isSafeInteger(fallbackId) && fallbackId > 0;
+  return { changed: valid, assignee: valid ? (fallbackId as number) : undefined };
 }
 
 function statusChanged(evt: ChatwootWebhookMessage): boolean {

@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, lstatSync } from 'node:fs';
 import { rm, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { createHash } from 'node:crypto';
 import { zipStore } from './scripts/zip-store.mjs';
 import { configUiMember, collectMembers } from './scripts/entry-path.mjs';
@@ -63,6 +63,7 @@ const zipName = `${plugin}.zip`;
 const zipPath = join(root, zipName);
 await rm(zipPath, { force: true });
 const entries = ['manifest.json', 'dist/index.js', 'dist/package.json'];
+let configUiNormalized = null;
 // A configUi plugin ships a static editor bundle the host serves in a sandboxed iframe — include it.
 if (manifest.configUi?.entry) {
   const ui = manifest.configUi.entry;
@@ -72,7 +73,11 @@ if (manifest.configUi?.entry) {
   } catch (e) {
     fail(e.message);
   }
-  if (!existsSync(join(dir, ui))) fail(`configUi.entry "${ui}" not found`);
+  const uiAbs = join(dir, ui);
+  if (!existsSync(uiAbs) || !lstatSync(uiAbs).isFile()) {
+    fail(`configUi.entry "${ui}" must point to an existing regular file`);
+  }
+  configUiNormalized = posix.normalize(String(ui).split('\\').join('/'));
   entries.push(member);
 }
 
@@ -83,11 +88,18 @@ try {
   fail(e.message);
 }
 
-// The archive members are chosen here, not read from the manifest, so a `main` pointing anywhere else
-// produces a package every gate in this repo accepts and the host refuses: it rejects an archive whose
-// `main` is not among its entries, at install, after the release is already tagged and published.
-const mainInZip = join('.', manifest.main).split('\\').join('/');
-if (!result.some((f) => f.name === mainInZip)) {
+if (configUiNormalized && !result.some((f) => f.name === configUiNormalized)) {
+  fail(`configUi.entry "${manifest.configUi.entry}" is not in the package (members: ${result.map((f) => f.name).join(', ')})`);
+}
+
+// Mirror OpenWA's assertMainContained: reject absolute paths, backslashes, and parent escapes, and
+// confirm the normalized entry actually exists among the packed members.
+const rawMain = String(manifest.main);
+const mainNormalized = posix.normalize(rawMain);
+if (posix.isAbsolute(rawMain) || rawMain.includes('\\') || mainNormalized === '..' || mainNormalized.startsWith('../')) {
+  fail(`manifest main "${manifest.main}" must be a relative forward-slash path inside the plugin directory`);
+}
+if (!result.some((f) => f.name === mainNormalized)) {
   fail(`manifest main "${manifest.main}" is not in the package (members: ${result.map((f) => f.name).join(', ')})`);
 }
 

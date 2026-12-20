@@ -142,8 +142,23 @@ export function validateManifest(id, manifest) {
         `it as this repository (got ${JSON.stringify(manifest.homepage)})`,
     );
   }
-  if (manifest.sessionScoped === undefined) {
-    throw new Error(`${id}: manifest.json must declare "sessionScoped" explicitly (true or false)`);
+  if (typeof manifest.sessionScoped !== 'boolean') {
+    throw new Error(`${id}: manifest.json must declare "sessionScoped" explicitly as a boolean (true or false)`);
+  }
+  const assertStringArray = (value, field) => {
+    if (value !== undefined && value !== null && !(Array.isArray(value) && value.every((v) => typeof v === 'string'))) {
+      throw new Error(`${id}: manifest.json "${field}" must be an array of strings`);
+    }
+  };
+  assertStringArray(manifest.permissions, 'permissions');
+  assertStringArray(manifest.sessions, 'sessions');
+  assertStringArray(manifest.hooks, 'hooks');
+  if (manifest.net !== undefined && manifest.net !== null) {
+    if (typeof manifest.net !== 'object' || Array.isArray(manifest.net)) {
+      throw new Error(`${id}: manifest.json "net" must be an object`);
+    }
+    assertStringArray(manifest.net.allow, 'net.allow');
+    assertStringArray(manifest.net.allowConfigHosts, 'net.allowConfigHosts');
   }
   if (manifest.status === 'stable' && !manifest.testedOpenWAVersion) {
     throw new Error(`${id}: status "stable" requires testedOpenWAVersion (the newest host actually smoke-tested)`);
@@ -173,13 +188,34 @@ export function validateManifest(id, manifest) {
     if (!Array.isArray(manifest.ingress)) {
       throw new Error(`${id}: manifest "ingress" must be an array`);
     }
+    const seenRoutes = new Set();
+    const ALLOWED_SCHEMES = new Set(['hmac-sha256', 'shared-secret', 'standard-webhooks', 'none']);
     for (let i = 0; i < manifest.ingress.length; i++) {
       const route = manifest.ingress[i];
       if (!route || typeof route !== 'object' || Array.isArray(route)) {
         throw new Error(`${id}: manifest.ingress[${i}] must be an object`);
       }
+      if (
+        typeof route.route !== 'string' ||
+        route.route.length === 0 ||
+        route.route === '.' ||
+        route.route === '..' ||
+        /[/\\?#%\x00-\x1f\x7f]/.test(route.route)
+      ) {
+        throw new Error(`${id}: manifest.ingress[${i}].route must be a single URL path segment`);
+      }
+      if (seenRoutes.has(route.route)) {
+        throw new Error(`${id}: manifest.ingress[${i}].route "${route.route}" is duplicated`);
+      }
+      seenRoutes.add(route.route);
       if (route.dedupHeader !== undefined && route.dedupHeader !== null && typeof route.dedupHeader !== 'string') {
         throw new Error(`${id}: manifest.ingress[${i}].dedupHeader must be a string`);
+      }
+      if (route.dedupOn !== undefined && route.dedupOn !== 'header' && route.dedupOn !== 'body') {
+        throw new Error(`${id}: manifest.ingress[${i}].dedupOn must be "header" or "body"`);
+      }
+      if (route.dedupBodyMismatchAsNew !== undefined && typeof route.dedupBodyMismatchAsNew !== 'boolean') {
+        throw new Error(`${id}: manifest.ingress[${i}].dedupBodyMismatchAsNew must be a boolean`);
       }
       const convHeader = route.conversationId?.header;
       if (convHeader !== undefined && convHeader !== null && typeof convHeader !== 'string') {
@@ -187,6 +223,15 @@ export function validateManifest(id, manifest) {
       }
       const sig = route.signature;
       if (sig && typeof sig === 'object' && !Array.isArray(sig)) {
+        if (sig.scheme !== undefined && !ALLOWED_SCHEMES.has(sig.scheme)) {
+          throw new Error(`${id}: manifest.ingress[${i}].signature.scheme "${sig.scheme}" is not supported`);
+        }
+        if (sig.encoding !== undefined && sig.encoding !== 'hex' && sig.encoding !== 'base64') {
+          throw new Error(`${id}: manifest.ingress[${i}].signature.encoding must be "hex" or "base64"`);
+        }
+        if (sig.toleranceSec !== undefined && (typeof sig.toleranceSec !== 'number' || !Number.isFinite(sig.toleranceSec) || sig.toleranceSec <= 0)) {
+          throw new Error(`${id}: manifest.ingress[${i}].signature.toleranceSec must be a positive finite number`);
+        }
         const readsHeaders = sig.scheme === 'hmac-sha256' || sig.scheme === 'shared-secret';
         if (readsHeaders && sig.header !== undefined && sig.header !== null && typeof sig.header !== 'string') {
           throw new Error(`${id}: manifest.ingress[${i}].signature.header must be a string`);
@@ -199,6 +244,15 @@ export function validateManifest(id, manifest) {
         }
         if (sig.scheme === 'hmac-sha256' && sig.contentTemplate !== undefined && sig.contentTemplate !== null && typeof sig.contentTemplate !== 'string') {
           throw new Error(`${id}: manifest.ingress[${i}].signature.contentTemplate must be a string`);
+        }
+      }
+      const ack = route.response?.ack;
+      if (ack && typeof ack === 'object' && !Array.isArray(ack)) {
+        if (ack.status !== undefined && (!Number.isInteger(ack.status) || ack.status < 200 || ack.status > 599)) {
+          throw new Error(`${id}: manifest.ingress[${i}].response.ack.status must be an integer between 200 and 599`);
+        }
+        if (ack.body !== undefined && typeof ack.body !== 'string') {
+          throw new Error(`${id}: manifest.ingress[${i}].response.ack.body must be a string`);
         }
       }
     }
@@ -214,6 +268,14 @@ export function validateManifest(id, manifest) {
       `${id}: manifest.json "sdkVersion" must be a string like "1" or "1.2" (got ${JSON.stringify(manifest.sdkVersion)}) — ` +
         `the host's load-time validation treats it as a string; a number throws and fails the whole plugin`,
     );
+  }
+  if (
+    Array.isArray(manifest.ingress) &&
+    manifest.ingress.length > 0 &&
+    manifest.sdkVersion !== undefined &&
+    manifest.sdkVersion.split('.')[0] !== '1'
+  ) {
+    throw new Error(`${id}: manifest.json "sdkVersion" major must be "1" when declaring ingress routes`);
   }
   if (!manifest.i18n || Object.keys(manifest.i18n).length === 0) {
     console.warn(`⚠ ${id}: no i18n block — dashboard shows English only`);
@@ -333,7 +395,8 @@ function catalogTable(entries) {
 function replaceRegion(path, regex, replacement, label) {
   const current = readFileSync(path, 'utf8');
   if (!regex.test(current)) throw new Error(`${path}: missing ${label} markers`);
-  return current.replace(regex, replacement);
+  // Function replacer prevents special `$` sequences (`$$`, `$&`, `$'`) in descriptions from corrupting output.
+  return current.replace(regex, () => replacement);
 }
 
 // Only run when invoked directly. validateManifest is imported by scripts/catalog.test.mjs, and

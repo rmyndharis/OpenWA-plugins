@@ -155,11 +155,7 @@ rebuilt only when the signature changes.
 Commands for one group remain serialized across coordinator rebuilds, so an older command cannot
 overwrite a later command after a configuration update. Different groups can still run concurrently.
 
-**Caveat for multi-backend deployments:** when two sessions point at *different* LibreTranslate
-instances, they share one coordinator slot and clobber each other's circuit-breaker state on every
-message alternation. OpenWA installs a plugin once per gateway (a second install of the same id is
-refused with `409`) and gives separate instances only to plugins with ingress routes, so this plugin has
-no per-session instance: keep one LibreTranslate for all sessions, or run one OpenWA gateway per backend.
+**Per-session backend caching:** sessions pointing at different LibreTranslate instances keep separate cached coordinator slots (up to 64 per-session override slots, LRU-evicted) so their circuit-breaker states do not overwrite each other. OpenWA installs a plugin once per gateway (a second install of the same id is refused with `409`), and per-session overrides on `libretranslateUrl` work out of the box within that cache budget.
 
 **Host overrides and the API key.** From OpenWA 0.26.0 a per-session override that points
 `libretranslateUrl` at another origin than the base config does not inherit the stored
@@ -193,8 +189,9 @@ author under its `@lid` privacy id, the plugin resolves that to the author's pho
 author who resolves to someone outside the admin and delegated-controller lists is still refused. If
 WhatsApp does not return the group's admin list, nobody counts as an admin for that command (delegated
 controllers still do), and `denyReply` decides whether the sender is told. A `/tr` command is claimed
-as soon as it is recognized, so no other plugin answers it even when the lookup is slow. The
-per-call timeout (≤ the host hook budget) and circuit breaker keep a slow backend from stalling the host.
+as soon as it is recognized, so no other plugin answers it even when the lookup is slow. Translations run
+off the hook path, and the per-call timeout (clamped to 500-25000 ms) and circuit breaker keep a slow
+backend from piling up requests.
 
 ### Stored data
 

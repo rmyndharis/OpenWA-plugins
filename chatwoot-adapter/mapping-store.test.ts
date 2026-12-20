@@ -634,3 +634,45 @@ test('expireRetries deletes queued messages past the age limit, whatever their s
   assert.equal(await store.expireRetries(10_000, 5000), 1);
   assert.deepEqual((await store.listRetries()).map(e => e.msg.id), ['new']);
 });
+
+test('link leaves existing reverse mappings untouched when core mappings.upsert rejects with conflict', async () => {
+  const storage = fakeStorage();
+  let rejectSecond = false;
+  const mappings: PluginMappingsCapability = {
+    upsert: async () => {
+      if (rejectSecond) throw new Error('conversation mapping conflict: already bound');
+    },
+    get: async () => null,
+    getByProvider: async () => null,
+  };
+  const store = new MappingStore(storage, mappings);
+  await store.link('sess', 'alice@c.us', 'sess', { conversationId: 55, contactId: 1, sourceId: 'a' });
+  rejectSecond = true;
+  await assert.rejects(
+    store.link('sess', 'alice@lid', 'sess', { conversationId: 55, contactId: 1, sourceId: 'a' }),
+    /conflict/,
+  );
+  assert.deepEqual(await store.getByConversation(55, 'sess'), { sessionId: 'sess', chatId: 'alice@c.us' });
+  assert.deepEqual(await store.getByConversation(55), { sessionId: 'sess', chatId: 'alice@c.us' });
+  assert.equal(await store.getByChat('sess', 'alice@lid'), null);
+});
+
+test('destination-scoped hasSeen skips legacy unscoped storage reads on a bucket miss', async () => {
+  const gets: string[] = [];
+  const inner = fakeStorage();
+  const storage: PluginStorage = {
+    ...inner,
+    get: async <T>(k: string) => {
+      gets.push(k);
+      return inner.get<T>(k);
+    },
+  };
+  const store = new MappingStore(storage, fakeMappings()).forDestination({
+    baseUrl: 'https://chat.example.com',
+    accountId: 3,
+    inboxId: 7,
+  });
+  assert.equal(await store.hasSeen('wa', 'unseen-1', 'sess'), false);
+  assert.equal(gets.length, 1);
+  assert.ok(gets[0].startsWith('seenb:'));
+});

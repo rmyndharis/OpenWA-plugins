@@ -95,3 +95,29 @@ test('a real body still wins over any placeholder', () => {
   // Whitespace is not a body — it would still be a 422.
   assert.equal(placeholderFor(bodyless('unknown', { body: '   ' })), '💬 unknown');
 });
+
+test('a location without coordinates whose body is a base64 thumbnail relays as the location placeholder', async () => {
+  const { relayMessage } = await import('./relay.ts');
+  const { KeyedAsyncLock } = await import('./chat-lock.ts');
+  const posted: string[] = [];
+  const deps = {
+    lock: new KeyedAsyncLock(),
+    client: {
+      postText: async (_conv: number, content: string) => {
+        posted.push(content);
+        return { id: 1 };
+      },
+    },
+    store: { markSeen: async () => {} },
+    relayMedia: false,
+  };
+  const jpegThumb = `/9j/4AAQSkZJRgABAQAAAQABAAD/${'A'.repeat(240)}`;
+  await relayMessage(
+    deps as never,
+    'sess',
+    55,
+    bodyless('location', { body: jpegThumb }),
+    'outgoing',
+  );
+  assert.deepEqual(posted, ['📍 Location']);
+});

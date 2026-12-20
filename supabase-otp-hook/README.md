@@ -172,8 +172,9 @@ Checked against the OpenWA v0.41.2 worker runtime with isolated services. This c
   the `response`/preflight contract (`ctx.registerWebhook`, `webhook:ingress` permission).
 - **A whatsapp-web.js page reload can dead-letter a code.** While WhatsApp Web reloads its page (OpenWA 0.31.0
   answers every send with a 409, "Retry every few seconds: this can last a few minutes.") the send fails at
-  once. With `QUEUE_ENABLED=true` the host then makes three attempts about 15 seconds apart
-  (`INGRESS_MAX_ATTEMPTS`, `INGRESS_RETRY_DELAY_MS`) before it dead-letters the delivery for an operator
+  once. With `QUEUE_ENABLED=true` the host then makes three attempts with exponential backoff starting at
+  5 seconds (5 s then 10 s, about 15 s total span; controlled by `INGRESS_MAX_ATTEMPTS` and
+  `INGRESS_RETRY_DELAY_MS`) before it dead-letters the delivery for an operator
   redrive. For OTP traffic on a whatsapp-web.js session raise those two settings, or use a Baileys session.
 - **Body-keyed ingress dedup** (`dedupOn: "body"`) takes effect from OpenWA 0.23.6. An older host
   ignores the key and keys dedup on `webhook-id`, so a Supabase retry of one hook invocation still

@@ -1424,7 +1424,7 @@
     "repoPath": "chatwoot-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.31/chatwoot-adapter.zip#sha256=be2e0e057045417e386c8c95258be894cd83a96f616ae7a3cff2cd660abcd46a",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.31/chatwoot-adapter.zip#sha256=4bba310498aaa4e5b9ec2ae1d90f2132c560a40fb0298d158cfd07c98ae93a45",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -2386,7 +2386,7 @@
     "repoPath": "group-translate",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/group-translate",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/group-translate-v1.3.28/group-translate.zip#sha256=5d1609c41d315adb399cc9947041c3f9edf7c736b5f30684cefd1cded1c6f631",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/group-translate-v1.3.28/group-translate.zip#sha256=40e45a762fcc7c814b730919fc31c7f4c638360ef30d6f359e1aa5b2b94483a0",
     "permissions": [
       "messages:send",
       "engine:read",
@@ -2419,7 +2419,7 @@
           },
           "timeoutMs": {
             "title": "Tiempo de espera de traducción (ms)",
-            "description": "Tiempo de espera por llamada. Mantenlo en un valor igual o inferior al límite de tiempo de los hooks del host (5000 ms) para que un backend lento no haga que el host continúe sin traducir."
+            "description": "Tiempo de espera por llamada a LibreTranslate en milisegundos (limitado a 500-25000 ms). Las traducciones se ejecutan fuera de la ruta del hook, por lo que valores más altos admiten backends más lentos sin bloquear la entrega de WhatsApp."
           },
           "commandPrefix": {
             "title": "Prefijo de comando"
@@ -2454,7 +2454,7 @@
           },
           "timeoutMs": {
             "title": "Délai de traduction (ms)",
-            "description": "Délai d'expiration par appel. Gardez-le inférieur ou égal au budget du hook de l'hôte (5000 ms) afin qu'un backend lent n'amène pas l'hôte à poursuivre sans traduction."
+            "description": "Délai d'expiration par appel LibreTranslate en millisecondes (borné entre 500 et 25000 ms). Les traductions s'exécutent hors du chemin du hook, afin de tolérer un backend plus lent sans bloquer la livraison WhatsApp."
           },
           "commandPrefix": {
             "title": "Préfixe de commande"
@@ -2489,7 +2489,7 @@
           },
           "timeoutMs": {
             "title": "Timeout di traduzione (ms)",
-            "description": "Timeout per chiamata. Mantienilo pari o inferiore al budget dell'hook dell'host (5000 ms), così un backend lento non costringe l'host a procedere senza traduzione."
+            "description": "Timeout per chiamata a LibreTranslate in millisecondi (compreso tra 500 e 25000 ms). Le traduzioni vengono eseguite fuori dal percorso dell'hook, quindi valori più alti supportano backend più lenti senza bloccare la consegna WhatsApp."
           },
           "commandPrefix": {
             "title": "Prefisso comando"
@@ -2524,7 +2524,7 @@
           },
           "timeoutMs": {
             "title": "مهلة الترجمة (بالميلي ثانية)",
-            "description": "مهلة كل استدعاء. أبقِها عند الميزانية الزمنية للخطاف على الخادم المضيف (5000 ميلي ثانية) أو دونها، حتى لا تتسبب خدمة خلفية بطيئة في أن يتابع الخادم المضيف دون ترجمة."
+            "description": "مهلة كل استدعاء لـ LibreTranslate بالمللي ثانية (ضمن النطاق 500-25000 مللي ثانية). تعمل الترجمات خارج مسار الخطاف، لذا تدعم القيم الأعلى الخوادم الخلفية الأبطأ دون تعطيل تسليم واتساب."
           },
           "commandPrefix": {
             "title": "بادئة الأمر"
@@ -2559,7 +2559,7 @@
           },
           "timeoutMs": {
             "title": "פסק זמן לתרגום (ms)",
-            "description": "פסק זמן לכל קריאה. יש לשמור על ערך השווה לתקציב ה-hook של השרת המארח (5000ms) או נמוך ממנו, כדי ששירות עורפי איטי לא יגרום לשרת המארח להמשיך בלי תרגום."
+            "description": "פסק זמן לכל קריאה ל-LibreTranslate במילישניות (מוגבל ל-500-25000 מ\"ש). התרגומים רצים מחוץ למסלול ה-hook, כך שערכים גבוהים יותר תומכים בשרתים איטיים יותר בלי לעכב משלוח בוואטסאפ."
           },
           "commandPrefix": {
             "title": "קידומת פקודה"
@@ -2594,7 +2594,7 @@
           },
           "timeoutMs": {
             "title": "అనువాద టైమ్‌అవుట్ (ms)",
-            "description": "ప్రతి కాల్ టైమ్‌అవుట్. దీన్ని హోస్ట్ హుక్ బడ్జెట్ (5000ms) కు సమానంగా లేదా అంతకంటే తక్కువగా ఉంచండి, తద్వారా నెమ్మదైన బ్యాక్‌ఎండ్ కారణంగా హోస్ట్ అనువాదం లేకుండానే ముందుకు వెళ్లదు."
+            "description": "ప్రతి LibreTranslate కాల్ టైమ్‌అవుట్ మిల్లీసెకన్లలో (500-25000 ms పరిధిలో). అనువాదాలు హుక్ మార్గం వెలుపల నడుస్తాయి, కాబట్టి ఎక్కువ విలువలు WhatsApp డెలివరీని ఆపకుండా నెమ్మదైన బ్యాక్‌ఎండ్‌లను అనుమతిస్తాయి."
           },
           "commandPrefix": {
             "title": "కమాండ్ ప్రిఫిక్స్"
@@ -2629,7 +2629,7 @@
           },
           "timeoutMs": {
             "title": "翻译超时 (ms)",
-            "description": "每次调用的超时时间。请设为不超过宿主钩子时间预算（5000 毫秒），以免后端过慢导致宿主在未翻译的情况下继续处理。"
+            "description": "每次 LibreTranslate 调用的超时时间（毫秒，范围 500-25000 毫秒）。翻译在钩子路径之外异步运行，较大的值可容纳较慢的后端而不阻塞 WhatsApp 消息投递。"
           },
           "commandPrefix": {
             "title": "命令前缀"
@@ -2664,7 +2664,7 @@
           },
           "timeoutMs": {
             "title": "翻譯逾時 (ms)",
-            "description": "每次調用的逾時時間。請設為不超過宿主 hook 時間預算（5000 毫秒），以免後端太慢令宿主在未翻譯的情況下繼續處理。"
+            "description": "每次 LibreTranslate 調用的逾時時間（毫秒，範圍 500-25000 毫秒）。翻譯在 hook 路徑之外非同步執行，較高的值可容納較慢的後端而不阻塞 WhatsApp 訊息投遞。"
           },
           "commandPrefix": {
             "title": "指令前綴"
@@ -2699,7 +2699,7 @@
           },
           "timeoutMs": {
             "title": "अनुवाद टाइमआउट (ms)",
-            "description": "प्रति कॉल टाइमआउट। इसे होस्ट के हुक बजट (5000ms) के बराबर या उससे कम रखें, ताकि धीमे बैकएंड की वजह से होस्ट बिना अनुवाद के आगे न बढ़ जाए।"
+            "description": "प्रति LibreTranslate कॉल टाइमआउट मिलीसेकंड में (500-25000 ms के बीच सीमित)। अनुवाद हुक पाथ से बाहर चलते हैं, इसलिए अधिक मान WhatsApp डिलीवरी को रोके बिना धीमे बैकएंड को संभाल सकते हैं।"
           },
           "commandPrefix": {
             "title": "कमांड प्रीफिक्स"
@@ -2734,7 +2734,7 @@
           },
           "timeoutMs": {
             "title": "Anfragezeitlimit (ms)",
-            "description": "Zeitlimit pro Aufruf. Halten Sie es auf oder unter dem Hook-Budget des Hosts (5000 ms), damit ein langsames Backend den Host nicht dazu bringt, ohne Übersetzung fortzufahren."
+            "description": "Zeitlimit pro LibreTranslate-Aufruf in Millisekunden (begrenzt auf 500-25000 ms). Übersetzungen laufen außerhalb des Hook-Pfads, sodass höhere Werte langsamere Backends zulassen, ohne die WhatsApp-Zustellung zu blockieren."
           },
           "commandPrefix": {
             "title": "Befehlspräfix"
@@ -2769,7 +2769,7 @@
           },
           "timeoutMs": {
             "title": "İstek zaman aşımı (ms)",
-            "description": "Çağrı başına zaman aşımı. Bu değeri ana sistemin hook süre bütçesine (5000 ms) eşit veya daha düşük tutun; böylece yavaş bir arka uç, ana sistemin çeviri yapmadan devam etmesine yol açmaz."
+            "description": "LibreTranslate çağrısı başına milisaniye cinsinden zaman aşımı (500-25000 ms aralığında). Çeviriler hook yolu dışında çalışır; bu nedenle daha yüksek değerler WhatsApp teslimatını engellemeden daha yavaş arka uçları destekler."
           },
           "commandPrefix": {
             "title": "Komut öneki"
@@ -2804,7 +2804,7 @@
           },
           "timeoutMs": {
             "title": "Tempo limite da requisição (ms)",
-            "description": "Tempo limite por chamada. Mantenha um valor igual ou inferior ao limite de tempo dos hooks do host (5000 ms) para que um backend lento não faça o host seguir sem tradução."
+            "description": "Tempo limite por chamada ao LibreTranslate em milissegundos (limitado a 500-25000 ms). As traduções executam fora do caminho do hook, portanto valores maiores atendem backends mais lentos sem bloquear a entrega no WhatsApp."
           },
           "commandPrefix": {
             "title": "Prefixo dos comandos"
@@ -2839,7 +2839,7 @@
           },
           "timeoutMs": {
             "title": "요청 제한 시간 (ms)",
-            "description": "호출당 제한 시간입니다. 느린 백엔드 때문에 호스트가 번역 없이 진행하는 일이 없도록 호스트 훅 시간 예산(5000ms) 이하로 유지하십시오."
+            "description": "LibreTranslate 호출당 제한 시간(밀리초, 500-25000ms 범위). 번역은 훅 경로 밖에서 실행되므로 더 높은 값으로 느린 백엔드를 처리해도 WhatsApp 전달을 막지 않습니다."
           },
           "commandPrefix": {
             "title": "명령 접두사"
@@ -2874,7 +2874,7 @@
           },
           "timeoutMs": {
             "title": "Batas waktu permintaan (ms)",
-            "description": "Batas waktu per panggilan. Atur sama dengan atau di bawah jatah waktu hook host (5000ms) agar backend yang lambat tidak membuat host melanjutkan tanpa terjemahan."
+            "description": "Batas waktu per panggilan LibreTranslate dalam milidetik (dibatasi 500-25000 ms). Terjemahan berjalan di luar jalur hook sehingga nilai lebih tinggi mendukung backend yang lebih lambat tanpa menghambat pengiriman WhatsApp."
           },
           "commandPrefix": {
             "title": "Awalan perintah"
@@ -2920,7 +2920,7 @@
     "repoPath": "gsheets-logger",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.30/gsheets-logger.zip#sha256=45bbd7bb37875379b38741a94fb8bf10714de32e0ee8e1edb052987d92eb781d",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/gsheets-logger-v0.3.30/gsheets-logger.zip#sha256=0e8ba893c3468a564e525fd4e0f248264b75544e94836f45b7561a3b3076f20d",
     "permissions": [
       "net:fetch",
       "storage:use"
@@ -3281,7 +3281,7 @@
     "repoPath": "http-action",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/http-action",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/http-action-v0.2.30/http-action.zip#sha256=75a8999dbc2895d398ae6320d6086655a910ee7eba8b7f928d26e3f23350c9da",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/http-action-v0.2.30/http-action.zip#sha256=57b2d380d292a235f11fc0417dced71e5238e8b7f2c4423371691aaf0ee0f214",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -3795,7 +3795,7 @@
     "repoPath": "rocketchat-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/rocketchat-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/rocketchat-adapter-v0.1.10/rocketchat-adapter.zip#sha256=f3971145d9a5020ec6303d04a6d99e04202bf66783945cd88fe2f00103db70c1",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/rocketchat-adapter-v0.1.10/rocketchat-adapter.zip#sha256=1a6dd7d87aa986ca7aad632d3dc19d2eae645876bb162fa8bccda1bae259b74e",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -4557,7 +4557,7 @@
     "repoPath": "typebot-connector",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.20/typebot-connector.zip#sha256=8704623b79695a37d4c3aa24026caf4640eb25dd2058bfbec085c9b7be164ca8",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.20/typebot-connector.zip#sha256=acfeae9763cd8fdc353d30374cc985e595e5b0546981c0e24986696e41d24d78",
     "permissions": [
       "net:fetch",
       "conversation:send",

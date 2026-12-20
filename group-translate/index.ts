@@ -124,16 +124,18 @@ export class TranslationPlugin implements IPlugin {
     const base = { sig: this.configSignature(context.config), coordinator: this.buildCoordinator(context) };
     this.baseSlot = base;
     this.coordinator = base.coordinator;
-    // Before the hook exists, so no message is saving a group while it is swept. A failed sweep only delays
-    // the expiry until each group is next written, so it must not keep the plugin from starting.
-    await new PluginConfigStore(context.storage).sweep().catch((err) =>
-      context.logger.warn("participant expiry sweep failed", { action: "translation_sweep_failed", error: String(err) }),
-    );
     context.registerHook(
       "message:received",
       (ctx) => this.onMessage(context, ctx as HookContext<IncomingMessage>),
       HOOK_PRIORITY,
     );
+    // Float the startup sweep behind the per-group lock so large group counts never exceed OpenWA's
+    // 30 s onEnable timeout, while still serializing each group against incoming messages.
+    void new PluginConfigStore(context.storage)
+      .sweep(Date.now(), (key, fn) => this.withGroupLock(key, fn))
+      .catch((err) =>
+        context.logger.warn("participant expiry sweep failed", { action: "translation_sweep_failed", error: String(err) }),
+      );
     this.stopSweep();
     this.sweepTimer = setInterval(() => {
       void new PluginConfigStore(context.storage)

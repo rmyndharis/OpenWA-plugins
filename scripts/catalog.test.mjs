@@ -97,9 +97,16 @@ test('a locale that translates a plugin translates every config field title and 
     // Only locales that bother to translate at all are held to this; a plugin may legitimately ship
     // fewer locales than another.
     for (const [locale, block] of Object.entries(m.i18n)) {
-      const cfg = block.config ?? {};
+      if (!SUPPORTED_LOCALES.includes(locale)) gaps.push(`${dir} [${locale}]: unsupported locale`);
+      if (typeof block?.name !== 'string' || !block.name.trim()) gaps.push(`${dir} [${locale}]: missing name`);
+      if (typeof block?.description !== 'string' || !block.description.trim()) {
+        gaps.push(`${dir} [${locale}]: missing description`);
+      }
+      const cfg = block?.config ?? {};
       const missing = fields.filter((f) => !cfg[f]?.title || (props[f].description && !cfg[f]?.description));
       if (missing.length) gaps.push(`${dir} [${locale}]: ${missing.join(', ')}`);
+      const stale = Object.keys(cfg).filter((k) => !Object.hasOwn(props, k));
+      if (stale.length) gaps.push(`${dir} [${locale}]: stale config key(s) ${stale.join(', ')}`);
     }
   }
   assert.deepEqual(gaps, []);
@@ -286,4 +293,32 @@ test('NUL characters in manifest string values or object keys are refused', () =
     /must not contain NUL characters/,
   );
   assert.doesNotThrow(() => validateManifest('demo', { ...OK, description: 'clean' }));
+});
+
+test('manifest shapes and ingress rules match OpenWA host validation', () => {
+  assert.throws(() => validateManifest('demo', { ...OK, sessionScoped: 'true' }), /sessionScoped.*boolean/);
+  assert.throws(() => validateManifest('demo', { ...OK, sessions: '*' }), /"sessions" must be an array of strings/);
+  assert.throws(() => validateManifest('demo', { ...OK, hooks: 'message:received' }), /"hooks" must be an array of strings/);
+  assert.throws(() => validateManifest('demo', { ...OK, net: 'bad' }), /"net" must be an object/);
+  assert.throws(() => validateManifest('demo', { ...OK, net: { allow: 'example.com' } }), /"net\.allow" must be an array/);
+  assert.throws(
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], sdkVersion: '2', ingress: [{ route: 'hook' }] }),
+    /sdkVersion.*major must be "1"/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'a/b' }] }),
+    /single URL path segment/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r' }, { route: 'r' }] }),
+    /duplicated/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r', signature: { scheme: 'bogus' } }] }),
+    /signature\.scheme/,
+  );
+  assert.throws(
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r', response: { ack: { status: 100 } } }] }),
+    /ack\.status/,
+  );
 });

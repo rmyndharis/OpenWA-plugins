@@ -712,6 +712,17 @@ test('assigneeChange fallback ignores agent_bot and captain_assistant in meta.as
     }));
   }
   assert.deepEqual(handovers.map(h => h[1]), ['human', 'human']);
+
+  // Human -> bot hand-back with current_value omitted still releases to bot when previous_value was a human.
+  for (const nextAssignee of [null, { id: 2, type: 'agent_bot' }, { id: 1, type: 'captain_assistant' }]) {
+    const release = deps();
+    await handleOutbound(release.deps, req({
+      event: 'conversation_updated', id: 55, inbox_id: 7, status: 'pending',
+      meta: { assignee: nextAssignee },
+      changed_attributes: [{ assignee_id: { previous_value: 7 } }],
+    }));
+    assert.deepEqual(release.handovers.map(h => h[1]), ['bot']);
+  }
 });
 
 test('conversation_updated without assignee or status change returns without reading storage or failing on a legacy mapping', async () => {

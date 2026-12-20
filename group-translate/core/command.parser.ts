@@ -32,7 +32,9 @@ export function parseCommand(body: string, prefix: string): ParsedCommand | null
       : null;
   if (!matched) return null;
 
-  const rest = trimmed.slice(matched.length).trim();
+  const after = trimmed.slice(matched.length);
+  if (!after || !/^\s/.test(after)) return null;
+  const rest = after.trim();
   if (!rest) return null;
 
   const tokens = rest.split(/\s+/);

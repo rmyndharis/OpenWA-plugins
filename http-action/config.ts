@@ -75,6 +75,7 @@ export function validatePath(path: unknown, field: string): string {
   if (typeof path !== 'string' || path.length === 0) fail(field, 'path is required');
   if (!path.startsWith('/')) fail(field, 'path must be relative and start with /');
   if (path.startsWith('//')) fail(field, 'path must not be protocol-relative (//)');
+  if (path.includes('?')) fail(field, 'path must not contain a query string (use request.query)');
   if (path.includes('#')) fail(field, 'path must not contain a fragment (#)');
   if (/[\r\n\t\0]/.test(path)) fail(field, 'path must not contain control/null characters');
   return path;

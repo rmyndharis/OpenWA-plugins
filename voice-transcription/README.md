@@ -170,11 +170,7 @@ dashboard; an override that changes a coordinator-affecting field (e.g. `sttBase
 config-signature caching: the coordinator (and the STT provider's circuit breaker) is reused across
 messages with the same resolved config, and rebuilt only when the signature changes.
 
-**Caveat for multi-backend deployments:** when two sessions point at *different* STT backends, they
-share one coordinator slot and clobber each other's circuit-breaker state on every message
-alternation. OpenWA installs a plugin once per gateway (a second install of the same id is refused with
-`409`) and gives separate instances only to plugins with ingress routes, so this plugin has no
-per-session instance: keep one STT backend for all sessions, or run one OpenWA gateway per backend.
+**Per-session backend caching:** sessions pointing at different STT backends keep separate cached coordinator slots (up to 64 per-session override slots, LRU-evicted) so their circuit-breaker states do not clobber each other. OpenWA installs a plugin once per gateway (a second install of the same id is refused with `409`), and per-session overrides work across distinct backends within that cache budget.
 
 **Host overrides and secrets.** From OpenWA 0.26.0 a per-session override that points
 `sttBaseUrl` or `deliveryWebhookUrl` at another origin than the base config inherits none of the
