@@ -52,13 +52,22 @@ export function renderText(template: string, ctx: TemplateContext): string {
   return render(template, ctx, toStr);
 }
 
-/** Substitute {{...}} into a path template. URL-encodes each value and rejects '..' (same-origin traversal). */
+/** Substitute {{...}} into a path template. URL-encodes each value and rejects '.'/'..' (same-origin traversal). */
 export function renderPath(template: string, ctx: TemplateContext): string {
-  return render(template, ctx, (v) => {
+  const rendered = render(template, ctx, (v) => {
     const s = toStr(v);
-    if (s.includes('..')) throw new TemplateError('path segment contains ".." (traversal blocked)');
+    if (s === '.' || s.includes('..')) throw new TemplateError('path segment contains "." or ".." (traversal blocked)');
     return encodeURIComponent(s);
   });
+  const pathOnly = rendered.split('?')[0];
+  if (
+    pathOnly
+      .split('/')
+      .some((seg) => seg === '.' || seg === '..' || /^%2e(?:\.|%2e)?$/i.test(seg) || /^\.%2e$/i.test(seg))
+  ) {
+    throw new TemplateError('assembled path contains "." or ".." (traversal blocked)');
+  }
+  return rendered;
 }
 
 /** Substitute {{...}} into a header value, rejecting CR/LF/NUL so an attacker-controlled field can't inject headers. */

@@ -585,3 +585,36 @@ test('every bridge write records when its namespace was last written', async () 
   assert.equal((h.rows.get(stateKey(config)) as { savedAt: number }).savedAt, 1);
 });
 
+test('expireStates stamps failedAt on legacy dead letters so inactive namespaces expire them after 7 days', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const t0 = 1_700_000_000_000;
+  const rows = new Map<string, unknown>([
+    [
+      'rocket-v1:inactive',
+      {
+        version: 1,
+        links: [],
+        pending: [],
+        dead: [{ id: 'legacy-dead', chatId: '15550001111@c.us', text: 'hi', name: 'A', attempts: 5, nextAt: 0 }],
+        inboundSeen: [],
+        outboundSeen: [],
+        savedAt: t0 - day,
+      },
+    ],
+  ]);
+  const storage = {
+    get: async (k: string) => structuredClone(rows.get(k) ?? null),
+    set: async (k: string, v: unknown) => void rows.set(k, structuredClone(v)),
+    delete: async (k: string) => void rows.delete(k),
+    list: async (prefix = '') => [...rows.keys()].filter((k) => k.startsWith(prefix)),
+  } as unknown as PluginContext['storage'];
+
+  assert.deepEqual(await expireStates(storage, t0), { dead: 0, idle: 0 });
+  const stamped = rows.get('rocket-v1:inactive') as { dead: Array<{ failedAt?: number }> };
+  assert.equal(stamped.dead[0].failedAt, t0);
+
+  assert.deepEqual(await expireStates(storage, t0 + 8 * day), { dead: 1, idle: 0 });
+  const pruned = rows.get('rocket-v1:inactive') as { dead: unknown[] };
+  assert.deepEqual(pruned.dead, []);
+});
+

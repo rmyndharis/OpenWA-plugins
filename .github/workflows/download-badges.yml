@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: download-badges
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest

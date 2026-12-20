@@ -1,22 +1,60 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.40.0, verified
+// Last aligned against OpenWA core v0.41.2, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, conversation-send-facade.ts, plugin-manifest.ts,
 // plugin-storage.service.ts, plugin-lifecycle.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
-// worker-capability,worker-hooks,worker-log-limiter,worker-webhooks,capability-router}.ts and
+// worker-capability,worker-hooks,worker-log-limiter,worker-webhooks,capability-router,worker-thread-channel}.ts and
 // src/engine/interfaces/whatsapp-engine.interface.ts, with behavior the interfaces do not show read from
 // hook-manager.service.ts, plugin-sandbox-bridge.ts, sending-gate.ts,
 // src/modules/plugins/plugin-installer.ts, src/modules/search/providers/plugin-search-provider.ts,
-// src/modules/webhook/utils/delivery-preflight.ts, both engines' message mappers and media paths, and
-// src/modules/integration/ingress{.controller,.service,-ack,-preflight}.ts. Where this file narrows the
+// src/modules/webhook/utils/delivery-preflight.ts, src/modules/automation/automation-rules.service.ts,
+// both engines' message mappers and media paths, and
+// src/modules/integration/{ingress.controller,ingress.service,ingress-ack,ingress-preflight,ingress-signature,
+// ingress-enqueue.service,ingress-reconciler.service,conversation-mapping.service,integration-retention.service,
+// plugin-instance.service,redrive.service}.ts. Where this file narrows the
 // host on purpose it says so; where the host is stricter than this file, the comment names the runtime
 // consequence.
 // Since 0.24.0: minOpenWAVersion is enforced at install and load, and config-derived network grants pin
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.40.0 -> 0.41.2 (spanning 0.41.0 to 0.41.2): no interface member in plugin.interfaces.ts or
+// whatsapp-engine.interface.ts changed for extension plugins. Host runtime behavior a plugin can observe:
+//   1. `PluginCapabilityContext`: concrete-scoped enabled `PluginInstance` rows on global
+//      (`sessionScoped: false`) plugins now admit `net.allowConfigHosts` for active sessions (respecting
+//      `manifest.sessions` and preserving off-dispatch wildcard isolation).
+//   2. Handover and conversation mappings: `AutomationRulesService` suppresses built-in auto-replies
+//      (without consuming cooldown) on chats whose handover state is `'human'` or `'closed'` for any
+//      installed plugin; `inheritedHandover` enforces explicit `human > closed > bot` precedence across
+//      sibling aliases and `chatIdAliases` unifies `@c.us` and `@s.whatsapp.net` even without
+//      `lidMappingStore`; `IntegrationRetentionService` runs
+//      `ConversationMappingService.cleanupDeletedTargets({ olderThan: failuresCutoff })` at startup and
+//      daily (when `INGRESS_RETENTION_DAYS > 0`, default 90 days) to prune stale mappings for deleted
+//      sessions and removed/unbound instances while keeping recent mappings for re-pair rebinding.
+//   3. Ingress verification, queueing, DLQ, and instance mutations: timestamp headers (`webhook-timestamp`
+//      on `standard-webhooks`, `timestampHeader` on `hmac-sha256`/`shared-secret`) must strictly match
+//      `/^\d+$/` and `Number.isSafeInteger`; `IngressProcessor` busy conversation-lane deferrals back off
+//      exponentially with jitter from 250 ms (up to 16 s base / 32 s with jitter) and retire open
+//      unclaimed DLQ rows on settlement; `UQ_integration_delivery_failures_open_delivery` deduplicates
+//      open unclaimed DLQ rows across concurrent replicas (refreshing payload/error/attempts on conflict),
+//      `IngressReconcilerService` snapshots pre-lookup DLQ rows and (0.41.2) filters `claimedAt` in
+//      `ensureDeadLetterRow()` so actively claimed redrive rows never suppress a replacement dead letter,
+//      and `PluginInstanceService.regenerateSecret()` is serialized on the per-plugin mutation chain (0.41.2).
+//   4. Sandbox and storage isolation: `WorkerThreadChannel` defaults `execArgv` to `[]` and strips
+//      `NODE_OPTIONS` so sandbox workers never inherit host preloads or debug flags; `PluginWorkerHost`
+//      guards terminated/dead workers before `v8.deserialize()` on paced dispatches; `PluginStorageService`
+//      schema-qualifies PostgreSQL `plugin_registry`/`plugin_kv` queries with schema-scoped advisory locks.
+//   5. `PluginSearchProvider` (unvendored): `SearchService` intersects `query.sessionId` with caller
+//      session scope and sets host-internal `callerScoped`; `PluginSearchProvider` strips `callerScoped`
+//      before plugin IPC and, on session-scoped queries, clamps `total` to `inScopeCount` (0) on
+//      anomalous zero-hit responses where `limit > 0 && offset < total`.
+//   6. Engine and message hooks: Baileys unwraps `audioStickerMessage` envelopes to `type: 'sticker'` with
+//      media/context, downloads keyless `@newsletter` channel media over HTTPS with `fileSha256`
+//      verification, and moves `inboundLimiter` inside media download so non-media `message:received` hooks
+//      are not head-of-line blocked; `MessageSendService` emits `message:persisted` only for surviving rows
+//      and `message:deleted` only when echo-twin deletion affected a row.
 // 0.39.2 -> 0.40.0: no interface member in plugin.interfaces.ts or whatsapp-engine.interface.ts
 // changed for extension plugins (`EngineEventCallbacks.onInboundUnreadable` gained optional internal
 // `account` and `teardown` fields for Baileys teardown recovery). Host runtime behavior a plugin can
@@ -80,7 +118,7 @@
 // 0.37.0 -> 0.38.0: `IncomingMessage` adds optional `adReferral?: AdReferral` (Baileys only),
 // `plugin-manifest.ts` caps `manifest.id` at 120 characters, `plugin-net.ts` matches `net.allow`
 // entries case-insensitively, and Baileys moves from 7.1.1 to 7.2.0. Hook names, capability
-// signatures, sandbox protocol messages and the 16 dashboard i18n locales are unchanged. Host
+// signatures, sandbox protocol messages and the 15 dashboard i18n locales are unchanged. Host
 // behavior a plugin can observe:
 //   1. `IncomingMessage.adReferral?: AdReferral` (Baileys only): set on a message sent by tapping a
 //      Meta Click-to-WhatsApp ad or promoted Facebook post (`sourceType` tells `ad` from `post`).
@@ -395,12 +433,15 @@
 // bounds are applied inside the worker first):
 //   30 s per lifecycle phase (onLoad/onEnable/onDisable/onUnload) and per capability call, except
 //   the send verbs (ctx.messages.sendText / ctx.messages.reply / ctx.conversations.send) at 120 s;
-//   5 s per hook dispatch (overrun → the host fails OPEN with {continue:true} and drops your result);
+//   5 s per hook dispatch (overrun -> the host fails OPEN with {continue:true} and drops your result,
+//   except on pre-egress events `message:sending` / `webhook:before` when `HOOK_PRE_EGRESS_FAIL_CLOSED=true`);
 //   5 s per inline ingress webhook dispatch, or Math.min(25000, simulateTypingMaxMs + 5000) (default
 //   10 s, max 25 s) for queued ingress webhook dispatch (0.28.0+); 5 s for healthCheck (an overrun is
 //   reported unhealthy, not hung);
-//   32 concurrent capability calls per plugin (the 33rd throws), and at most 64 unanswered ones per worker (the
-//   worker holds the rest, up to 10000, and refuses a send still held after its hook handler returned);
+//   32 concurrent capability calls per plugin (the 33rd throws, except `storage.*` calls which from 0.38.0
+//   queue FIFO up to 64 total active + unsettled + queued and are evicted on webhook dispatch timeout),
+//   and at most 64 unanswered ones per worker (the worker holds the rest, up to 10000, and refuses a send
+//   still held after its hook handler returned);
 //   8 concurrent net.fetch calls per plugin within the global cap of 16 shared across all plugins and workers;
 //   50 MiB total ctx.storage per plugin, and 184 UTF-8 bytes max per storage key on set() (0.28.0+);
 //   10 MiB net.fetch response body; 256 MB worker heap;
@@ -461,9 +502,10 @@ export interface HookResult<T = unknown> {
    */
   data?: T;
   /**
-   * With continue:true, a returned Error is serialized and recorded on the plugin's health surface.
-   * The worker stops on continue:false before reading error.
-   * A thrown error is also recorded; the host keeps the remaining hook chain running.
+   * A returned Error is serialized and recorded on the plugin's health surface whether `continue` is
+   * `true` or `false` (`worker-hooks.ts` reads `error` before stopping on `continue: false`).
+   * A thrown error is also recorded; the host keeps the remaining hook chain running unless
+   * `HOOK_PRE_EGRESS_FAIL_CLOSED=true` is set on `message:sending` or `webhook:before`.
    */
   error?: Error;
 }
@@ -605,7 +647,8 @@ export interface PluginNetRequestInit {
   // UTF-8 encoded by the host fetch, so binary MUST be passed as Uint8Array/Buffer, not a string.
   body?: string | Uint8Array;
   // Host default 15 s, host maximum 30 s; a value <= 0 is clamped to 1 ms (every request then aborts).
-  // Note this is the FETCH budget, which races the outer 30 s capability-call budget — keep it lower.
+  // Inside an active hook or webhook dispatch, the host also clamps the deadline to the remaining
+  // dispatch budget. Outside a dispatch, `timeoutMs` races the outer 30 s capability-call budget.
   timeoutMs?: number;
   // Concrete active session id for background work (e.g. retry timers) outside an active dispatch.
   // Ignored inside a hook or webhook dispatch, where the host pins scope from the dispatch context.
@@ -665,7 +708,7 @@ export interface PluginManifest {
    *  host's ingress validation calls sdkVersion.split('.'), so a JSON number (1, not "1") throws at
    *  load and the whole plugin comes up ERROR. Only the major is enforced; absent = treated as '1'. */
   sdkVersion?: string;
-  /** Oldest supported host. On 0.25.0, install and load reject an older host or a malformed floor. */
+  /** Oldest supported host. Since 0.24.0, install and load reject an older host or a malformed floor. */
   minOpenWAVersion?: string | null;
   /** Inbound webhook routes this plugin claims (needs the "webhook:ingress" permission). Validated by
    *  the host at load, and any failure takes the WHOLE plugin down, not just the route (install: HTTP
@@ -688,7 +731,9 @@ export interface PluginManifest {
   /** v0.7: outbound HTTP host allowlist for ctx.net.fetch — "host" or "host:port"; deny by default.
    *  The catalogue uses both forms: a bare host matches any port, which is what most entries rely on.
    *  `allowConfigHosts` admits only the HTTPS origin, including its port, of each named config key.
-   *  Non-HTTPS URLs and URLs with embedded credentials do not add a grant. */
+   *  Non-HTTPS URLs and URLs with embedded credentials do not add a grant. From host 0.41.0, concrete-scoped
+   *  enabled `PluginInstance` rows on `sessionScoped: false` plugins also admit `allowConfigHosts` for active
+   *  sessions (respecting `manifest.sessions` and preserving off-dispatch wildcard isolation). */
   net?: { allow?: string[]; allowConfigHosts?: string[] };
   /** v0.7: a sandboxed-iframe config editor served by the host. */
   configUi?: { entry: string; height?: number };
@@ -766,8 +811,10 @@ export interface IngressSignatureSpec {
   encoding?: 'hex' | 'base64';
   prefix?: string;
   timestampHeader?: string;
-  /** Replay window for timestampHeader; must be a finite number > 0 when present (finite enforced from
-   *  host 0.23.6; host default 300 applies when absent). */
+  /** Replay window for timestampHeader (and `webhook-timestamp` on `standard-webhooks`); must be a finite
+   *  number > 0 when present (finite enforced from host 0.23.6; host default 300 applies when absent).
+   *  From host 0.41.0, timestamp header values must strictly match `/^\d+$/` and `Number.isSafeInteger`
+   *  (non-numeric or whitespace-padded timestamps are rejected). */
   toleranceSec?: number;
   dedupHeader?: string;
 }
@@ -945,12 +992,17 @@ export interface PluginConversationsCapability {
   send(env: ConversationSendEnvelope): Promise<unknown>;
 }
 export interface PluginHandoverCapability {
+  // From host 0.41.0, `'human'` and `'closed'` also suppress built-in AutomationRulesService auto-replies
+  // (without consuming cooldown) until returned to `'bot'`.
   set(key: { sessionId: string; chatId: string; instanceId: string }, state: HandoverState): Promise<unknown>;
 }
 export interface PluginMappingsCapability {
-  upsert(key: { sessionId: string; chatId: string; instanceId: string }, providerConversationId: string): Promise<unknown>;
+  upsert(key: { sessionId: string; chatId: string; instanceId: string }, providerConversationId: string): Promise<void>;
   // From host 0.30.2 `handoverState` of both reads is the handover this instance holds for the chat across its
   // @lid and phone rows in the session ('human' outranks 'closed', which outranks 'bot'), not only the asked row's.
+  // From host 0.41.0, inherited handover explicitly enforces `human > closed > bot` across `@c.us`/`@s.whatsapp.net`
+  // aliases even without `lidMappingStore`, and `IntegrationRetentionService` prunes stale mappings older than
+  // `INGRESS_RETENTION_DAYS` (default 90 days) for deleted sessions and removed/unbound instances.
   get(
     key: { sessionId: string; chatId: string; instanceId: string },
   ): Promise<{ providerConversationId: string; handoverState: HandoverState } | null>;

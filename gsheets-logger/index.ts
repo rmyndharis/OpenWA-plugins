@@ -192,6 +192,7 @@ export default class GSheetsLogger implements IPlugin {
   // a change to THIS may park the buffer (see onConfigChange). A tab rename is the same spreadsheet
   // under the same credentials, so it must not.
   private target = '';
+  private sheetTab = '';
   private configChanges: Promise<void> = Promise.resolve();
   private changingConfig = false;
 
@@ -200,6 +201,7 @@ export default class GSheetsLogger implements IPlugin {
     const { config, sa } = parseConfig(ctx.config);
     this.batchSize = config.flushBatchSize;
     this.target = targetOf(config, sa);
+    this.sheetTab = config.sheetTab;
 
     // The only place untrusted data enters the buffer. Everything downstream assumes rows of strings —
     // the size accounting reads each cell's length, and appendRows sends them verbatim — so filter here
@@ -223,16 +225,15 @@ export default class GSheetsLogger implements IPlugin {
       if (malformed > 0 || capped > 0) {
         ctx.logger.warn(`gsheets-logger: restored buffer dropped ${malformed} malformed and ${capped} oldest rows`);
       }
-      if (Array.isArray(restored) || typeof restored?.savedAt !== 'number') {
-        // Checkpoint the legacy destination before any config update or abrupt restart can change it, and
-        // date rows stored before rows carried one: their age starts now.
-        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
-      }
       if (!Array.isArray(restored) && restored?.target !== this.target) {
         const nextTarget = this.target;
         this.target = typeof restored?.target === 'string' ? restored.target : '';
         await this.parkBuffer(ctx);
         this.target = nextTarget;
+        await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
+      } else if (Array.isArray(restored) || typeof restored?.savedAt !== 'number') {
+        // Checkpoint the legacy destination before any config update or abrupt restart can change it, and
+        // date rows stored before rows carried one: their age starts now.
         await ctx.storage.set(BUFFER_KEY, { target: this.target, rows: encodeRows(this.buffer), savedAt: Date.now() });
       }
     }
@@ -266,6 +267,7 @@ export default class GSheetsLogger implements IPlugin {
 
   private async applyConfig(ctx: PluginContext, config: LoggerConfig, sa: ServiceAccount): Promise<void> {
     const nextTarget = targetOf(config, sa);
+    const destinationChanged = nextTarget !== this.target || config.sheetTab !== this.sheetTab;
     this.changingConfig = true;
     try {
       await this.flush(true);
@@ -275,6 +277,8 @@ export default class GSheetsLogger implements IPlugin {
       this.client = new SheetsClient(ctx.net.fetch.bind(ctx.net), sa, config.spreadsheetId, config.sheetTab);
       this.batchSize = config.flushBatchSize;
       this.target = nextTarget;
+      this.sheetTab = config.sheetTab;
+      if (destinationChanged) this.lastFlushError = null;
       this.startTimer(config.flushIntervalSec);
     } finally {
       this.changingConfig = false;

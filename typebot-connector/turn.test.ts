@@ -444,3 +444,42 @@ test('duplicate non-empty msg.id does not advance an active Typebot session twic
   assert.equal(continues, 1);
   assert.equal((await store.get('sess:c@c.us'))?.awaiting.blockId, 'b2');
 });
+
+test('expired session (400/404) during uploadFile clears state and restarts the flow instead of looping', async () => {
+  for (const status of [400, 404]) {
+    let starts = 0;
+    const { d, store, sent } = deps({
+      uploadFile: () => {
+        throw new TypebotHttpError(status, 'Session not found');
+      },
+      startChat: () => {
+        starts++;
+        return {
+          sessionId: 'S-NEW',
+          bubbles: [{ kind: 'text', markdown: 'Welcome back' }],
+          input: { kind: 'text', blockId: 'b-start', attachmentsEnabled: false },
+        };
+      },
+    });
+    await store.set('sess:c@c.us', {
+      sessionId: 'S-EXPIRED',
+      awaiting: { kind: 'file', blockId: 'b-file' },
+      lastActivity: 1_000_000,
+      botKey: `${cfg.apiHost}|${cfg.publicId}`,
+    });
+    await handleTurn(
+      d,
+      'sess',
+      'Engine',
+      msg({
+        id: `m-${status}`,
+        type: 'image',
+        body: '',
+        media: { mimetype: 'image/png', data: Buffer.from('x').toString('base64'), filename: 'a.png' },
+      }),
+    );
+    assert.equal(starts, 1);
+    assert.equal((await store.get('sess:c@c.us'))?.sessionId, 'S-NEW');
+    assert.equal(sent.some(s => s.text === 'Welcome back'), true);
+  }
+});

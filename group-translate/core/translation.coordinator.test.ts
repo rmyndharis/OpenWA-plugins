@@ -1027,3 +1027,31 @@ test('non-numeric target returns help error instead of addressing phantom @c.us 
   assert.equal(sends.length, 1);
   assert.match(sends[0], /Usage: \/tr setlang/);
 });
+
+test('a delegated @lid controller promoted to admin (listed as @c.us) can run /tr grant and /tr revoke', async () => {
+  const sends: string[] = [];
+  const gateway = {
+    sendText: async (_s: string, _c: string, text: string) => void sends.push(text),
+    getGroupAdmins: async () => ['628111@c.us'],
+    resolveCanonicalWid: async (_s: string, wid: string) => (wid === '999@lid' ? '628111@c.us' : wid === '888@lid' ? '628222@c.us' : null),
+  };
+  let state = {
+    sessionId: 's',
+    chatId: 'g@g.us',
+    active: true,
+    participants: {},
+    delegatedControllers: ['999@lid'],
+    announced: true,
+  };
+  const store = { load: async () => state, save: async (next: typeof state) => { state = next; } };
+  const translator = { detect: async () => ({ lang: 'en', confidence: 1 }), translate: async (t: string) => t, languages: async () => ['en', 'id'], isHealthy: () => true };
+  const c = new TranslationCoordinator(translator, store as never, gateway as never, OPTS);
+
+  await c.handleMessage('s', msg({ body: '/tr grant @user', author: '999@lid', mentionedIds: ['888@lid'], isGroup: true }));
+  assert.ok(state.delegatedControllers.includes('888@lid'));
+
+  // Revoking by phone number removes the @lid entry granted by mention.
+  await c.handleMessage('s', msg({ body: '/tr revoke 628222', author: '999@lid', isGroup: true }));
+  assert.equal(state.delegatedControllers.includes('888@lid'), false);
+  assert.equal(sends.length, 2);
+});

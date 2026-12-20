@@ -41,4 +41,11 @@ describe('parseCommand', () => {
   test('returns null for an unknown verb', () => {
     assert.equal(parseCommand('/tr frobnicate', '/tr'), null);
   });
+
+  test('requires whitespace between the prefix and the verb', () => {
+    assert.equal(parseCommand('/tron', '/tr'), null);
+    assert.equal(parseCommand('/troff', '/tr'), null);
+    assert.equal(parseCommand('/trhelp', '/tr'), null);
+    assert.equal(parseCommand('/translateon', '/tr'), null);
+  });
 });

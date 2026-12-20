@@ -8,6 +8,17 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-12-21
+
+### Fixed
+
+- Park target-mismatched legacy buffers before checkpointing `savedAt` on startup so a failed park cannot re-stamp old rows to a new spreadsheet.
+- Clear `lastFlushError` when spreadsheet, credentials, or `sheetTab` changes.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2` and bump `testedOpenWAVersion`.
+
 ## [0.3.29] - 2026-12-17
 
 ### Changed

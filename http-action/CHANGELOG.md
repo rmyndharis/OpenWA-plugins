@@ -5,6 +5,19 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-21
+
+### Fixed
+
+- Reject `.` and assembled `.` or `..` path segments in `renderPath` and reject `?` in `request.path`.
+- Ignore authorless group messages so group JIDs never populate `{{sender.id}}`.
+- Cap outbound HTTP fetches at 8 concurrent requests across chats.
+- Clear POST completion intents on host pre-flight rejections instead of marking them uncertain.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2` and bump `testedOpenWAVersion`.
+
 ## [0.2.29] - 2026-12-17
 
 ### Changed

@@ -902,3 +902,51 @@ test("keeps the first destination change's parked rows through a second change",
   assert.deepEqual(decodeRows(parked.rows), [...r1, ...r2]);
 });
 
+test('a legacy target-mismatched buffer without savedAt is never re-stamped to the new target when parking fails', async () => {
+  const stored: Record<string, unknown> = {
+    buffer: { target: 'old-target-hash', rows: [['secret row for old sheet']] },
+  };
+  let failPark = true;
+  const ctx = {
+    config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
+    storage: {
+      get: async (key: string) => structuredClone(stored[key] ?? null),
+      set: async (key: string, value: unknown) => {
+        if (key === 'buffer:undelivered' && failPark) throw new Error('quota exceeded');
+        stored[key] = structuredClone(value);
+      },
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn() {}, error() {} },
+    registerHook() {},
+  };
+  const first = new GSheetsLogger();
+  await assert.rejects(first.onEnable(ctx as never), /quota exceeded/);
+  assert.equal((stored.buffer as { target?: string }).target, 'old-target-hash');
+
+  failPark = false;
+  const second = new GSheetsLogger();
+  await second.onEnable(ctx as never);
+  assert.deepEqual((second as unknown as { buffer: string[][] }).buffer, []);
+  assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows?: unknown[] }).rows), [['secret row for old sheet']]);
+  await Promise.all([first.onUnload(), second.onUnload()]);
+});
+
+test('onConfigChange clears lastFlushError when spreadsheetId or sheetTab changes', async () => {
+  const ctx = {
+    config: { spreadsheetId: 'SHEET-1', sheetTab: 'WrongTab', serviceAccountJson: validSa },
+    storage: { get: async () => null, set: async () => {}, delete: async () => {} },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn() {}, error() {} },
+    registerHook() {},
+  };
+  const logger = new GSheetsLogger();
+  await logger.onEnable(ctx as never);
+  (logger as unknown as { lastFlushError: string | null }).lastFlushError = 'Sheets 400: Unable to parse range';
+  assert.equal((await logger.healthCheck()).healthy, false);
+
+  await logger.onConfigChange(ctx as never, { ...ctx.config, sheetTab: 'Logs' });
+  assert.equal((await logger.healthCheck()).healthy, true);
+  await logger.onUnload();
+});
+

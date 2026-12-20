@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-21
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2` and bump `testedOpenWAVersion`.
+
 ## [0.3.25] - 2026-12-17
 
 ### Changed

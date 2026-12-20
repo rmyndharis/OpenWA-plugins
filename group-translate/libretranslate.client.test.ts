@@ -146,3 +146,17 @@ test('detect and languages reject malformed non-array payloads and filter invali
     ['en'],
   );
 });
+
+test('redacts username-only userinfo and query or fragment tokens in thrown fetch errors', async () => {
+  const { net } = fakeNet([
+    async () => {
+      throw new Error('Plugin group-translate may not fetch https://secret-token@lt.example.com/translate?api_key=abc#frag - denied');
+    },
+  ]);
+  const client = new LibreTranslateClient({ url: 'https://secret-token@lt.example.com', timeoutMs: 1000, net });
+  const err = (await client.translate('hi', 'en', 'es').then(() => null, (e: unknown) => e as Error))!;
+  assert.ok(!/secret-token/.test(err.message), `token leaked: ${err.message}`);
+  assert.ok(!/api_key=abc/.test(err.message), `query secret leaked: ${err.message}`);
+  assert.ok(!/#frag/.test(err.message), `fragment leaked: ${err.message}`);
+  assert.match(err.message, /\/\/\*\*\*@lt\.example\.com\/translate\?\[redacted\]/);
+});

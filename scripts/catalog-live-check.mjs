@@ -51,17 +51,19 @@ async function checkEntry(entry) {
   if (!pin) return `${label}: download URL carries no valid #sha256= pin`;
 
   let res;
+  let body;
   try {
     res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) {
+      const why = res.status === 404 ? ' (the release or its asset does not exist; was the tag pushed?)' : '';
+      return `${label}: ${url} answered ${res.status}${why}`;
+    }
+    body = Buffer.from(await res.arrayBuffer());
   } catch (e) {
-    return `${label}: ${url} did not respond (${e.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS} ms` : e.message})`;
-  }
-  if (!res.ok) {
-    const why = res.status === 404 ? ' (the release or its asset does not exist; was the tag pushed?)' : '';
-    return `${label}: ${url} answered ${res.status}${why}`;
+    return `${label}: ${url} did not complete (${e.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS} ms` : e.message})`;
   }
 
-  const actual = createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex');
+  const actual = createHash('sha256').update(body).digest('hex');
   if (actual !== pin) {
     return `${label}: sha256 mismatch\n    pinned  ${pin}\n    served  ${actual}\n    the published asset is not the artifact this catalog was generated from`;
   }

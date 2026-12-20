@@ -88,7 +88,7 @@ export class HttpActionClient {
         .filter(([, val]) => val !== '') // omit params whose value renders empty (e.g. a missing arg)
         .map(([k, val]) => `${encodeURIComponent(k)}=${encodeURIComponent(val)}`)
         .join('&');
-      if (qs) url += `?${qs}`;
+      if (qs) url += `${url.includes('?') ? '&' : '?'}${qs}`;
     }
 
     const headers: Record<string, string> = {};

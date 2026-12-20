@@ -450,3 +450,82 @@ test('an idle plugin still drops a message queued for more than 7 days, on its f
   assert.match((await adapter.healthCheck()).message ?? '', /1 dead-lettered/);
   await adapter.onDisable();
 });
+
+test('onEnable allows an empty/default-only base config for per-session multi-tenant installs', async () => {
+  const { ctx, hooks, routes } = fakeCtx({ relayGroups: true, relayMedia: true, relayOwnMessages: true });
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  assert.deepEqual(hooks, ['message:received', 'message:sent']);
+  assert.deepEqual(routes, ['chatwoot']);
+  await adapter.onDisable();
+});
+
+test('retry drain evicts a cached session config on host allowlist or session-activation refusal', async (t) => {
+  const { ctx, storageMap, cbs } = fakeCtx({ ...goodConfig, relayOwnMessages: false });
+  storageMap.set('retry:sess:m1', {
+    destination: destinationIdentity(goodConfig),
+    sessionId: 'sess',
+    chatId: 'c@wa',
+    msg: { id: 'm1', from: 'x', to: 'y', chatId: 'c@wa', body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false },
+    attempts: 0,
+    enqueuedAt: T0 + 1,
+  });
+  let calls = 0;
+  ctx.net.fetch = (async () => {
+    calls++;
+    throw new Error('Plugin chatwoot-adapter may not fetch https://chat.acme.com/api/v1/accounts/3/contacts/search');
+  }) as typeof ctx.net.fetch;
+
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  await cbs['message:sent']({
+    source: 'Engine', sessionId: 'sess', timestamp: new Date(),
+    data: { id: 'seen', from: 'me', to: 'x', chatId: 'other@wa', body: 'x', type: 'chat', timestamp: 0, fromMe: true, isGroup: false },
+  });
+  t.mock.timers.tick(RETRY_INTERVAL_MS);
+  for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
+  assert.equal(calls, 1);
+
+  // Next ticks do not keep burning retry attempts until a fresh dispatch repopulates the session config.
+  t.mock.timers.tick(RETRY_INTERVAL_MS);
+  for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
+  assert.equal(calls, 1);
+  assert.equal((storageMap.get('retry:sess:m1') as { attempts: number })?.attempts, 1);
+  await adapter.onDisable();
+});
+
+test('outbound Chatwoot fetches are capped at 8 concurrent in-flight requests across chats', async () => {
+  const { ctx, cbs } = fakeCtx(goodConfig);
+  let active = 0;
+  let peak = 0;
+  const releases: Array<() => void> = [];
+  ctx.net.fetch = (async (url: string) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise<void>(resolve => releases.push(resolve));
+    active--;
+    if (url.includes('/contacts/search')) {
+      return { ok: true, status: 200, headers: {}, body: JSON.stringify({ payload: [{ id: 1, identifier: 'x', contact_inboxes: [{ inbox: { id: 7 }, source_id: 's' }] }] }) };
+    }
+    return { ok: true, status: 200, headers: {}, body: JSON.stringify({ id: 1, payload: [] }) };
+  }) as typeof ctx.net.fetch;
+
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  for (let i = 0; i < 12; i++) {
+    await cbs['message:received']({
+      sessionId: 'sess',
+      source: 'Engine',
+      data: { id: `m${i}`, from: `c${i}@c.us`, to: 'me', chatId: `c${i}@c.us`, body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false },
+    });
+  }
+  for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
+  assert.equal(peak, 8);
+  while (releases.length) {
+    const fn = releases.shift()!;
+    fn();
+    await new Promise(res => setImmediate(res));
+  }
+  await adapter.onDisable();
+});

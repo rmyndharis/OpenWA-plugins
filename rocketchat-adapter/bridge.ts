@@ -51,6 +51,11 @@ export interface MaintenanceResult {
 }
 const messageKey = (item: Pick<Pending, 'chatId' | 'id'>): string => JSON.stringify([item.chatId, item.id]);
 
+function isSessionScopeRefusal(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /may not fetch|is not activated for session|not allowed for session/i.test(msg);
+}
+
 /** A privacy id (@lid) is NOT a phone number. Only real phone JID domains may supply phone. */
 export function phoneFromChat(chatId: string): string | undefined {
   const match = /^(\d+)(?::\d+)?@(c\.us|s\.whatsapp\.net)$/.exec(chatId);
@@ -75,11 +80,13 @@ export class Bridge {
     private readonly config: Config,
     private readonly assertCurrent: () => void,
     private readonly now: () => number = Date.now,
+    private readonly fetchFn: PluginContext['net']['fetch'] = (url, init) => ctx.net.fetch(url, init),
+    private readonly onScopeRefusal?: () => void,
   ) {
     this.key = stateKey(config);
     this.client = new RocketClient((url, init) => {
       this.assertCurrent();
-      return ctx.net.fetch(url, { ...init, sessionId: this.config.sessionId });
+      return this.fetchFn(url, { ...init, sessionId: this.config.sessionId });
     }, config);
   }
 
@@ -322,7 +329,10 @@ export class Bridge {
       });
       await this.client.message(link.token, roomId, externalId, pending.text);
       await this.complete(pending);
-    } catch {
+    } catch (err) {
+      if (isSessionScopeRefusal(err)) {
+        this.onScopeRefusal?.();
+      }
       await this.mutate((state) => {
         const current = state.pending.find((item) => messageKey(item) === messageKey(pending));
         if (!current) return;
@@ -465,8 +475,15 @@ export async function expireStates(
         idle++;
         return;
       }
-      const kept = state.dead.filter((item) => (item.failedAt ?? now) >= now - DEAD_RETENTION_MS);
-      if (!legacy && kept.length === state.dead.length) return;
+      let stamped = false;
+      for (const item of state.dead) {
+        if (typeof item.failedAt !== 'number' || !Number.isFinite(item.failedAt)) {
+          item.failedAt = now;
+          stamped = true;
+        }
+      }
+      const kept = state.dead.filter((item) => (item.failedAt as number) >= now - DEAD_RETENTION_MS);
+      if (!legacy && !stamped && kept.length === state.dead.length) return;
       dead += state.dead.length - kept.length;
       state.dead = kept;
       if (legacy) state.savedAt = now; // the idle clock of state written before savedAt existed starts now

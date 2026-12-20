@@ -24,12 +24,12 @@ const NOOP_LOGGER: TranslationLogger = { debug: () => {}, info: () => {}, warn: 
  * operator may have put a password in").
  */
 export function redactUrlCredentials(text: string): string {
-  // The password half deliberately admits `@` and runs greedy to the LAST `@` before the host: a
-  // password containing `@` is common and legal, and stopping at the first one republished its tail
-  // (`admin:p@ssw0rd@host` redacted to `***:***@ssw0rd@host`). The user half keeps `@` excluded, which
-  // is what bounds the match to one URL. Both halves still stop at `/` and whitespace, so a port, an
-  // IPv6 host and a `:`/`@` inside a query string or in ordinary prose are all left alone.
-  return text.replace(/\/\/[^/@\s]*:[^/\s]*@/g, '//***:***@');
+  // Scrub user:pass@ (greedy to the last @ so passwords containing @ do not leak their tail),
+  // username-only token@ userinfo (without disturbing redacted ***:***@), and any URL query/fragment.
+  return text
+    .replace(/\/\/[^/@\s]*:[^/\s]*@/g, '//***:***@')
+    .replace(/\/\/[^/:@\s]+@/g, '//***@')
+    .replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1?[redacted]');
 }
 
 function isConcurrencyRejection(err: unknown): boolean {

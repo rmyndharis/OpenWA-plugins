@@ -6,6 +6,23 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.31] - 2026-12-21
+
+### Fixed
+
+- Upsert `ctx.mappings` before writing reverse lookup keys so a mapping conflict cannot corrupt existing reverse mappings.
+- Allow empty or default-only base config in `onEnable` for per-session multi-tenant installs while still rejecting partial or malformed base configs.
+- Release handover back to `'bot'` when an `assignee_id` change omits `current_value` after a human assignee was cleared or replaced by a bot.
+- Evict cached per-session configs on host allowlist or session-activation refusals during retry drains.
+- Cap outbound Chatwoot fetches at 8 concurrent requests across chats.
+- Fall back to the location placeholder when a coordinate-less location message carries a base64 map thumbnail.
+- Scrub URL query strings from rejected fetch errors before surfacing them in health messages.
+- Skip unreachable legacy `seen:` lookups in destination-scoped mapping stores.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2`, bump `testedOpenWAVersion`, and document OpenWA `0.41.0` built-in automation-rule handover suppression and `INGRESS_RETENTION_DAYS` mapping cleanup.
+
 ## [0.9.30] - 2026-12-17
 
 ### Changed

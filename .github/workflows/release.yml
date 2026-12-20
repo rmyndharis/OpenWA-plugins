@@ -97,11 +97,14 @@ jobs:
       - name: Checksum + release notes
         run: |
           sha256sum "$PLUGIN_ID.zip" > "$PLUGIN_ID.zip.sha256"
-          awk -v v="$PLUGIN_VERSION" '
-            $0 ~ ("^## \\[" v "\\]") { f=1; next }
+          awk -v hdr="## [$PLUGIN_VERSION]" '
+            index($0, hdr) == 1 && (length($0) == length(hdr) || substr($0, length(hdr) + 1, 1) ~ /[[:space:]]/) { f=1; next }
             f && /^## \[/ { exit }
             f { print }
           ' "$PLUGIN_ID/CHANGELOG.md" > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "No changelog section found for $PLUGIN_ID v$PLUGIN_VERSION in $PLUGIN_ID/CHANGELOG.md"; exit 1
+          fi
           {
             echo ""
             echo "**Install:** download \`$PLUGIN_ID.zip\` below and upload it in the OpenWA dashboard (Plugins → Install). For install-from-URL on a production host (OpenWA ≥ 0.20.0), append \`#sha256=<digest below>\` to the asset URL."

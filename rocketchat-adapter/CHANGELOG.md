@@ -7,6 +7,18 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-21
+
+### Fixed
+
+- Share an 8-request outbound fetch concurrency cap across all Rocket.Chat bridges.
+- Evict retired per-session bridges on destination change or host scope refusal.
+- Stamp `failedAt` on legacy dead letters during retention sweeps so inactive namespaces expire them after 7 days.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2`, bump `testedOpenWAVersion`, and clarify inline 5-second timeout replay behavior in README.
+
 ## [0.1.9] - 2026-12-17
 
 ### Changed

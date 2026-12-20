@@ -7,7 +7,7 @@ import { phoneFromJid, isBroadcastJid } from './jid.ts';
 import { matchAction } from './matcher.ts';
 import { renderText, type TemplateContext } from './url-template.ts';
 import { HttpActionClient, HttpResponseBodyError, type FetchLike } from './client.ts';
-import { hasSeen, markSeen, getPostCompletion, savePostCompletion, prune, allowCooldown, type StorageLike, DEDUP_TTL_MS, PRUNE_INTERVAL_MS } from './reliability.ts';
+import { hasSeen, markSeen, getPostCompletion, savePostCompletion, clearPostCompletion, prune, allowCooldown, type StorageLike, DEDUP_TTL_MS, PRUNE_INTERVAL_MS } from './reliability.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import { sendOutcomeUnknown } from './send-outcome.ts';
 
@@ -29,6 +29,33 @@ const PRUNE_TICK_MS = 10 * 60_000;
 // Responder band, first: a command prefix is the most specific trigger any of these plugins has, so a
 // message addressed to it should never also be answered by a keyword bot or a flow.
 const HOOK_PRIORITY = 70;
+// Match OpenWA's per-plugin concurrent net.fetch cap (MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8).
+const MAX_CONCURRENT_FETCHES = 8;
+
+function limitConcurrency<TArgs extends unknown[], TRes>(
+  fn: (...args: TArgs) => Promise<TRes>,
+  max = MAX_CONCURRENT_FETCHES,
+): (...args: TArgs) => Promise<TRes> {
+  let inFlight = 0;
+  const queue: Array<() => void> = [];
+  return async (...args: TArgs): Promise<TRes> => {
+    if (inFlight >= max) {
+      await new Promise<void>((resolve) => queue.push(resolve));
+    }
+    inFlight++;
+    try {
+      return await fn(...args);
+    } finally {
+      inFlight--;
+      queue.shift()?.();
+    }
+  };
+}
+
+function isPreFlightRejection(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /too many concurrent|may not fetch|is not activated for session|not allowed for session/i.test(msg);
+}
 
 /** Dependencies handleMessage needs, injected so the per-message logic tests without OpenWA. */
 export interface HandleDeps {
@@ -90,6 +117,9 @@ export async function handleMessage(deps: HandleDeps, sessionId: string, msg: In
 
 async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMessage): Promise<void> {
   if (msg.isForwarded || msg.hdCopyOf || msg.type === 'location') return;
+  // In a group `msg.from` is the group JID, not a sender. Skip when author is absent so the group JID
+  // never leaks into `{{sender.id}}` or `{{sender.phone}}`.
+  if (msg.isGroup && !msg.author) return;
   const hit = matchAction(deps.cfg.actions, msg.body);
   if (!hit) return; // no trigger matched → silent
 
@@ -192,6 +222,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
 
   let text = '';
   let uncertain = false;
+  let preFlightRejected = false;
   let out: Awaited<ReturnType<HttpActionClient['runPrepared']>> | undefined;
   // A POST the upstream accepted has happened even when its reply cannot be shown. errorTemplate usually
   // says "try again later", and a retry repeats the write, so that case gets the confirm-first notice.
@@ -203,6 +234,13 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     if (e instanceof HttpResponseBodyError) {
       deps.logger.error(`${PLUGIN}: request failed`, e);
       text = completedPostFallback(e.status);
+    } else if (post && isPreFlightRejection(e)) {
+      // OpenWA rejected the capability call before any network request left the worker.
+      // Clear the uncompleted POST intent so it does not poison storage as an uncertain write.
+      deps.logger.error(`${PLUGIN}: request rejected before send`, e);
+      preFlightRejected = true;
+      await clearPostCompletion(deps.storage, sessionId, msg.id).catch(() => undefined);
+      text = renderErrorFallback();
     } else {
       deps.logger.error(`${PLUGIN}: ${post ? 'POST outcome is unknown; request will not be repeated' : 'request failed'}`, e);
       uncertain = post;
@@ -233,7 +271,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     reply = out !== undefined ? completedPostFallback(out.status) : renderErrorFallback();
   }
 
-  if (post && !uncertain) {
+  if (post && !uncertain && !preFlightRejected) {
     try {
       await savePostCompletion(deps.storage, sessionId, msg.id, { ...intent, reply });
     } catch (e) {
@@ -268,6 +306,9 @@ export default class HttpActionPlugin implements IPlugin {
     this.pruneTimer = setInterval(sweep, PRUNE_TICK_MS);
     this.pruneTimer.unref?.();
     const cooldown = new Map<string, number>(); // per-chat cooldown, lives for the enabled lifetime
+    const limitedFetch = limitConcurrency((url: string, init?: Parameters<PluginContext['net']['fetch']>[1]) =>
+      ctx.net.fetch(url, init),
+    );
 
     ctx.registerHook('message:received', async (h: HookContext): Promise<HookResult> => {
       const sessionId = h.sessionId;
@@ -307,7 +348,7 @@ export default class HttpActionPlugin implements IPlugin {
         ctx.logger.warn(`${PLUGIN}: skipping message, config invalid: ${(e as Error).message}`);
         return { continue: true };
       }
-      if (msg.isGroup && !liveCfg.respondInGroups) return { continue: true };
+      if (msg.isGroup && (!liveCfg.respondInGroups || !msg.author)) return { continue: true };
       // `isGroup` is a boolean over a five-way discriminator, so it cannot see a WhatsApp Channel: a
       // `@newsletter` post arrives with isGroup false and is indistinguishable here from a 1:1 chat.
       // Nothing filters those upstream (the host diverts only status broadcasts, message-projector
@@ -330,7 +371,7 @@ export default class HttpActionPlugin implements IPlugin {
       void handleMessage(
         {
           cfg: liveCfg,
-          fetch: ctx.net.fetch.bind(ctx.net),
+          fetch: limitedFetch,
           conversations: ctx.conversations,
           storage: ctx.storage,
           cooldown,

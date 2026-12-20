@@ -8,6 +8,20 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.3.28] - 2026-12-21
+
+### Fixed
+
+- Authorize delegated `@lid` controllers promoted to admin when running `/tr grant` or `/tr revoke`.
+- Canonicalize delegated controller identities via `widEquals` on `/tr grant` and `/tr revoke`.
+- Float the startup participant-expiry sweep behind per-group locks after hook registration so large group counts do not time out `onEnable`.
+- Require whitespace after the command prefix so words like `/tron` are not parsed as commands.
+- Scrub username-only credentials and URL query or fragment secrets from LibreTranslate error messages.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.2`, bump `testedOpenWAVersion`, and update `timeoutMs` manifest descriptions and README per-session notes.
+
 ## [1.3.27] - 2026-12-17
 
 ### Changed

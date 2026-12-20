@@ -64,7 +64,14 @@ function commerceText(msg: IncomingMessage): string | undefined {
 
 // What a message relays as, before the group sender prefix.
 function textOf(msg: IncomingMessage): string {
-  return commerceText(msg) ?? msg.body;
+  const commerce = commerceText(msg);
+  if (commerce !== undefined) return commerce;
+  // On whatsapp-web.js own-send (`message:sent`), a location carries no `location` block and puts its
+  // base64 JPEG map thumbnail in `body`. Fall back to the location placeholder instead of posting base64.
+  if (msg.type === 'location' && !msg.location && msg.body && IMAGE_DATA.test(msg.body.trim())) {
+    return '';
+  }
+  return msg.body;
 }
 
 function prefixSender(msg: IncomingMessage, text = textOf(msg)): string {

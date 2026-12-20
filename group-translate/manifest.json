@@ -1,7 +1,7 @@
 {
   "id": "group-translate",
   "name": "Group Auto-Translation",
-  "version": "1.3.27",
+  "version": "1.3.28",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Auto-translates group messages between participants' languages via a LibreTranslate backend. Configure in-chat with /tr commands. Admin-gated; disabled until enabled.",
@@ -19,7 +19,7 @@
   ],
   "status": "stable",
   "minOpenWAVersion": "0.8.0",
-  "testedOpenWAVersion": "0.40.0",
+  "testedOpenWAVersion": "0.41.2",
   "provides": [
     "translation"
   ],
@@ -66,7 +66,7 @@
         "title": "Translate timeout (ms)",
         "default": 4000,
         "min": 500,
-        "description": "Per-call timeout. Keep at or below the host hook budget (5000ms) so a slow backend doesn't make the host proceed un-translated."
+        "description": "Per-call LibreTranslate timeout in milliseconds (clamped to 500-25000 ms). Translations run off the hook path, so higher values accommodate slower backends without blocking WhatsApp delivery."
       },
       "commandPrefix": {
         "type": "string",
@@ -112,7 +112,7 @@
         },
         "timeoutMs": {
           "title": "Tiempo de espera de traducción (ms)",
-          "description": "Tiempo de espera por llamada. Mantenlo en un valor igual o inferior al límite de tiempo de los hooks del host (5000 ms) para que un backend lento no haga que el host continúe sin traducir."
+          "description": "Tiempo de espera por llamada a LibreTranslate en milisegundos (limitado a 500-25000 ms). Las traducciones se ejecutan fuera de la ruta del hook, por lo que valores más altos admiten backends más lentos sin bloquear la entrega de WhatsApp."
         },
         "commandPrefix": {
           "title": "Prefijo de comando"
@@ -147,7 +147,7 @@
         },
         "timeoutMs": {
           "title": "Délai de traduction (ms)",
-          "description": "Délai d'expiration par appel. Gardez-le inférieur ou égal au budget du hook de l'hôte (5000 ms) afin qu'un backend lent n'amène pas l'hôte à poursuivre sans traduction."
+          "description": "Délai d'expiration par appel LibreTranslate en millisecondes (borné entre 500 et 25000 ms). Les traductions s'exécutent hors du chemin du hook, afin de tolérer un backend plus lent sans bloquer la livraison WhatsApp."
         },
         "commandPrefix": {
           "title": "Préfixe de commande"
@@ -182,7 +182,7 @@
         },
         "timeoutMs": {
           "title": "Timeout di traduzione (ms)",
-          "description": "Timeout per chiamata. Mantienilo pari o inferiore al budget dell'hook dell'host (5000 ms), così un backend lento non costringe l'host a procedere senza traduzione."
+          "description": "Timeout per chiamata a LibreTranslate in millisecondi (compreso tra 500 e 25000 ms). Le traduzioni vengono eseguite fuori dal percorso dell'hook, quindi valori più alti supportano backend più lenti senza bloccare la consegna WhatsApp."
         },
         "commandPrefix": {
           "title": "Prefisso comando"
@@ -217,7 +217,7 @@
         },
         "timeoutMs": {
           "title": "مهلة الترجمة (بالميلي ثانية)",
-          "description": "مهلة كل استدعاء. أبقِها عند الميزانية الزمنية للخطاف على الخادم المضيف (5000 ميلي ثانية) أو دونها، حتى لا تتسبب خدمة خلفية بطيئة في أن يتابع الخادم المضيف دون ترجمة."
+          "description": "مهلة كل استدعاء لـ LibreTranslate بالمللي ثانية (ضمن النطاق 500-25000 مللي ثانية). تعمل الترجمات خارج مسار الخطاف، لذا تدعم القيم الأعلى الخوادم الخلفية الأبطأ دون تعطيل تسليم واتساب."
         },
         "commandPrefix": {
           "title": "بادئة الأمر"
@@ -252,7 +252,7 @@
         },
         "timeoutMs": {
           "title": "פסק זמן לתרגום (ms)",
-          "description": "פסק זמן לכל קריאה. יש לשמור על ערך השווה לתקציב ה-hook של השרת המארח (5000ms) או נמוך ממנו, כדי ששירות עורפי איטי לא יגרום לשרת המארח להמשיך בלי תרגום."
+          "description": "פסק זמן לכל קריאה ל-LibreTranslate במילישניות (מוגבל ל-500-25000 מ\"ש). התרגומים רצים מחוץ למסלול ה-hook, כך שערכים גבוהים יותר תומכים בשרתים איטיים יותר בלי לעכב משלוח בוואטסאפ."
         },
         "commandPrefix": {
           "title": "קידומת פקודה"
@@ -287,7 +287,7 @@
         },
         "timeoutMs": {
           "title": "అనువాద టైమ్‌అవుట్ (ms)",
-          "description": "ప్రతి కాల్ టైమ్‌అవుట్. దీన్ని హోస్ట్ హుక్ బడ్జెట్ (5000ms) కు సమానంగా లేదా అంతకంటే తక్కువగా ఉంచండి, తద్వారా నెమ్మదైన బ్యాక్‌ఎండ్ కారణంగా హోస్ట్ అనువాదం లేకుండానే ముందుకు వెళ్లదు."
+          "description": "ప్రతి LibreTranslate కాల్ టైమ్‌అవుట్ మిల్లీసెకన్లలో (500-25000 ms పరిధిలో). అనువాదాలు హుక్ మార్గం వెలుపల నడుస్తాయి, కాబట్టి ఎక్కువ విలువలు WhatsApp డెలివరీని ఆపకుండా నెమ్మదైన బ్యాక్‌ఎండ్‌లను అనుమతిస్తాయి."
         },
         "commandPrefix": {
           "title": "కమాండ్ ప్రిఫిక్స్"
@@ -322,7 +322,7 @@
         },
         "timeoutMs": {
           "title": "翻译超时 (ms)",
-          "description": "每次调用的超时时间。请设为不超过宿主钩子时间预算（5000 毫秒），以免后端过慢导致宿主在未翻译的情况下继续处理。"
+          "description": "每次 LibreTranslate 调用的超时时间（毫秒，范围 500-25000 毫秒）。翻译在钩子路径之外异步运行，较大的值可容纳较慢的后端而不阻塞 WhatsApp 消息投递。"
         },
         "commandPrefix": {
           "title": "命令前缀"
@@ -357,7 +357,7 @@
         },
         "timeoutMs": {
           "title": "翻譯逾時 (ms)",
-          "description": "每次調用的逾時時間。請設為不超過宿主 hook 時間預算（5000 毫秒），以免後端太慢令宿主在未翻譯的情況下繼續處理。"
+          "description": "每次 LibreTranslate 調用的逾時時間（毫秒，範圍 500-25000 毫秒）。翻譯在 hook 路徑之外非同步執行，較高的值可容納較慢的後端而不阻塞 WhatsApp 訊息投遞。"
         },
         "commandPrefix": {
           "title": "指令前綴"
@@ -392,7 +392,7 @@
         },
         "timeoutMs": {
           "title": "अनुवाद टाइमआउट (ms)",
-          "description": "प्रति कॉल टाइमआउट। इसे होस्ट के हुक बजट (5000ms) के बराबर या उससे कम रखें, ताकि धीमे बैकएंड की वजह से होस्ट बिना अनुवाद के आगे न बढ़ जाए।"
+          "description": "प्रति LibreTranslate कॉल टाइमआउट मिलीसेकंड में (500-25000 ms के बीच सीमित)। अनुवाद हुक पाथ से बाहर चलते हैं, इसलिए अधिक मान WhatsApp डिलीवरी को रोके बिना धीमे बैकएंड को संभाल सकते हैं।"
         },
         "commandPrefix": {
           "title": "कमांड प्रीफिक्स"
@@ -427,7 +427,7 @@
         },
         "timeoutMs": {
           "title": "Anfragezeitlimit (ms)",
-          "description": "Zeitlimit pro Aufruf. Halten Sie es auf oder unter dem Hook-Budget des Hosts (5000 ms), damit ein langsames Backend den Host nicht dazu bringt, ohne Übersetzung fortzufahren."
+          "description": "Zeitlimit pro LibreTranslate-Aufruf in Millisekunden (begrenzt auf 500-25000 ms). Übersetzungen laufen außerhalb des Hook-Pfads, sodass höhere Werte langsamere Backends zulassen, ohne die WhatsApp-Zustellung zu blockieren."
         },
         "commandPrefix": {
           "title": "Befehlspräfix"
@@ -462,7 +462,7 @@
         },
         "timeoutMs": {
           "title": "İstek zaman aşımı (ms)",
-          "description": "Çağrı başına zaman aşımı. Bu değeri ana sistemin hook süre bütçesine (5000 ms) eşit veya daha düşük tutun; böylece yavaş bir arka uç, ana sistemin çeviri yapmadan devam etmesine yol açmaz."
+          "description": "LibreTranslate çağrısı başına milisaniye cinsinden zaman aşımı (500-25000 ms aralığında). Çeviriler hook yolu dışında çalışır; bu nedenle daha yüksek değerler WhatsApp teslimatını engellemeden daha yavaş arka uçları destekler."
         },
         "commandPrefix": {
           "title": "Komut öneki"
@@ -497,7 +497,7 @@
         },
         "timeoutMs": {
           "title": "Tempo limite da requisição (ms)",
-          "description": "Tempo limite por chamada. Mantenha um valor igual ou inferior ao limite de tempo dos hooks do host (5000 ms) para que um backend lento não faça o host seguir sem tradução."
+          "description": "Tempo limite por chamada ao LibreTranslate em milissegundos (limitado a 500-25000 ms). As traduções executam fora do caminho do hook, portanto valores maiores atendem backends mais lentos sem bloquear a entrega no WhatsApp."
         },
         "commandPrefix": {
           "title": "Prefixo dos comandos"
@@ -532,7 +532,7 @@
         },
         "timeoutMs": {
           "title": "요청 제한 시간 (ms)",
-          "description": "호출당 제한 시간입니다. 느린 백엔드 때문에 호스트가 번역 없이 진행하는 일이 없도록 호스트 훅 시간 예산(5000ms) 이하로 유지하십시오."
+          "description": "LibreTranslate 호출당 제한 시간(밀리초, 500-25000ms 범위). 번역은 훅 경로 밖에서 실행되므로 더 높은 값으로 느린 백엔드를 처리해도 WhatsApp 전달을 막지 않습니다."
         },
         "commandPrefix": {
           "title": "명령 접두사"
@@ -567,7 +567,7 @@
         },
         "timeoutMs": {
           "title": "Batas waktu permintaan (ms)",
-          "description": "Batas waktu per panggilan. Atur sama dengan atau di bawah jatah waktu hook host (5000ms) agar backend yang lambat tidak membuat host melanjutkan tanpa terjemahan."
+          "description": "Batas waktu per panggilan LibreTranslate dalam milidetik (dibatasi 500-25000 ms). Terjemahan berjalan di luar jalur hook sehingga nilai lebih tinggi mendukung backend yang lebih lambat tanpa menghambat pengiriman WhatsApp."
         },
         "commandPrefix": {
           "title": "Awalan perintah"

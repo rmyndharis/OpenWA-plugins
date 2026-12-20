@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `supabase-otp-hook` |
-| **Version** | 0.3.25 |
-| **Released** | 2026-12-17 |
+| **Version** | 0.3.26 |
+| **Released** | 2026-12-21 |
 | **Status** | beta |
 | **Author** | maplerichie |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.16 (tested 0.40.0) |
+| **Requires OpenWA** | ≥ 0.8.16 (tested 0.41.2) |
 | **Keywords** | supabase, auth, otp, sms, whatsapp, verification, standard-webhooks, openwa |
 | **Repository** | [OpenWA-plugins/supabase-otp-hook](https://github.com/rmyndharis/OpenWA-plugins/tree/main/supabase-otp-hook) |
 <!-- END DETAILS -->
@@ -166,14 +166,15 @@ Session scope (which session sends) is also set at instance mint time, not in th
 
 ## Compatibility
 
-Checked against the OpenWA v0.39.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.38.0+, when an enabled wildcard (`*`) instance exists alongside concrete instances (or when multiple enabled wildcard instances exist), the host withholds base `plugin.config` so each instance must carry its own config. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.38.0+, when an enabled wildcard (`*`) instance exists alongside concrete instances (or when multiple enabled wildcard instances exist), the host withholds base `plugin.config` so each instance must carry its own config. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - **OpenWA** ≥ 0.8.16 — Integration SDK v1 with the `standard-webhooks` ingress signature scheme and
   the `response`/preflight contract (`ctx.registerWebhook`, `webhook:ingress` permission).
 - **A whatsapp-web.js page reload can dead-letter a code.** While WhatsApp Web reloads its page (OpenWA 0.31.0
   answers every send with a 409, "Retry every few seconds: this can last a few minutes.") the send fails at
-  once. With `QUEUE_ENABLED=true` the host then makes three attempts about 15 seconds apart
-  (`INGRESS_MAX_ATTEMPTS`, `INGRESS_RETRY_DELAY_MS`) before it dead-letters the delivery for an operator
+  once. With `QUEUE_ENABLED=true` the host then makes three attempts with exponential backoff starting at
+  5 seconds (5 s then 10 s, about 15 s total span; controlled by `INGRESS_MAX_ATTEMPTS` and
+  `INGRESS_RETRY_DELAY_MS`) before it dead-letters the delivery for an operator
   redrive. For OTP traffic on a whatsapp-web.js session raise those two settings, or use a Baileys session.
 - **Body-keyed ingress dedup** (`dedupOn: "body"`) takes effect from OpenWA 0.23.6. An older host
   ignores the key and keys dedup on `webhook-id`, so a Supabase retry of one hook invocation still

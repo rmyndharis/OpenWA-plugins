@@ -1,4 +1,12 @@
-import type { ChatSummary, IncomingMessage, PluginIngressRoute, PluginManifest, PluginNetRequestInit } from './openwa';
+import type {
+  AdReferral,
+  ChatSummary,
+  IncomingMessage,
+  PluginIngressRoute,
+  PluginManifest,
+  PluginMappingsCapability,
+  PluginNetRequestInit,
+} from './openwa';
 
 type Assert<T extends true> = T;
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -17,3 +25,5 @@ type ForwardingScore = Assert<Equal<IncomingMessage['forwardingScore'], number |
 type NetRequestSessionId = Assert<Equal<PluginNetRequestInit['sessionId'], string | undefined>>;
 type Album = Assert<Equal<IncomingMessage['album'], { id: string; index?: number } | undefined>>;
 type HdCopyOf = Assert<Equal<IncomingMessage['hdCopyOf'], string | undefined>>;
+type AdReferralField = Assert<Equal<IncomingMessage['adReferral'], AdReferral | undefined>>;
+type MappingsUpsert = Assert<Equal<ReturnType<PluginMappingsCapability['upsert']>, Promise<void>>>;

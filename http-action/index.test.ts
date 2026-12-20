@@ -905,3 +905,52 @@ test('a prune run by a command does not push the timed sweep out by an extra hou
   assert.equal(await hasSeen(ctx.storage, 'sess', 'old-msg'), false, 'swept within 70 minutes of the last prune');
   await plugin.onDisable();
 });
+
+test('authorless group message is ignored so group JID never leaks into sender.id', async () => {
+  let fetched = 0;
+  const { d, sendCalls } = makeDeps({ body: '{"ok":true}' });
+  d.cfg = cfgWith({
+    respondInGroups: true,
+    actions: JSON.stringify([{
+      id: 'me', match: { type: 'prefix', value: 'me' },
+      request: { method: 'GET', path: '/users/{{sender.id}}' },
+      replyTemplate: '{{sender.id}}',
+    }]),
+  });
+  d.fetch = async () => {
+    fetched++;
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, body: '{"ok":true}' };
+  };
+  await handleMessage(d, 's1', { ...msg('me', 'm-grp'), isGroup: true, chatId: '123@g.us', from: '123@g.us', author: undefined });
+  assert.equal(fetched, 0);
+  assert.equal(sendCalls.length, 0);
+});
+
+test('POST rejected pre-flight by host concurrency or allowlist clears intent and sends error fallback', async () => {
+  const { d, sendCalls } = postDeps();
+  d.fetch = async () => {
+    throw new Error('too many concurrent net.fetch calls for plugin http-action (max 8); retry shortly');
+  };
+  await handleMessage(d, 's1', at('buat X', secsAgo(1), 'm-preflight'));
+  assert.equal(sendCalls.length, 1);
+  assert.equal((sendCalls[0].env as { text: string }).text, 'Service is temporarily unavailable. Please try again later.');
+
+  // If reply send fails on pre-flight rejection, the cleared intent lets a redelivery retry the POST cleanly.
+  let attempts = 0;
+  const { d: d2, sendCalls: sends2 } = postDeps();
+  d2.fetch = async () => {
+    if (++attempts === 1) throw new Error('Plugin http-action may not fetch https://api.example.com/tickets');
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, body: JSON.stringify({ id: 'T-99' }) };
+  };
+  const realSend = d2.conversations.send;
+  d2.conversations = {
+    send: async (env) => {
+      if (attempts === 1) throw new Error('send failed');
+      return realSend(env);
+    },
+  };
+  await assert.rejects(handleMessage(d2, 's1', at('buat X', secsAgo(1), 'm-retry')), /send failed/);
+  await handleMessage(d2, 's1', at('buat X', secsAgo(1), 'm-retry'));
+  assert.equal(attempts, 2);
+  assert.equal((sends2[0].env as { text: string }).text, 'Ticket T-99');
+});

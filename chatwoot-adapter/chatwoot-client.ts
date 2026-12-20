@@ -11,6 +11,21 @@ function redactUrl(url: string): string {
   return q === -1 ? url : `${url.slice(0, q)}?…`;
 }
 
+function scrubQueryStrings(text: string): string {
+  return text.replace(/https?:\/\/[^\s?]+(?:\?[^\s]*)/g, match => redactUrl(match));
+}
+
+function scrubFetchError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  const clean = scrubQueryStrings(raw);
+  if (err instanceof Error && clean === raw) return err;
+  const wrapped = new Error(clean) as Error & { status?: number };
+  if (err && typeof err === 'object' && 'status' in err) {
+    wrapped.status = (err as { status?: number }).status;
+  }
+  return wrapped;
+}
+
 export interface ChatwootConfig {
   baseUrl: string;
   apiToken: string;
@@ -52,7 +67,12 @@ export class ChatwootClient {
     url: string,
     init?: { method?: string; headers?: Record<string, string>; body?: string },
   ): Promise<{ status: number; data: T }> {
-    const res = await this.fetch(url, { ...init, headers: this.headers({ 'Content-Type': 'application/json', ...init?.headers }) });
+    let res: { ok: boolean; status: number; body: string };
+    try {
+      res = await this.fetch(url, { ...init, headers: this.headers({ 'Content-Type': 'application/json', ...init?.headers }) });
+    } catch (err) {
+      throw scrubFetchError(err);
+    }
     if (!res.ok) {
       const e = new Error(`Chatwoot ${init?.method ?? 'GET'} ${redactUrl(url)} -> ${res.status}`) as Error & {
         status?: number;
@@ -200,11 +220,16 @@ export class ChatwootClient {
       fields,
       [{ name: 'attachments[]', filename: file.filename, contentType: file.contentType, data: file.data }],
     );
-    const res = await this.fetch(`${this.base()}/conversations/${conversationId}/messages`, {
-      method: 'POST',
-      headers: this.headers({ 'Content-Type': `multipart/form-data; boundary=${boundary}` }),
-      body,
-    });
+    let res: { ok: boolean; status: number; body: string };
+    try {
+      res = await this.fetch(`${this.base()}/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': `multipart/form-data; boundary=${boundary}` }),
+        body,
+      });
+    } catch (err) {
+      throw scrubFetchError(err);
+    }
     if (!res.ok) {
       // Mirror json(): attach err.status so the caller (inbound/sent recovery) can branch on the HTTP
       // code (the 404 mapping-rebuild path needs this — the bare Error below would otherwise be invisible

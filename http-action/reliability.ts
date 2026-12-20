@@ -128,6 +128,21 @@ export async function savePostCompletion(
   await writeEntry(storage, sessionId, msgId, entry.t, entry);
 }
 
+/** Remove an uncompleted POST intent when the host rejected the fetch pre-flight (nothing sent). */
+export async function clearPostCompletion(
+  storage: StorageLike, sessionId: string, msgId: string,
+): Promise<void> {
+  const id = markerId(sessionId, msgId);
+  const key = bucketKey(shardOf(id));
+  await bucketLock.run(key, async () => {
+    const bucket = await storage.get<DedupBucket>(key);
+    if (!bucket || !(id in bucket)) return;
+    delete bucket[id];
+    if (Object.keys(bucket).length) await storage.set(key, bucket);
+    else await storage.delete(key);
+  });
+}
+
 async function writeEntry(
   storage: StorageLike, sessionId: string, msgId: string, now: number, entry: number | PostCompletion,
 ): Promise<void> {

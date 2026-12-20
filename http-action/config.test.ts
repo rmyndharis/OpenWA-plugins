@@ -131,6 +131,10 @@ test('validatePath: fragment rejected', () => {
   assert.throws(() => validatePath('/orders/x#frag', 'p'), /fragment/);
 });
 
+test('validatePath: query string rejected', () => {
+  assert.throws(() => validatePath('/orders/x?foo=1', 'p'), /query string/);
+});
+
 test('validatePath: control + null chars rejected', () => {
   assert.throws(() => validatePath('/orders/\tx', 'p'), /control\/null/);
   assert.throws(() => validatePath('/orders/\rx', 'p'), /control\/null/);
