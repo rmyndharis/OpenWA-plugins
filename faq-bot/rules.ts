@@ -1,3 +1,6 @@
+import { createContext, Script } from 'node:vm';
+import { foldCase } from './fold-case.ts';
+
 export type RuleMode = 'contains' | 'exact' | 'regex';
 export interface Rule {
   mode: RuleMode;
@@ -10,10 +13,14 @@ export interface CompiledRule extends Rule {
 
 const MODES: RuleMode[] = ['contains', 'exact', 'regex'];
 /**
- * Limit regex input as well as screening its structure. This reduces backtracking work without
- * promising a runtime bound: JavaScript cannot interrupt a running regex. Contains/exact see all text.
+ * Limit regex input as well as screening its structure. This reduces backtracking work; what bounds the
+ * time is REGEX_LIMIT_MS. Contains/exact see all text.
  */
 export const MAX_REGEX_INPUT = 150;
+/** How long the regex rules may work on a message. Ordinary patterns need far less than a millisecond. */
+const REGEX_LIMIT_MS = 250;
+/** How often one message may reach that limit. The host gives the whole hook five seconds. */
+const MAX_TIMEOUTS = 8;
 /** Reject absurdly long patterns outright. */
 const MAX_PATTERN_LENGTH = 1000;
 
@@ -249,8 +256,8 @@ function separates(prev: string, next: string): boolean {
  * unchanged. Fails closed: anything the walker cannot reduce is treated as unsafe.
  *
  * This is a heuristic, not a decision procedure. It models the shapes that actually reach an operator's
- * config; a determined author can still write something pathological that it accepts, which is why the
- * body cap and the plugin's own guards remain.
+ * config; an author can still write something pathological that it accepts, which is why the body cap and
+ * the time limit remain.
  */
 export function isSafeRegexPattern(p: string): boolean {
   if (p.length > MAX_PATTERN_LENGTH) return false;
@@ -533,14 +540,49 @@ export function parseRules(json: string): { rules: CompiledRule[]; skipped: stri
   return { rules: [...rules], skipped: [...skipped] };
 }
 
-/** First rule that matches `text` (contains/exact are case-insensitive; regex uses its compiled flags). */
-export function matchRule(rules: CompiledRule[], text: string): CompiledRule | null {
-  const lower = text.toLowerCase();
-  const trimmedLower = text.trim().toLowerCase();
-  for (const rule of rules) {
-    if (rule.mode === 'contains' && lower.includes(rule.pattern.toLowerCase())) return rule;
-    if (rule.mode === 'exact' && trimmedLower === rule.pattern.toLowerCase()) return rule;
-    if (rule.mode === 'regex' && rule.regex && rule.regex.test(text.slice(0, MAX_REGEX_INPUT))) return rule;
+// Only `node:vm` can interrupt a running regex. One call walks all rules, because each call costs about 0.15 ms.
+const walk = new Script('while (i < list.length && !list[i].test(text)) i++;');
+const box = createContext({});
+
+/** The first of `rules` whose regex matches. One that needs too long is switched off, so the others keep answering. */
+function firstRegexMatch(rules: CompiledRule[], text: string, onSlow: (pattern: string) => void): CompiledRule | undefined {
+  Object.assign(box, { list: rules.map((rule) => rule.regex), text, i: 0 });
+  let retried = -1;
+  for (let timeouts = 0; timeouts < MAX_TIMEOUTS && box.i < rules.length; timeouts++) {
+    try {
+      walk.runInContext(box, { timeout: REGEX_LIMIT_MS });
+      return rules[box.i];
+    } catch {
+      // The rules before it, or a machine that was paused, may have used up the time: one more try of its own.
+      if (retried !== box.i) {
+        retried = box.i;
+        continue;
+      }
+      rules[box.i].regex = undefined;
+      onSlow(rules[box.i].pattern);
+      box.i++;
+    }
   }
-  return null;
+  return undefined;
+}
+
+// NFC, because a letter with an accent can be typed as one character or as two.
+const fold = (text: string): string => foldCase(text.normalize('NFC'));
+
+/**
+ * First rule that matches `text`. Contains and exact ignore case, a regex uses its compiled flags. `onSlow` gets the
+ * pattern of a regex that was switched off: it stays off as long as the same rules JSON is in use.
+ */
+export function matchRule(
+  rules: CompiledRule[],
+  text: string,
+  onSlow: (pattern: string) => void = () => {},
+): CompiledRule | null {
+  const folded = fold(text);
+  const whole = folded.trim();
+  const plain = rules.findIndex(({ mode, pattern }) =>
+    mode === 'contains' ? folded.includes(fold(pattern)) : mode === 'exact' && whole === fold(pattern).trim(),
+  );
+  const earlier = (plain < 0 ? rules : rules.slice(0, plain)).filter((rule) => rule.regex);
+  return firstRegexMatch(earlier, text.slice(0, MAX_REGEX_INPUT), onSlow) ?? rules[plain] ?? null;
 }

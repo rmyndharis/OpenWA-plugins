@@ -7,8 +7,8 @@ import { handleSendSms, readConfig } from './handler.ts';
  * Receives Supabase Auth's Send SMS hook on the ingress route "send-sms". The host verifies the
  * Standard Webhooks signature (manifest signature.scheme: 'standard-webhooks', secret = instance.secret)
  * and runs the `session-alive` preflight before dispatching this handler, so Supabase gets synchronous
- * feedback: 401 on a bad signature, 503 on a dead session, and 204 on accept. The ack carries no body
- * and no content type, the one shape Supabase Auth accepts from every supported host. It refuses a 200
+ * feedback: 401 on a bad signature, 503 on a stopped or `failed` session, and 204 on accept. The ack
+ * carries no body and no content type, the one shape Supabase Auth accepts from every supported host. It refuses a 200
  * or a 202 whose content type does not parse to application/json. Hosts 0.20.0 through 0.23.5 force
  * text/plain on every ingress response (`res.type('text/plain')` after `res.set`, ingress.controller.ts)
  * so a declared application/json never reaches the wire there; 0.23.6 honors a declared
@@ -18,9 +18,9 @@ import { handleSendSms, readConfig } from './handler.ts';
  * Needs Supabase Auth v2.172.0+, the first release that accepts a bodiless 204 from an HTTP hook.
  *
  * This handler runs async from the ingress worker (retry + DLQ) and only parses the payload + fires the
- * WhatsApp send. It waits just long enough to catch a send that fails immediately, so the host retries
- * and dead-letters those, and leaves a slow one running in the background: an awaited slow send would
- * burn the worker's 5 s dispatch budget and retry into a duplicate OTP.
+ * WhatsApp send. It waits up to 4 s for the send to fail, so the host retries and dead-letters those, and
+ * leaves a slower one running in the background: awaiting it to the end would burn the worker's 5 s
+ * dispatch budget and retry into a duplicate OTP.
  */
 export default class SupabaseSmsHook implements IPlugin {
   // Outcome of the most recent send, cleared by the next one that succeeds. A send that fails AFTER the

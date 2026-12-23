@@ -1,9 +1,71 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import GSheetsLogger, { parseConfig, flushBuffer, decodeRows } from './index.ts';
 
 const validSa = JSON.stringify({ client_email: 'a@b.iam.gserviceaccount.com', private_key: 'KEY' });
+
+interface Inside {
+  client: unknown;
+  buffer: string[][];
+  target: string;
+  claimMs: number;
+  configChanges: Promise<void>;
+  flush(): Promise<unknown>;
+  persist(): Promise<void>;
+  takeOver(ctx: unknown): Promise<void>;
+  enqueue(hook: unknown): void;
+}
+const inside = (logger: GSheetsLogger): Inside => logger as unknown as Inside;
+
+// Rows of an earlier run come in behind onEnable, once no other node has claimed them.
+async function enable(logger: GSheetsLogger, ctx: unknown): Promise<void> {
+  inside(logger).claimMs = 0;
+  await logger.onEnable(ctx as never);
+  await inside(logger).configChanges;
+}
+
+// The next regular look for rows of other runs, three minutes later.
+async function nextLook(t: TestContext, logger: GSheetsLogger, ctx: unknown): Promise<void> {
+  const at = performance.now() + 180_000;
+  t.mock.method(performance, 'now', () => at);
+  await inside(logger).takeOver(ctx);
+}
+
+// A storage like OpenWA's: values are copied, list() goes by prefix.
+function storedCtx(stored: Record<string, unknown>, warns: string[] = [], errors: string[] = []) {
+  return {
+    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa } as Record<string, unknown>,
+    storage: {
+      get: async (key: string): Promise<unknown> => structuredClone(stored[key] ?? null),
+      set: async (key: string, value: unknown): Promise<void> => { stored[key] = structuredClone(value); },
+      delete: async (key: string): Promise<void> => { delete stored[key]; },
+      list: async (prefix = ''): Promise<string[]> => Object.keys(stored).filter((key) => key.startsWith(prefix)),
+    },
+    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
+    logger: { log() {}, warn: (m: string) => void warns.push(m), error: (m: string) => void errors.push(m) },
+    registerHook(..._args: unknown[]) {},
+  };
+}
+
+const messageHook = (body: string) => ({
+  event: 'message:received',
+  sessionId: 's1',
+  timestamp: new Date('2026-06-22T10:00:00.000Z'),
+  source: 'Engine',
+  data: { id: `ID-${body}`, from: 'a@c.us', to: 'me', chatId: 'a@c.us', body, type: 'text', fromMe: false, isGroup: false },
+});
+
+interface StoredRun { target: string; rows: unknown[]; savedAt: number; released: boolean }
+const storedRuns = (stored: Record<string, unknown>): StoredRun[] =>
+  Object.keys(stored).filter((key) => key.startsWith('buffer:run:')).map((key) => stored[key] as StoredRun);
+
+function recordWrites(ctx: ReturnType<typeof storedCtx>): StoredRun[] {
+  const written: StoredRun[] = [];
+  const { set } = ctx.storage;
+  ctx.storage.set = async (key, value) => { written.push(value as StoredRun); return set(key, value); };
+  return written;
+}
 
 test('parseConfig requires spreadsheetId', () => {
   assert.throws(() => parseConfig({ serviceAccountJson: validSa }), /spreadsheetId is required/);
@@ -113,21 +175,14 @@ test('onDisable awaits an in-flight failing flush and persists the restored rows
 test('onConfigChange drains the buffer to the old client before swapping', async () => {
   const logger = new GSheetsLogger();
   const sentToOld: string[][] = [];
-  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][] };
+  const harness = inside(logger);
+  const ctx = storedCtx({});
+  await enable(logger, ctx);
   harness.client = { appendRows: async (rows: string[][]): Promise<void> => { sentToOld.push(...rows); } };
-  harness.ctx = { storage: { set: async (): Promise<void> => {} }, logger: { error: (): void => {}, warn: (): void => {} } };
   harness.buffer = [['old-row']];
 
-  const newConfig = {
-    serviceAccountJson: JSON.stringify({ client_email: 'a@b.iam.gserviceaccount.com', private_key: 'KEY' }),
-    spreadsheetId: 'NEW_SHEET',
-  };
-  const fakeCtx = {
-    config: newConfig,
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-  };
-  await logger.onConfigChange(fakeCtx as unknown as never, newConfig);
-  await logger.onUnload(); // stop the interval started by onConfigChange
+  await logger.onConfigChange(ctx as never, { serviceAccountJson: validSa, spreadsheetId: 'NEW_SHEET' });
+  await logger.onUnload(); // stop the timers
 
   assert.deepEqual(sentToOld, [['old-row']]); // buffered row went to the OLD client
   assert.equal(harness.buffer.length, 0);     // buffer drained before the swap
@@ -138,15 +193,12 @@ test('onConfigChange drains the buffer to the old client before swapping', async
 test('logs at observer priority so a responder claim can never starve it', async () => {
   const registered: Array<{ event: string; priority?: number }> = [];
   const fakeCtx = {
-    config: { spreadsheetId: 'sid', serviceAccountJson: validSa },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    storage: { get: async () => null, set: async () => {} },
-    logger: { log: () => {}, warn: () => {}, error: () => {} },
+    ...storedCtx({}),
     registerHook: (event: string, _h: unknown, priority?: number) => void registered.push({ event, priority }),
   };
   const logger = new GSheetsLogger();
   await logger.onEnable(fakeCtx as unknown as never);
-  await logger.onUnload(); // stop the flush interval started by onEnable
+  await logger.onUnload(); // stop the timers started by onEnable
   assert.equal(registered.length, 4);
   assert.ok(registered.every(r => r.priority === 10), 'every logged event registers at 10');
 });
@@ -202,18 +254,10 @@ test('onDisable survives a storage quota rejection and says how many rows were l
   );
 });
 
-const enableCtx = (stored: unknown, warns: string[] = []): unknown => ({
-  config: { spreadsheetId: 'sid', serviceAccountJson: validSa },
-  net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-  storage: { get: async () => stored, set: async () => {} },
-  logger: { log: (): void => {}, warn: (m: string): void => void warns.push(m), error: (): void => {} },
-  registerHook: (): void => {},
-});
-
 test('a legacy buffer migration must persist before hooks become active', async () => {
   let registered = 0;
-  const ctx = enableCtx([['retained row']]) as { storage: unknown; registerHook: () => void };
-  ctx.storage = { get: async () => [['retained row']], set: async () => { throw new Error('quota exceeded'); } };
+  const ctx = storedCtx({ buffer: [['retained row']] });
+  ctx.storage.set = async () => { throw new Error('quota exceeded'); };
   ctx.registerHook = () => { registered++; };
   const logger = new GSheetsLogger();
   await assert.rejects(logger.onEnable(ctx as never), /quota exceeded/);
@@ -226,9 +270,17 @@ test('a restored buffer is filtered to rows of strings before anything uses it',
   // size accounting reads every cell's length, and the Sheets append sends them verbatim. A stored
   // value of another shape must not reach either.
   const logger = new GSheetsLogger();
-  await logger.onEnable(enableCtx([['ok', 'row'], null, 42, [{}], ['also', 'fine']]) as never);
+  await enable(logger, storedCtx({ buffer: [['ok', 'row'], null, 42, [{}], ['also', 'fine']] }));
   await logger.onUnload();
   assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, [['ok', 'row'], ['also', 'fine']]);
+});
+
+test('a restored row holds nothing that Google refuses', async () => {
+  // Before 0.3.31 such a row was stored as it was, and one of them makes Google refuse its whole batch.
+  const logger = new GSheetsLogger();
+  await enable(logger, storedCtx({ buffer: [['half \ud83d pair', 'nul \0', 'whole \u{1f600}']] }));
+  await logger.onUnload();
+  assert.deepEqual(inside(logger).buffer, [['half \ufffd pair', 'nul \ufffd', 'whole \u{1f600}']]);
 });
 
 test('a restored buffer is capped on load, not only when the next message arrives', async () => {
@@ -236,9 +288,10 @@ test('a restored buffer is capped on load, not only when the next message arrive
   // until traffic resumes — exactly when the host is least able to absorb it.
   const stored = Array.from({ length: 500 }, () => ['x'.repeat(50_000)]);
   const logger = new GSheetsLogger();
-  await logger.onEnable(enableCtx(stored) as never);
+  await enable(logger, storedCtx({ buffer: stored }));
   await logger.onUnload();
   const buffer = (logger as unknown as { buffer: string[][] }).buffer;
+  assert.ok(buffer.length > 0);
   const chars = buffer.reduce((n, row) => n + row.reduce((m, cell) => m + cell.length, 0), 0);
   assert.ok(chars <= 8_000_000, `restored buffer holds ${chars} characters`);
 });
@@ -249,7 +302,7 @@ test('restoring a buffer reports what it dropped instead of losing rows silently
   const warns: string[] = [];
   const stored = [...Array.from({ length: 400 }, () => ['x'.repeat(50_000)]), 'garbage', null];
   const logger = new GSheetsLogger();
-  await logger.onEnable(enableCtx(stored, warns) as never);
+  await enable(logger, storedCtx({ buffer: stored }, warns));
   await logger.onUnload();
 
   assert.equal(warns.length, 1, `expected exactly one warning, got ${JSON.stringify(warns)}`);
@@ -264,162 +317,119 @@ test('rows buffered for the old spreadsheet never cross into the new one', async
   const logger = new GSheetsLogger();
   const stored: Record<string, unknown> = {};
   const warns: string[] = [];
-  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][] };
+  const harness = inside(logger);
+  const ctx = storedCtx(stored, warns);
+  await enable(logger, ctx);
+  const oldTarget = harness.target;
   harness.client = { appendRows: async (): Promise<void> => { throw new Error('sheets unreachable'); } };
-  harness.ctx = {
-    storage: { get: async (k: string) => stored[k] ?? null, set: async (k: string, v: unknown) => void (stored[k] = v) },
-    logger: { warn: (m: string): void => void warns.push(m), error: (): void => {}, log: (): void => {} },
-  };
   harness.buffer = [['old-row-1'], ['old-row-2']];
 
-  await logger.onConfigChange(
-    {
-      config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
-      net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-      storage: { get: async (k: string) => stored[k] ?? null, set: async (k: string, v: unknown) => void (stored[k] = v) },
-      logger: { warn: (m: string): void => void warns.push(m), error: (): void => {}, log: (): void => {} },
-    } as never,
-    { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
-  );
+  await logger.onConfigChange(ctx as never, { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa });
   await logger.onUnload();
 
   assert.deepEqual(harness.buffer, [], 'undelivered rows must not remain queued against the new sheet');
   assert.ok(warns.some((w) => /2 row/.test(w)), `the operator must be told, got ${JSON.stringify(warns)}`);
-  const parked = Object.entries(stored).find(([k]) => k.includes('undelivered'));
-  assert.ok(parked, `the rows must be kept somewhere, stored keys: ${Object.keys(stored)}`);
-  assert.deepEqual(decodeRows((parked?.[1] as { rows: unknown }).rows), [['old-row-1'], ['old-row-2']]);
+  const kept = storedRuns(stored);
+  assert.equal(kept.length, 1, `the rows must be kept somewhere, stored keys: ${Object.keys(stored)}`);
+  assert.equal(kept[0].target, oldTarget);
+  assert.deepEqual(decodeRows(kept[0].rows), [['old-row-1'], ['old-row-2']]);
 });
 
 test('a config change that keeps the same sheet and credentials retains the rows for the timer', async () => {
   // The paired guard for the test above. The host fires config-change on EVERY config write with no
-  // dirty check, so parking on "the buffer is non-empty" alone threw the backlog away when the
-  // operator only touched the flush interval. Nothing ever reads the parked key back, so those rows
-  // were gone for good, during precisely the Sheets outage the README promises they survive.
+  // dirty check, so taking the rows out on "the buffer is non-empty" alone threw the backlog away when
+  // the operator only touched the flush interval, during precisely the Sheets outage the README promises
+  // they survive.
   const logger = new GSheetsLogger();
   const stored: Record<string, unknown> = {};
-  const warns: string[] = [];
-  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][]; target: string };
-  const base = {
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    storage: { get: async (k: string) => stored[k] ?? null, set: async (k: string, v: unknown) => void (stored[k] = v) },
-    logger: { warn: (m: string): void => void warns.push(m), error: (): void => {}, log: (): void => {} },
-    registerHook: (): void => {},
-  };
+  const harness = inside(logger);
+  const ctx = storedCtx(stored);
 
-  await logger.onEnable({ ...base, config: { spreadsheetId: 'SAME', serviceAccountJson: validSa, flushIntervalSec: 5 } } as never);
+  await enable(logger, ctx);
   harness.client = { appendRows: async (): Promise<void> => { throw new Error('sheets unreachable'); } };
   harness.buffer = [['row-1'], ['row-2']];
 
   // Same spreadsheet, same credentials; only the flush interval moved.
-  await logger.onConfigChange(
-    { ...base, config: { spreadsheetId: 'SAME', serviceAccountJson: validSa, flushIntervalSec: 30 } } as never,
-    { spreadsheetId: 'SAME', serviceAccountJson: validSa, flushIntervalSec: 30 },
-  );
+  await logger.onConfigChange(ctx as never, { ...ctx.config, flushIntervalSec: 30 });
   await logger.onUnload();
 
   assert.deepEqual(harness.buffer, [['row-1'], ['row-2']], 'rows for an unchanged target must stay queued');
-  assert.equal(
-    Object.keys(stored).some((k) => k.includes('undelivered')),
-    false,
-    `nothing may be parked when the target did not move, stored keys: ${Object.keys(stored)}`,
-  );
+  assert.deepEqual(Object.keys(stored), [], 'nothing may be left behind when the target did not move');
 });
 
 test('a failed parking write retains buffered rows and the old destination', async () => {
   const logger = new GSheetsLogger();
   const oldClient = { appendRows: async (): Promise<void> => { throw new Error('sheets unavailable'); } };
-  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][]; target: string };
-  const ctx = {
-    config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
-    storage: {
-      get: async () => null,
-      set: async (): Promise<void> => { throw new Error('storage quota exceeded'); },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-  };
+  const harness = inside(logger);
+  const ctx = storedCtx({});
+  await enable(logger, ctx);
+  const oldTarget = harness.target;
+  ctx.storage.set = async () => { throw new Error('storage quota exceeded'); };
   harness.client = oldClient;
-  harness.ctx = ctx;
-  harness.target = 'old-target';
   harness.buffer = [['old-row']];
   try {
-    await assert.rejects(logger.onConfigChange(ctx as never, ctx.config), /storage quota exceeded/);
+    await assert.rejects(
+      logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' }),
+      /storage quota exceeded/,
+    );
     assert.deepEqual(harness.buffer, [['old-row']]);
     assert.equal(harness.client, oldClient);
-    assert.equal(harness.target, 'old-target');
+    assert.equal(harness.target, oldTarget);
   } finally {
     await logger.onUnload();
   }
 });
 
 for (const shutdown of ['graceful', 'abrupt']) {
-test(`${shutdown} restart after failed parking keeps old rows away from the new destination`, async () => {
+test(`${shutdown} restart after failed parking keeps old rows away from the new destination`, async (t) => {
   const stored: Record<string, unknown> = { buffer: [['private old row']] };
-  let rejectParking = true;
-  const ctx = {
-    config: { spreadsheetId: 'OLD-SHEET', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => {
-        if (key === 'buffer:undelivered' && rejectParking) throw new Error('quota exceeded');
-        stored[key] = structuredClone(value);
-      },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-    registerHook() {},
-  };
+  const ctx = storedCtx(stored);
+  ctx.config.spreadsheetId = 'OLD-SHEET';
   const first = new GSheetsLogger();
   const second = new GSheetsLogger();
-  const third = new GSheetsLogger();
   try {
-    await first.onEnable(ctx as never);
-    const harness = first as unknown as { client: unknown; buffer: string[][] };
-    harness.client = { appendRows: async () => { throw new Error('sheets unavailable'); } };
-    harness.buffer = [['private old row']];
-    ctx.config = { ...ctx.config, spreadsheetId: 'NEW-SHEET' };
+    await enable(first, ctx);
+    const oldTarget = inside(first).target;
+    inside(first).client = { appendRows: async () => { throw new Error('sheets unavailable'); } };
+    assert.deepEqual(inside(first).buffer, [['private old row']]);
+    const { set } = ctx.storage;
+    ctx.storage.set = async () => { throw new Error('quota exceeded'); };
+    ctx.config.spreadsheetId = 'NEW-SHEET';
     await assert.rejects(first.onConfigChange(ctx as never, ctx.config), /quota exceeded/);
     if (shutdown === 'graceful') await first.onDisable();
     else await first.onUnload();
-    assert.ok(!JSON.stringify(stored.buffer).includes('KEY'), 'saved identity must not contain credentials');
+    assert.ok(!JSON.stringify(stored).includes('KEY'), 'saved identity must not contain credentials');
 
-    await assert.rejects(second.onEnable(ctx as never), /quota exceeded/);
-    await second.onDisable();
-    rejectParking = false;
-    await third.onEnable(ctx as never);
-    assert.deepEqual((third as unknown as { buffer: string[][] }).buffer, []);
-    assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows: unknown }).rows), [['private old row']]);
+    ctx.storage.set = set;
+    await enable(second, ctx);
+    await nextLook(t, second, ctx);
+    assert.deepEqual(inside(second).buffer, []);
+    const kept = storedRuns(stored);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].target, oldTarget);
+    assert.deepEqual(decodeRows(kept[0].rows), [['private old row']]);
   } finally {
-    await Promise.all([first.onUnload(), second.onUnload(), third.onUnload()]);
+    await Promise.all([first.onUnload(), second.onUnload()]);
   }
 });
 }
 
 test('a persisted buffer resumes under the same destination after restart', async () => {
   const stored: Record<string, unknown> = { buffer: [['retained row']] };
-  const ctx = {
-    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => { stored[key] = structuredClone(value); },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-    registerHook() {},
-  };
+  const ctx = storedCtx(stored);
   const first = new GSheetsLogger();
   const second = new GSheetsLogger();
   try {
-    await first.onEnable(ctx as never);
-    (first as unknown as { client: unknown }).client = { appendRows: async () => { throw new Error('unavailable'); } };
+    await enable(first, ctx);
+    inside(first).client = { appendRows: async () => { throw new Error('unavailable'); } };
     await first.onDisable();
     ctx.config.serviceAccountJson = JSON.stringify({ private_key: 'KEY', client_email: 'a@b.iam.gserviceaccount.com' }, null, 2);
-    await second.onEnable(ctx as never);
+    await enable(second, ctx);
     const delivered: string[][] = [];
-    (second as unknown as { client: unknown }).client = { appendRows: async (rows: string[][]) => { delivered.push(...rows); } };
+    inside(second).client = { appendRows: async (rows: string[][]) => { delivered.push(...rows); } };
     await second.onDisable();
     assert.deepEqual(delivered, [['retained row']]);
-    assert.equal(stored['buffer:undelivered'], undefined);
+    assert.deepEqual(Object.keys(stored), [], 'nothing is left once the sheet has every row');
   } finally {
     await Promise.all([first.onUnload(), second.onUnload()]);
   }
@@ -431,72 +441,64 @@ test('overlapping config changes leave the latest requested destination active',
   const gate = new Promise<void>(resolve => { release = resolve; });
   const parking = new Promise<void>(resolve => { entered = resolve; });
   const stored: Record<string, unknown> = {};
-  const ctx = {
-    config: { spreadsheetId: 'B', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => {
-        if (key === 'buffer:undelivered') { entered(); await gate; }
-        return stored[key] ?? null;
-      },
-      set: async (key: string, value: unknown) => { stored[key] = structuredClone(value); },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-  };
+  const ctx = storedCtx(stored);
   const logger = new GSheetsLogger();
-  const harness = logger as unknown as { ctx: unknown; target: string; client: unknown; buffer: string[][] };
-  harness.ctx = ctx;
-  harness.target = 'A';
+  const harness = inside(logger);
+  await enable(logger, ctx);
+  const targetA = harness.target;
+  const { set } = ctx.storage;
+  ctx.storage.set = async (key, value) => { entered(); await gate; return set(key, value); };
   harness.client = { appendRows: async () => { throw new Error('unavailable'); } };
   harness.buffer = [['old row']];
   try {
-    const first = logger.onConfigChange(ctx as never, ctx.config);
+    const first = logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'B' });
     await parking;
-    harness.buffer.push(['arrived during parking']);
-    ctx.config = { ...ctx.config, spreadsheetId: 'C' };
-    const second = logger.onConfigChange(ctx as never, ctx.config);
+    harness.enqueue(messageHook('arrived during parking'));
+    const second = logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'C' });
     release();
     await Promise.all([first, second]);
     assert.equal((harness.client as { spreadsheetId: string }).spreadsheetId, 'C');
     assert.deepEqual(harness.buffer, []);
-    assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows: unknown }).rows), [['old row'], ['arrived during parking']]);
+    // Each row waits for the sheet that was configured when it came in.
+    const [forA, forB, ...more] = storedRuns(stored);
+    assert.equal(more.length, 0);
+    assert.equal(forA.target, targetA);
+    assert.deepEqual(decodeRows(forA.rows), [['old row']]);
+    assert.notEqual(forB.target, targetA);
+    assert.deepEqual(decodeRows(forB.rows).map((row) => row[10]), ['arrived during parking']);
   } finally {
     release();
     await logger.onUnload();
   }
 });
 
-test('a credential rotation parks the rows, but re-pasting the same key reformatted does not', async () => {
-  // Two halves of the destination identity, each of which has to be right. Dropping the credentials
-  // from it would let a rotation send rows captured under the old account to the new one; comparing
-  // the raw JSON text instead of the parsed identity would treat a re-paste with different formatting
-  // as a rotation and park (lose) the backlog.
+test('another service account parks the rows, but a new key of the same account does not', async () => {
+  // Two halves of the destination identity, each of which has to be right. Dropping the account from it
+  // would send rows captured under the old account to the new one. Comparing its key would take the rows
+  // that waited while the old key was refused away from the very sheet they belong to.
   const run = async (nextSa: string) => {
     const logger = new GSheetsLogger();
     const stored: Record<string, unknown> = {};
-    const harness = logger as unknown as { client: unknown; buffer: string[][] };
-    const base = {
-      net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-      storage: { get: async (k: string) => stored[k] ?? null, set: async (k: string, v: unknown) => void (stored[k] = v) },
-      logger: { warn: (): void => {}, error: (): void => {}, log: (): void => {} },
-      registerHook: (): void => {},
-    };
-    await logger.onEnable({ ...base, config: { spreadsheetId: 'SAME', serviceAccountJson: validSa } } as never);
-    harness.client = { appendRows: async (): Promise<void> => { throw new Error('sheets unreachable'); } };
+    const harness = inside(logger);
+    const ctx = storedCtx(stored);
+    await enable(logger, ctx);
+    harness.client = { appendRows: async (): Promise<void> => { throw new Error('Token request failed: 400 invalid_grant'); } };
     harness.buffer = [['row-1']];
-    const newConfig = { spreadsheetId: 'SAME', serviceAccountJson: nextSa };
-    await logger.onConfigChange({ ...base, config: newConfig } as never, newConfig);
+    await logger.onConfigChange(ctx as never, { ...ctx.config, serviceAccountJson: nextSa });
     await logger.onUnload();
-    return { parked: Object.keys(stored).some((k) => k.includes('undelivered')), buffered: harness.buffer.length };
+    return { parked: Object.keys(stored).length > 0, buffered: harness.buffer.length };
   };
 
   // Same credentials, re-serialised with the keys in the other order and extra whitespace.
   const reformatted = JSON.stringify({ private_key: 'KEY', client_email: 'a@b.iam.gserviceaccount.com' }, null, 2);
   assert.deepEqual(await run(reformatted), { parked: false, buffered: 1 }, 're-pasting the same key must not park');
 
+  const newKey = JSON.stringify({ client_email: 'a@b.iam.gserviceaccount.com', private_key: 'KEY2' });
+  assert.deepEqual(await run(newKey), { parked: false, buffered: 1 }, 'a new key opens the same sheet');
+
   // A genuinely different service account is a real destination change and must park.
-  const rotated = JSON.stringify({ client_email: 'other@b.iam.gserviceaccount.com', private_key: 'KEY2' });
-  assert.deepEqual(await run(rotated), { parked: true, buffered: 0 }, 'a rotation must park');
+  const other = JSON.stringify({ client_email: 'other@b.iam.gserviceaccount.com', private_key: 'KEY2' });
+  assert.deepEqual(await run(other), { parked: true, buffered: 0 }, 'another account must park');
 });
 
 test('parseConfig validates and trims spreadsheetId and falls back blank sheetTab to Logs', () => {
@@ -547,33 +549,23 @@ test('post-append storage checkpoint failure does not mark healthCheck unhealthy
   const logger = new GSheetsLogger();
   let deleted = 0;
   const warns: string[] = [];
-  const harness = logger as unknown as {
-    client: unknown;
-    ctx: unknown;
-    buffer: string[][];
-    lastFlushError: string | null;
-    flush(): Promise<void>;
-  };
+  const ctx = storedCtx({}, warns);
+  await enable(logger, ctx);
+  const harness = logger as unknown as Inside & { lastFlushError: string | null };
   harness.client = { appendRows: async () => {} };
   harness.lastFlushError = 'previous network error';
   harness.buffer = [['row-1']];
-  harness.ctx = {
-    storage: {
-      delete: async () => {
-        deleted++;
-        throw new Error('disk error after append');
-      },
-      set: async () => {
-        throw new Error('quota exceeded');
-      },
-    },
-    logger: {
-      warn: (m: string) => warns.push(m),
-      error: () => {},
-    },
+  await harness.persist();
+  ctx.storage.delete = async () => {
+    deleted++;
+    throw new Error('disk error after append');
+  };
+  ctx.storage.set = async () => {
+    throw new Error('quota exceeded');
   };
 
   await harness.flush();
+  await logger.onUnload();
   assert.equal(deleted, 1, 'drained buffer attempts storage.delete to release quota');
   assert.equal(harness.lastFlushError, null, 'successful Sheets append clears lastFlushError even when checkpoint fails');
   assert.equal((await logger.healthCheck()).healthy, true);
@@ -595,22 +587,9 @@ test('parseConfig rejects non-string client_email or private_key', () => {
 
 const DAY = 24 * 60 * 60 * 1000;
 const sa = JSON.parse(validSa) as { client_email: string; private_key: string };
+// The destination as versions before 0.3.31 stored it.
 const targetFor = (sheet: string): string =>
   createHash('sha256').update([sheet, sa.client_email, sa.private_key].join('\u0000')).digest('hex');
-
-function storedCtx(stored: Record<string, unknown>, warns: string[] = []) {
-  return {
-    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => { stored[key] = structuredClone(value); },
-      delete: async (key: string) => { delete stored[key]; },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn: (m: string) => void warns.push(m), error() {} },
-    registerHook() {},
-  };
-}
 
 test('a failed flush leaves the buffer inside its cap and says what it dropped', async () => {
   const logger = new GSheetsLogger();
@@ -633,24 +612,22 @@ test('a failed flush leaves the buffer inside its cap and says what it dropped',
 test('a failed parking write leaves the buffer inside its cap and says what it dropped', async () => {
   const logger = new GSheetsLogger();
   const warns: string[] = [];
-  const harness = logger as unknown as { client: unknown; ctx: unknown; buffer: string[][]; target: string };
-  const ctx = {
-    config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
-    storage: {
-      get: async () => { harness.buffer.push(['arrived during parking']); return null; },
-      set: async (): Promise<void> => { throw new Error('storage quota exceeded'); },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn: (m: string) => void warns.push(m), error() {} },
+  const harness = inside(logger);
+  const ctx = storedCtx({}, warns);
+  await enable(logger, ctx);
+  ctx.storage.set = async () => {
+    harness.enqueue(messageHook('arrived during parking'));
+    throw new Error('storage quota exceeded');
   };
   harness.client = { appendRows: async (): Promise<void> => { throw new Error('sheets unavailable'); } };
-  harness.ctx = ctx;
-  harness.target = 'old-target';
   harness.buffer = Array.from({ length: 5000 }, (_, i) => [`old ${i}`]);
   try {
-    await assert.rejects(logger.onConfigChange(ctx as never, ctx.config), /storage quota exceeded/);
+    await assert.rejects(
+      logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' }),
+      /storage quota exceeded/,
+    );
     assert.equal(harness.buffer.length, 5000);
-    assert.deepEqual(harness.buffer.at(-1), ['arrived during parking']);
+    assert.ok(harness.buffer.at(-1)?.includes('arrived during parking'));
     assert.match(warns.join('\n'), /dropped 1 oldest rows/);
   } finally {
     await logger.onUnload();
@@ -676,7 +653,7 @@ test('undelivered rows stored more than 30 days ago are deleted on enable, never
     };
     const warns: string[] = [];
     const logger = new GSheetsLogger();
-    await logger.onEnable(storedCtx(stored, warns) as never);
+    await enable(logger, storedCtx(stored, warns));
     await logger.onUnload();
     const buffer = (logger as unknown as { buffer: string[][] }).buffer;
     if (kept) {
@@ -694,11 +671,21 @@ test('a buffer stored before rows carried a date is kept, and its age starts now
     const stored: Record<string, unknown> = { buffer: legacy };
     const logger = new GSheetsLogger();
     const before = Date.now();
-    await logger.onEnable(storedCtx(stored) as never);
+    await enable(logger, storedCtx(stored));
     await logger.onUnload();
     assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, [['stored row']]);
-    assert.ok(((stored.buffer as { savedAt?: number }).savedAt ?? 0) >= before, JSON.stringify(stored.buffer));
+    const [kept] = storedRuns(stored);
+    assert.ok(kept.savedAt >= before, JSON.stringify(stored));
   }
+
+  // The same for rows of another destination, which stay where they are.
+  const stored: Record<string, unknown> = { buffer: { target: targetFor('OTHER'), rows: [['stored row']] } };
+  const logger = new GSheetsLogger();
+  const before = Date.now();
+  await enable(logger, storedCtx(stored));
+  await logger.onUnload();
+  assert.deepEqual(inside(logger).buffer, []);
+  assert.ok((stored.buffer as StoredRun).savedAt >= before, JSON.stringify(stored));
 });
 
 test('parked rows older than 30 days are deleted on enable; parked rows without a date are dated and kept', async () => {
@@ -743,26 +730,15 @@ function countNodes(value: unknown): number {
 }
 
 function cappedCtx(stored: Record<string, unknown>, maxNodes = 50_000, warns: string[] = [], errors: string[] = []) {
-  return {
-    config: { spreadsheetId: 'SAME', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => {
-        if (countNodes(value) > maxNodes) {
-          throw new Error(`capability arguments rejected: expanded node count exceeds ${maxNodes}`);
-        }
-        stored[key] = structuredClone(value);
-      },
-      delete: async (key: string) => { delete stored[key]; },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: {
-      log() {},
-      warn: (m: string) => void warns.push(m),
-      error: (m: string) => void errors.push(m),
-    },
-    registerHook() {},
+  const ctx = storedCtx(stored, warns, errors);
+  const { set } = ctx.storage;
+  ctx.storage.set = async (key, value) => {
+    if (countNodes(value) > maxNodes) {
+      throw new Error(`capability arguments rejected: expanded node count exceeds ${maxNodes}`);
+    }
+    return set(key, value);
   };
+  return ctx;
 }
 
 const make14ColRow = (i: number): string[] => [
@@ -788,7 +764,7 @@ test('a 5,000-row buffer persists at disable under a 50,000-node storage cap and
   const rows = Array.from({ length: 5_000 }, (_, i) => make14ColRow(i));
 
   const first = new GSheetsLogger();
-  await first.onEnable(cappedCtx(stored, 50_000, [], errors) as never);
+  await enable(first, cappedCtx(stored, 50_000, [], errors));
   const harness = first as unknown as { client: unknown; buffer: string[][] };
   harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
   harness.buffer = rows.map((r) => [...r]);
@@ -799,12 +775,19 @@ test('a 5,000-row buffer persists at disable under a 50,000-node storage cap and
     [],
     `unexpected disable error: ${JSON.stringify(errors)}`,
   );
-  assert.ok(stored.buffer, 'buffer must be persisted under 50,000-node cap');
+  assert.equal(storedRuns(stored).length, 1, 'buffer must be persisted under 50,000-node cap');
 
   const second = new GSheetsLogger();
-  await second.onEnable(cappedCtx(stored, 50_000) as never);
+  await enable(second, cappedCtx(stored, 50_000));
   await second.onUnload();
   assert.deepEqual((second as unknown as { buffer: string[][] }).buffer, rows);
+
+  // 0.3.13 to 0.3.27 stored the cells themselves, which only an older OpenWA took.
+  const legacy: Record<string, unknown> = { buffer: { target: targetFor('SAME'), rows, savedAt: Date.now() } };
+  const third = new GSheetsLogger();
+  await enable(third, cappedCtx(legacy, 50_000));
+  await third.onUnload();
+  assert.deepEqual(inside(third).buffer, rows);
 });
 
 test('checkParked rewrites a 5,000-row legacy bare buffer:undelivered array under a 50,000-node storage cap', async () => {
@@ -836,7 +819,7 @@ test('restore accepts bare string[][], object string[][], object string[], and m
   for (const { stored, expected } of shapes) {
     const warns: string[] = [];
     const logger = new GSheetsLogger();
-    await logger.onEnable(storedCtx({ buffer: stored }, warns) as never);
+    await enable(logger, storedCtx({ buffer: stored }, warns));
     await logger.onUnload();
     assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, expected);
     assert.deepEqual(warns, []);
@@ -849,7 +832,7 @@ test('restore accepts bare string[][], object string[][], object string[], and m
     savedAt: Date.now(),
   };
   const logger = new GSheetsLogger();
-  await logger.onEnable(storedCtx({ buffer: mixed }, warns) as never);
+  await enable(logger, storedCtx({ buffer: mixed }, warns));
   await logger.onUnload();
   assert.deepEqual((logger as unknown as { buffer: string[][] }).buffer, [r1, r2]);
   assert.equal(warns.length, 1);
@@ -858,88 +841,67 @@ test('restore accepts bare string[][], object string[][], object string[], and m
 
 test("keeps the first destination change's parked rows through a second change", async () => {
   const stored: Record<string, unknown> = {};
-  const ctx = {
-    config: { spreadsheetId: 'T1', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => {
-        if (countNodes(value) > 50_000) {
-          throw new Error('capability arguments rejected: expanded node count exceeds 50000');
-        }
-        stored[key] = structuredClone(value);
-      },
-      delete: async (key: string) => { delete stored[key]; },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-    registerHook() {},
-  };
+  const ctx = cappedCtx(stored);
+  const configFor = (spreadsheetId: string) => ({ spreadsheetId, serviceAccountJson: validSa });
+  ctx.config = configFor('T1');
 
   const r1 = [make14ColRow(1), make14ColRow(2)];
   const r2 = [make14ColRow(3), make14ColRow(4)];
 
   const logger = new GSheetsLogger();
-  await logger.onEnable(ctx as never);
-  const harness = logger as unknown as { client: unknown; buffer: string[][] };
-  harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
+  await enable(logger, ctx);
+  const harness = inside(logger);
+  const down = { appendRows: async () => { throw new Error('sheets down'); } };
+  harness.client = down;
   harness.buffer = r1.map((r) => [...r]);
 
   // First destination change T1 -> T2 parks R1.
-  ctx.config = { spreadsheetId: 'T2', serviceAccountJson: validSa };
-  await logger.onConfigChange(ctx as never, ctx.config);
+  await logger.onConfigChange(ctx as never, configFor('T2'));
   assert.deepEqual(harness.buffer, []);
 
   // Buffer R2 under T2 (Sheets still down), then change T2 -> T3.
-  harness.client = { appendRows: async () => { throw new Error('sheets down'); } };
+  harness.client = down;
   harness.buffer = r2.map((r) => [...r]);
-  ctx.config = { spreadsheetId: 'T3', serviceAccountJson: validSa };
-  await logger.onConfigChange(ctx as never, ctx.config);
-  await logger.onUnload();
+  await logger.onConfigChange(ctx as never, configFor('T3'));
+  assert.deepEqual(harness.buffer, []);
+  await harness.configChanges;
 
-  const parked = stored['buffer:undelivered'] as { rows?: unknown[] } | undefined;
-  assert.ok(Array.isArray(parked?.rows));
-  assert.ok(parked.rows.every((row) => typeof row === 'string'), 'parked rows must be stored as JSON strings');
-  assert.deepEqual(decodeRows(parked.rows), [...r1, ...r2]);
+  const parked = storedRuns(stored);
+  assert.ok(parked.every(({ rows }) => rows.every((row) => typeof row === 'string')), 'parked rows must be stored as JSON strings');
+  assert.deepEqual(parked.map(({ rows }) => decodeRows(rows)), [r1, r2]);
+
+  // A sheet that is configured again gets its own rows, and only those.
+  harness.client = down;
+  await logger.onConfigChange(ctx as never, configFor('T1'));
+  await logger.onUnload();
+  assert.deepEqual(harness.buffer, r1);
 });
 
-test('a legacy target-mismatched buffer without savedAt is never re-stamped to the new target when parking fails', async () => {
+test('a legacy target-mismatched buffer without savedAt is never re-stamped to the new target when parking fails', async (t) => {
   const stored: Record<string, unknown> = {
     buffer: { target: 'old-target-hash', rows: [['secret row for old sheet']] },
   };
-  let failPark = true;
-  const ctx = {
-    config: { spreadsheetId: 'NEW-SHEET', serviceAccountJson: validSa },
-    storage: {
-      get: async (key: string) => structuredClone(stored[key] ?? null),
-      set: async (key: string, value: unknown) => {
-        if (key === 'buffer:undelivered' && failPark) throw new Error('quota exceeded');
-        stored[key] = structuredClone(value);
-      },
-    },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-    registerHook() {},
-  };
+  const ctx = storedCtx(stored);
+  const { set } = ctx.storage;
+  ctx.storage.set = async () => { throw new Error('quota exceeded'); };
   const first = new GSheetsLogger();
   await assert.rejects(first.onEnable(ctx as never), /quota exceeded/);
   assert.equal((stored.buffer as { target?: string }).target, 'old-target-hash');
 
-  failPark = false;
+  ctx.storage.set = set;
   const second = new GSheetsLogger();
-  await second.onEnable(ctx as never);
+  await enable(second, ctx);
+  await nextLook(t, second, ctx);
   assert.deepEqual((second as unknown as { buffer: string[][] }).buffer, []);
-  assert.deepEqual(decodeRows((stored['buffer:undelivered'] as { rows?: unknown[] }).rows), [['secret row for old sheet']]);
+  const kept = stored.buffer as StoredRun;
+  assert.equal(kept.target, 'old-target-hash');
+  assert.deepEqual(decodeRows(kept.rows), [['secret row for old sheet']]);
   await Promise.all([first.onUnload(), second.onUnload()]);
 });
 
 test('onConfigChange clears lastFlushError when spreadsheetId or sheetTab changes', async () => {
-  const ctx = {
-    config: { spreadsheetId: 'SHEET-1', sheetTab: 'WrongTab', serviceAccountJson: validSa },
-    storage: { get: async () => null, set: async () => {}, delete: async () => {} },
-    net: { fetch: async () => ({ ok: true, status: 200, body: '{}' }) },
-    logger: { log() {}, warn() {}, error() {} },
-    registerHook() {},
-  };
+  const ctx = storedCtx({});
+  ctx.config = { spreadsheetId: 'SHEET-1', sheetTab: 'WrongTab', serviceAccountJson: validSa };
   const logger = new GSheetsLogger();
   await logger.onEnable(ctx as never);
   (logger as unknown as { lastFlushError: string | null }).lastFlushError = 'Sheets 400: Unable to parse range';
@@ -947,6 +909,491 @@ test('onConfigChange clears lastFlushError when spreadsheetId or sheetTab change
 
   await logger.onConfigChange(ctx as never, { ...ctx.config, sheetTab: 'Logs' });
   assert.equal((await logger.healthCheck()).healthy, true);
+
+  // So does a new key of the same account, which may be what the old failure was about.
+  (logger as unknown as { lastFlushError: string | null }).lastFlushError = 'Token request failed: 400 invalid_grant';
+  const newKey = JSON.stringify({ ...sa, private_key: 'KEY2' });
+  await logger.onConfigChange(ctx as never, { ...ctx.config, sheetTab: 'Logs', serviceAccountJson: newKey });
+  assert.equal((await logger.healthCheck()).healthy, true);
   await logger.onUnload();
 });
 
+// ---- a stop that is cut short, a sheet that is replaced, an answer that does not come ----
+
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test('a stop that is cut short while Google does not answer leaves every row to the next run', async (t) => {
+  const stored: Record<string, unknown> = {};
+  const first = new GSheetsLogger();
+  await enable(first, storedCtx(stored));
+  inside(first).client = { appendRows: () => new Promise<void>(() => {}) };
+  inside(first).buffer = [['on its way'], ['on its way too']];
+  void inside(first).flush();
+  inside(first).buffer.push(['came in later']);
+  void first.onDisable(); // OpenWA waits ten seconds for all plugins together, and then exits
+  await turn();
+  inside(first).enqueue(messageHook('came in during the stop'));
+  await turn();
+
+  const second = new GSheetsLogger();
+  const ctx = storedCtx(stored);
+  await enable(second, ctx);
+  await nextLook(t, second, ctx); // nobody has touched them since
+  assert.deepEqual(
+    inside(second).buffer.map((row) => row[10] ?? row[0]),
+    ['on its way', 'on its way too', 'came in later', 'came in during the stop'],
+  );
+  await Promise.all([first.onUnload(), second.onUnload()]);
+});
+
+test('rows that waited while a key was refused go out with the new key of the account, also after a restart', async () => {
+  const stored: Record<string, unknown> = {};
+  const ctx = storedCtx(stored);
+  const first = new GSheetsLogger();
+  await enable(first, ctx);
+  inside(first).client = { appendRows: async () => { throw new Error('Token request failed: 400 invalid_grant'); } };
+  inside(first).buffer = [['row-1'], ['row-2']];
+  await first.onDisable();
+
+  ctx.config.serviceAccountJson = JSON.stringify({ ...sa, private_key: 'KEY2' });
+  const second = new GSheetsLogger();
+  await enable(second, ctx);
+  await second.onUnload();
+  assert.deepEqual(inside(second).buffer, [['row-1'], ['row-2']]);
+});
+
+test('a sheet that is being left gets every row that was waiting for it, and none that comes in later', async () => {
+  const stored: Record<string, unknown> = {};
+  const ctx = storedCtx(stored);
+  const logger = new GSheetsLogger();
+  await enable(logger, ctx);
+  const rows = Array.from({ length: 1_200 }, (_, i) => [`old ${i}`]);
+  const oldSheet: string[][] = [];
+  let answer = (): void => {};
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  inside(logger).client = { appendRows: async (chunk: string[][]) => { await gate; oldSheet.push(...chunk); } };
+  inside(logger).buffer = [...rows];
+  const oldTarget = inside(logger).target;
+  const written = recordWrites(ctx);
+
+  void inside(logger).flush(); // takes the first 500
+  const change = logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' });
+  await turn();
+  inside(logger).enqueue(messageHook('for the new sheet'));
+  answer();
+  await change;
+  await logger.onUnload();
+
+  assert.deepEqual(oldSheet, rows);
+  assert.equal(inside(logger).buffer.length, 1);
+  assert.ok(inside(logger).buffer[0].includes('for the new sheet'));
+  // Nor may it wait in the storage for the old sheet, which would get it when it is configured again.
+  const forOld = written.filter(({ target }) => target === oldTarget);
+  assert.ok(forOld.length > 0);
+  assert.ok(!JSON.stringify(forOld).includes('for the new sheet'));
+  assert.ok(storedRuns(stored).every(({ target }) => target !== oldTarget), 'nothing is left for the old sheet');
+});
+
+test('a row belongs to the sheet that was configured when it came in, also when the change has to wait', async () => {
+  const stored: Record<string, unknown> = {};
+  const down = { appendRows: async () => { throw new Error('unavailable'); } };
+  const ctx = storedCtx(stored);
+  const first = new GSheetsLogger();
+  await enable(first, ctx);
+  inside(first).client = down;
+  inside(first).buffer = [['of the last run']];
+  await first.onDisable();
+
+  const second = new GSheetsLogger();
+  await second.onEnable(ctx as never); // still at work on the rows of the last run
+  const oldTarget = inside(second).target;
+  const written = recordWrites(ctx);
+  const oldSheet: string[][] = [];
+  inside(second).client = { appendRows: async (rows: string[][]) => void oldSheet.push(...rows) };
+  inside(second).enqueue(messageHook('for the old sheet'));
+  const change = second.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' });
+  inside(second).enqueue(messageHook('for the new sheet'));
+  await change;
+  assert.deepEqual(oldSheet.map((row) => row[10] ?? row[0]), ['of the last run', 'for the old sheet']);
+  assert.deepEqual(inside(second).buffer.map((row) => row[10]), ['for the new sheet']);
+  const forOld = JSON.stringify(written.filter(({ target }) => target === oldTarget));
+  assert.ok(forOld.includes('for the old sheet') && !forOld.includes('for the new sheet'), forOld);
+  // It has waited unstored so far. A stop that follows may be cut short.
+  await turn();
+  await second.onUnload();
+  const [left, ...more] = storedRuns(stored);
+  assert.equal(more.length, 0);
+  assert.equal(left.target, inside(second).target);
+  assert.deepEqual(decodeRows(left.rows).map((row) => row[10]), ['for the new sheet']);
+});
+
+test('rows that come in while the previous sheet is slow are stored for the new one', async (t) => {
+  const stored: Record<string, unknown> = {};
+  const ctx = storedCtx(stored);
+  const first = new GSheetsLogger();
+  await enable(first, ctx);
+  inside(first).client = { appendRows: () => new Promise<void>(() => {}) };
+  inside(first).enqueue(messageHook('for the old sheet'));
+  void first.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' });
+  await turn();
+  inside(first).enqueue(messageHook('for the new sheet'));
+  void first.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEWEST-SHEET' });
+  inside(first).enqueue(messageHook('for the newest sheet'));
+  await inside(first).persist(); // what the timer does once a minute, and a stop at once
+
+  for (const [spreadsheetId, row] of [['SAME', 'for the old sheet'], ['NEW-SHEET', 'for the new sheet'], ['NEWEST-SHEET', 'for the newest sheet']]) {
+    const next = new GSheetsLogger();
+    const its = storedCtx(structuredClone(stored));
+    its.config.spreadsheetId = spreadsheetId;
+    await enable(next, its);
+    await nextLook(t, next, its);
+    assert.deepEqual(inside(next).buffer.map((each) => each[10]), [row]);
+    await next.onUnload();
+    t.mock.restoreAll();
+  }
+  await Promise.race([first.onUnload(), turn()]);
+});
+
+test('rows stored for a change of sheet are stored once when it is in use, or has failed, or the plugin stops', async () => {
+  const down = { appendRows: async () => { throw new Error('unavailable'); } };
+  const cases = [
+    [{ spreadsheetId: 'NEW-SHEET' }, false],
+    [{ sheetTab: 'Other' }, false], // the same destination
+    [{ spreadsheetId: 'NEW-SHEET' }, true], // which leaves the old one in use
+  ] as const;
+  for (const [change, storageFails, stops] of cases.flatMap((c) => [[...c, false], [...c, true]] as const)) {
+    const stored: Record<string, unknown> = {};
+    const ctx = storedCtx(stored);
+    const logger = new GSheetsLogger();
+    await enable(logger, ctx);
+    let answer = (): void => {};
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    inside(logger).client = { appendRows: async () => { await gate; return down.appendRows(); } };
+    inside(logger).enqueue(messageHook('before'));
+    const changed = logger.onConfigChange(ctx as never, { ...ctx.config, ...change });
+    await turn();
+    inside(logger).enqueue(messageHook('after'));
+    await inside(logger).persist();
+    assert.equal(storedRuns(stored).length, 2);
+    const stopped = stops && logger.onDisable();
+    await turn();
+    const { set } = ctx.storage;
+    if (storageFails) ctx.storage.set = async (key, value) => { ctx.storage.set = set; throw new Error(`disk full: ${key} ${typeof value}`); };
+    answer();
+    if (storageFails) await assert.rejects(changed, /disk full/);
+    else await changed;
+    await inside(logger).configChanges;
+    await stopped;
+    if (!stops) await inside(logger).takeOver(ctx);
+    await logger.onUnload();
+    const rows = storedRuns(stored).flatMap((run) => decodeRows(run.rows).map((row) => row[10]));
+    assert.deepEqual(rows.sort(), ['after', 'before'], JSON.stringify(change));
+    const own = storedRuns(stored).filter((run) => run.target === inside(logger).target);
+    assert.equal(own.length, 1, 'one key for the destination in use');
+    assert.deepEqual(decodeRows(own[0].rows).map((row) => row[10]), inside(logger).buffer.map((row) => row[10]));
+  }
+});
+
+test('rows stored for a change that is still to come are not taken for those of another run', async () => {
+  const stored: Record<string, unknown> = {};
+  const warns: string[] = [];
+  const ctx = storedCtx(stored, warns);
+  const logger = new GSheetsLogger();
+  await enable(logger, ctx);
+  let read = (): void => {};
+  const { list } = ctx.storage;
+  ctx.storage.list = async (prefix) => { await new Promise<void>((resolve) => { read = resolve; }); return list(prefix); };
+  inside(logger).configChanges = inside(logger).takeOver(ctx); // the regular look, which the change waits for
+  const changed = logger.onConfigChange(ctx as never, { ...ctx.config, spreadsheetId: 'NEW-SHEET' });
+  inside(logger).enqueue(messageHook('hello'));
+  await inside(logger).persist();
+  assert.equal(storedRuns(stored).length, 1);
+  ctx.storage.list = list;
+  read();
+  await changed;
+  await logger.onDisable();
+  assert.deepEqual(warns, []);
+});
+
+// The plugin with its real client, and Google behind OpenWA's fetch. `append` answers the appends.
+async function withGoogle(stored: Record<string, unknown>, append: () => Promise<{ ok: boolean; status: number; body: string }>) {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const ctx = storedCtx(stored);
+  ctx.config.serviceAccountJson = JSON.stringify({ ...sa, private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+  ctx.net.fetch = async (url?: string) =>
+    url?.startsWith('https://oauth2.')
+      ? { ok: true, status: 200, body: JSON.stringify({ access_token: 'token', expires_in: 3600 }) }
+      : append();
+  const logger = new GSheetsLogger();
+  await enable(logger, ctx);
+  return logger;
+}
+
+test('an append without an answer is tried again after a minute, then ever later, a refused one with the next tick', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let seconds = 0;
+  const appends: number[] = [];
+  let refused = false;
+  const logger = await withGoogle({}, async () => {
+    appends.push(seconds);
+    if (refused) return { ok: false, status: 403, body: 'PERMISSION_DENIED' };
+    throw new Error('The operation was aborted due to timeout');
+  });
+  inside(logger).enqueue(messageHook('hello'));
+  const runTo = async (end: number) => {
+    while (seconds < end) {
+      seconds += 5;
+      t.mock.timers.tick(5_000);
+      await turn();
+    }
+  };
+  await runTo(2_200);
+  const gaps = appends.slice(1).map((at, i) => at - appends[i]);
+  assert.deepEqual(gaps, [65, 125, 245, 485, 605, 605]);
+
+  refused = true;
+  await runTo(appends.at(-1)! + 605);
+  const from = appends.length;
+  await runTo(seconds + 15);
+  assert.equal(appends.length - from, 3);
+  await logger.onUnload();
+});
+
+test('the last flush of a stop does not repeat an append that got no answer either', async () => {
+  const stored: Record<string, unknown> = {};
+  let appends = 0;
+  const logger = await withGoogle(stored, async () => { appends++; return { ok: false, status: 504, body: 'Gateway Timeout' }; });
+  inside(logger).enqueue(messageHook('hello'));
+  await inside(logger).flush();
+  await logger.onDisable();
+  assert.equal(appends, 1);
+  const [left] = storedRuns(stored);
+  assert.ok(decodeRows(left.rows)[0].includes('hello'), 'the next run tries again');
+});
+
+// ---- several runs on one storage ----
+
+interface Sheet { rows: string[]; down: boolean }
+
+async function startNode(stored: Record<string, unknown>, sheet: Sheet, ctx = storedCtx(stored)): Promise<GSheetsLogger> {
+  const node = new GSheetsLogger();
+  await enable(node, ctx);
+  inside(node).client = {
+    appendRows: async (rows: string[][]) => {
+      if (sheet.down) throw new Error('Append failed: 503 The service is currently unavailable.');
+      sheet.rows.push(...rows.map(([text]) => text));
+    },
+  };
+  return node;
+}
+
+test('a node leaves the rows alone that another one has stored when it stopped', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const a = await startNode(stored, sheet);
+  const b = await startNode(stored, sheet);
+  inside(a).buffer = [['a1'], ['a2'], ['a3']];
+  await a.onDisable(); // stopped for an update while Google is down
+  sheet.down = false;
+  inside(b).buffer = [['b1']];
+  await inside(b).flush();
+
+  const again = await startNode(stored, sheet);
+  await Promise.all([again.onDisable(), b.onDisable()]);
+  assert.deepEqual(sheet.rows.sort(), ['a1', 'a2', 'a3', 'b1']);
+  assert.deepEqual(Object.keys(stored), []);
+});
+
+test('two nodes that stop and start together during an outage send every row once', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const nodes = await Promise.all([startNode(stored, sheet), startNode(stored, sheet)]);
+  inside(nodes[0]).buffer = [['a1'], ['a2']];
+  inside(nodes[1]).buffer = [['b1'], ['b2']];
+  await Promise.all(nodes.map((node) => node.onDisable()));
+  const again = await Promise.all([startNode(stored, sheet), startNode(stored, sheet)]);
+  sheet.down = false;
+  await Promise.all(again.map((node) => node.onDisable()));
+  // What both reached for at the same moment is left to one of them, at the latest at the next start.
+  await (await startNode(stored, sheet)).onDisable();
+  assert.deepEqual(sheet.rows.sort(), ['a1', 'a2', 'b1', 'b2']);
+  assert.deepEqual(Object.keys(stored), []);
+});
+
+test('a node that starts leaves alone what another one is still sending', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: false };
+  const a = await startNode(stored, sheet);
+  const { appendRows } = inside(a).client as { appendRows(rows: string[][]): Promise<void> };
+  let more = [['a2'], ['a3']];
+  inside(a).client = {
+    appendRows: async (rows: string[][]) => {
+      inside(a).buffer.push(...more); // they come in during the append, and are stored after it
+      more = [];
+      await appendRows(rows);
+    },
+  };
+  inside(a).buffer = [['a1']];
+  await inside(a).flush();
+  const b = await startNode(stored, sheet);
+  await Promise.all([a.onDisable(), b.onDisable()]);
+  assert.deepEqual(sheet.rows.sort(), ['a1', 'a2', 'a3']);
+});
+
+test('a node that starts leaves alone what another one sends last before it stops', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: false };
+  const a = await startNode(stored, sheet);
+  const { appendRows } = inside(a).client as { appendRows(rows: string[][]): Promise<void> };
+  let answer = (): void => {};
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  inside(a).client = { appendRows: async (rows: string[][]) => { await gate; await appendRows(rows); } };
+  inside(a).buffer = Array.from({ length: 520 }, (_, i) => [`a${i}`]);
+  const stop = a.onDisable();
+  await turn();
+  const b = await startNode(stored, sheet);
+  answer();
+  await stop;
+  inside(a).enqueue(messageHook('comes in last')); // stored as well, but it must not start another append
+  await turn();
+  assert.equal(sheet.rows.length, 500);
+  await inside(b).takeOver(storedCtx(stored));
+  await b.onDisable();
+  assert.equal(sheet.rows.length, 521);
+  assert.equal(new Set(sheet.rows).size, 521);
+});
+
+test('rows of a run that crashed are taken over within minutes, those of a run at work never', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  t.mock.method(performance, 'now', () => Date.now());
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const nodes: GSheetsLogger[] = [];
+  const minutes = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      t.mock.timers.tick(60_000);
+      await turn();
+      for (const node of nodes) await inside(node).configChanges;
+    }
+  };
+  const a = await startNode(stored, sheet);
+  const b = await startNode(stored, sheet);
+  nodes.push(a, b);
+  inside(a).buffer = [['a1'], ['a2']];
+  await minutes(10);
+  // Looks can follow each other closely, for example around a configuration change.
+  const ctx = storedCtx(stored);
+  await b.onConfigChange(ctx as never, { ...ctx.config, flushIntervalSec: 6 });
+  await inside(b).configChanges;
+  await inside(b).takeOver(ctx);
+  assert.deepEqual(inside(b).buffer, [], 'a is still at work');
+
+  await a.onUnload(); // gone without onDisable, as after a kill
+  await minutes(7);
+  assert.deepEqual(inside(b).buffer, [['a1'], ['a2']]);
+
+  // The same for a node that is alone and comes back.
+  await b.onUnload();
+  const c = await startNode(stored, sheet);
+  nodes.push(c);
+  assert.deepEqual(inside(c).buffer, []);
+  await minutes(3);
+  assert.deepEqual(inside(c).buffer, [['a1'], ['a2']]);
+  await c.onUnload();
+});
+
+test('the rows of the last run go to the sheet before new ones', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const first = await startNode(stored, sheet);
+  inside(first).buffer = [['old 1'], ['old 2']];
+  await first.onDisable();
+
+  sheet.down = false;
+  const second = new GSheetsLogger();
+  const ctx = storedCtx(stored);
+  ctx.config.flushBatchSize = 1;
+  inside(second).claimMs = 5;
+  await second.onEnable(ctx as never);
+  inside(second).client = { appendRows: async (rows: string[][]) => void sheet.rows.push(...rows.map((row) => row[10] ?? row[0])) };
+  inside(second).enqueue(messageHook('new 1'));
+  await inside(second).configChanges;
+  inside(second).enqueue(messageHook('new 2'));
+  await second.onDisable();
+  assert.deepEqual(sheet.rows, ['old 1', 'old 2', 'new 1', 'new 2']);
+});
+
+for (const [name, unreadable] of [
+  ['null', async (): Promise<unknown> => null], // up to OpenWA 0.41.3
+  ['an error', async (): Promise<unknown> => { throw new Error('EIO: i/o error, read'); }], // from OpenWA 0.41.4
+] as const) {
+  test(`stored rows that cannot be read (${name}) are kept, and stop nothing else`, async (t) => {
+    const stored: Record<string, unknown> = {
+      buffer: { target: targetFor('SAME'), rows: [['from the version before']], savedAt: Date.now() },
+    };
+    const sheet: Sheet = { rows: [], down: true };
+    const first = await startNode({}, sheet);
+    const target = inside(first).target;
+    await first.onUnload();
+    stored['buffer:run:1'] = { target, rows: [['of run 1']], savedAt: Date.now(), released: true };
+    stored['buffer:run:2'] = { target, rows: [['of run 2']], savedAt: Date.now(), released: true };
+
+    const ctx = storedCtx(stored);
+    const { get } = ctx.storage;
+    ctx.storage.get = async (key) => (key === 'buffer:run:2' ? get(key) : unreadable());
+    const node = await startNode(stored, sheet, ctx);
+    assert.deepEqual(inside(node).buffer, [['of run 2']]);
+    await inside(node).persist();
+
+    ctx.storage.get = get;
+    await nextLook(t, node, ctx);
+    await nextLook(t, node, ctx);
+    await node.onUnload();
+    assert.deepEqual(inside(node).buffer.flat().sort(), ['from the version before', 'of run 1', 'of run 2']);
+    assert.equal(Object.keys(stored).length, 1);
+  });
+}
+
+test('rows of another run wait in the storage while the buffer has no room for them', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const first = await startNode(stored, sheet);
+  const second = await startNode(stored, sheet);
+  inside(first).buffer = Array.from({ length: 3_000 }, (_, i) => [`first ${i}`]);
+  inside(second).buffer = Array.from({ length: 3_000 }, (_, i) => [`second ${i}`]);
+  await first.onDisable();
+  const ctx = storedCtx(stored);
+  await inside(second).takeOver(ctx);
+  assert.equal(inside(second).buffer.length, 3_000);
+
+  sheet.down = false;
+  while (inside(second).buffer.length > 2_000) await inside(second).flush();
+  await inside(second).takeOver(ctx);
+  assert.equal(inside(second).buffer.length, 5_000);
+  while (inside(second).buffer.length > 0) await inside(second).flush();
+  await second.onUnload();
+  assert.equal(new Set(sheet.rows).size, 6_000);
+  assert.equal(sheet.rows.length, 6_000);
+  assert.deepEqual(Object.keys(stored), []);
+});
+
+test('rows are not taken over twice when their old key cannot be deleted', async () => {
+  const stored: Record<string, unknown> = {};
+  const sheet: Sheet = { rows: [], down: true };
+  const first = await startNode(stored, sheet);
+  inside(first).buffer = [['a1']];
+  await first.onDisable();
+  const [oldKey] = Object.keys(stored);
+
+  const ctx = storedCtx(stored);
+  const { delete: remove } = ctx.storage;
+  ctx.storage.delete = async () => { throw new Error('EBUSY: resource busy or locked, unlink'); };
+  const second = await startNode(stored, sheet, ctx);
+  assert.ok(stored[oldKey], 'the old key is still there');
+  await inside(second).takeOver(ctx);
+  assert.deepEqual(inside(second).buffer, [['a1']]);
+  ctx.storage.delete = remove;
+  await inside(second).takeOver(ctx);
+  assert.equal(stored[oldKey], undefined);
+  await second.onUnload();
+});

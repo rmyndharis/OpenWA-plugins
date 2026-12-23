@@ -7,6 +7,38 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-24
+
+### Fixed
+
+- Relay a contact whose phone number Rocket.Chat already knows, for example after a department change or from the website widget: every message of such a contact failed and became a dead letter. Dead letters of this kind can be replayed.
+- Keep a message queued while no agent is online, Rocket.Chat limits the calls or cannot be reached, instead of giving up after 100 seconds. It becomes a dead letter only after seven days.
+- Relay a text with one call to Rocket.Chat instead of three, so its default rate limit of 5 to 10 calls a minute no longer turns ordinary traffic into dead letters.
+- Keep a name an agent corrected, and do not rename a contact to "WhatsApp visitor" when a message carries no name.
+- Keep an agent reply that OpenWA does not send at the moment, for example during quiet hours, beyond a send limit or while the session is stopped, and send it later. It was given up after five minutes, or after 80 seconds while the session was stopped, and nobody was told.
+- Deliver several lines of an agent in the order they were written. The later ones came a minute or two late and out of order.
+- Do not report a failure when the typing pause of a long reply takes more time than a webhook has, and do not send a reply twice when the settings are saved in the meantime.
+- Deliver the greeting of a bot agent that answers before Rocket.Chat has told the plugin the new room.
+- Relay texts above 4,096 characters. They disappeared in both directions, and nobody was told. A contact's long text now reaches the agent as several messages, an agent's reply goes out whole.
+- Send the emoji an agent picks or names as emoji. The customer read their names, for example `:blush:`.
+- Leave out the link Rocket.Chat puts in front of a reply that quotes a message, and send a link with a title as the title and the address.
+- Ignore a bot's message that has buttons and no text. The customer read its JSON.
+- Relay the messages of any number of sessions with settings of their own. From the 32nd on they were lost.
+- Go on with the queue of a session with settings of its own once it is ready after a restart. It stood still until that session's next message.
+- Keep a contact's message that comes in while the settings are saved. It was lost, and nothing was logged.
+- Keep the chat mappings when OpenWA fails to read them for a moment. The next message replaced all of them.
+- Log a warning, once per room, when Rocket.Chat sends an agent reply for a room this session does not know. Such replies vanished without a trace.
+
+### Changed
+
+- Say in the README and in the `sessionId` setting that a Rocket.Chat workspace serves one WhatsApp session only: it has a single webhook, so replies to the contacts of a second session cannot be delivered.
+- Queue up to 500 inbound messages instead of 100.
+- Store an agent reply, with its text, until it is sent, for a day at most. After that it is a dead letter, which health, `replay` and `clear` cover like those of inbound messages.
+- Do not repeat a reply when OpenWA cannot say whether it went out. A warning in the log names the room.
+- Accept agent replies while the WhatsApp session is stopped instead of answering 503.
+- Name in the health message what queued messages wait for. Health is bad while Rocket.Chat cannot be reached and recovers by itself.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.1.10] - 2026-12-21
 
 ### Fixed

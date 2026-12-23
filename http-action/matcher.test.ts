@@ -54,6 +54,21 @@ test('quoted arg is kept as one token', () => {
   assert.deepEqual(out!.args, ['INV 001']);
 });
 
+test('curly quotes, which an iPhone types for straight ones, keep an argument together too', () => {
+  for (const [open, close] of [['\u201c', '\u201d'], ['\u201e', '\u201c'], ['\u201d', '\u201d'], ['"', '\u201d']]) {
+    assert.deepEqual(parseArgs(`${open}INV 001${close} note`), ['INV 001', 'note']);
+  }
+  assert.deepEqual(parseArgs('5\u201d pipe'), ['5\u201d', 'pipe'], 'a quote inside a word stays, as a straight one does');
+});
+
+test('the capital a Turkish keyboard types matches, and the arguments start where they should', () => {
+  assert.ok(matchAction([mk({ type: 'exact', value: 'iptal' })], '\u0130ptal'));
+  assert.ok(matchAction([mk({ type: 'exact', value: '\u0131s\u0131tma' })], 'Is\u0131tma'));
+  assert.deepEqual(matchAction([mk({ value: '\u0130ptal ' })], 'iptal INV-1')!.args, ['INV-1']);
+  assert.deepEqual(matchAction([mk({ value: 'iptal ' })], '\u0130PTAL INV-1')!.args, ['INV-1']);
+  assert.equal(matchAction([mk({ type: 'exact', value: 'iptal', caseSensitive: true })], '\u0130ptal'), null);
+});
+
 test('double spaces between tokens are stable', () => {
   assert.deepEqual(parseArgs('a  b'), ['a', 'b']);
   const out = matchAction([mk({ value: 'cek ' })], 'cek  a');

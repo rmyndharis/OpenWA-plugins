@@ -6,12 +6,15 @@ import { isBroadcastJid } from './jid.ts';
 export function inScope(msg: IncomingMessage, source: string, respondInGroups: boolean): boolean {
   if (source !== 'Engine') return false;
   if (msg.fromMe) return false;
-  // OpenWA 0.34.0 (Baileys): skip the HD dual-upload copy of a photo/video so one upload never drives two turns.
+  // The second copy a phone sends beside a photo or video, in HD or in another encoding: one upload, one turn.
   if (msg.hdCopyOf) return false;
   // From host 0.26.0 a message delivered already deleted reaches the hook as an empty 'revoked'
   // placeholder. It carries no answer, yet would start a flow or advance a step with an empty one, and
   // the claim in index.ts would hold the event away from the other responders.
   if (msg.type === 'revoked' || msg.type === 'call' || msg.type === 'masked') return false;
+  // What the host cannot name and finds nothing in. Up to 0.41.2 that is also what a changed setting, an option added
+  // to a poll and a group call look like, so nobody need have written anything.
+  if (msg.type === 'unknown' && !msg.body && !msg.media) return false;
   if (!msg.chatId) return false;
   if (msg.isGroup && !respondInGroups) return false;
   // `isGroup` is a boolean over a five-way discriminator, so it cannot see a WhatsApp Channel: a

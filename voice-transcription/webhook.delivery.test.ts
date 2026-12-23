@@ -67,3 +67,28 @@ test('throws on a non-ok status so the caller can log the miss', async () => {
     /502/,
   );
 });
+
+// Twenty notes whose download failed, say: their events are due at once, while the speech backend has its four requests.
+test('events that are due at once all arrive, and leave room for the speech backend', async () => {
+  let open = 4;
+  let most = 0;
+  const delivered: string[] = [];
+  const net: PluginNetCapability = {
+    fetch: async (_url, init) => {
+      if (open >= 8) {
+        throw new Error('too many concurrent net.fetch calls for plugin voice-transcription (max 8); retry shortly');
+      }
+      most = Math.max(most, ++open);
+      await new Promise(resolve => setImmediate(resolve));
+      open--;
+      delivered.push(JSON.parse(init!.body as string).messageId);
+      return res({});
+    },
+  };
+  const ids = Array.from({ length: 20 }, (_, i) => `m${i}`);
+  await Promise.all(
+    ids.map(messageId => new WebhookDelivery({ url: 'http://hook.local/in', timeoutMs: 5000, net }).deliver({ ...payload, messageId })),
+  );
+  assert.deepEqual(delivered, ids);
+  assert.ok(most < 8, `${most} requests open`);
+});

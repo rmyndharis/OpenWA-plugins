@@ -3,7 +3,19 @@ import assert from 'node:assert/strict';
 import { backfillHistory, backfillAllChats } from './backfill.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import type { InboundDeps } from './relay.ts';
-import type { IncomingMessage } from '../types/openwa';
+import { MappingStore } from './mapping-store.ts';
+import type { IncomingMessage, PluginMappingsCapability, PluginStorage } from '../types/openwa';
+
+function fakeStorage(): PluginStorage {
+  const m = new Map<string, unknown>();
+  return {
+    get: async <T>(k: string) => (m.has(k) ? (m.get(k) as T) : null),
+    set: async (k: string, v: unknown) => void m.set(k, v),
+    delete: async (k: string) => void m.delete(k),
+    list: async () => [...m.keys()],
+  };
+}
+const noMappings: PluginMappingsCapability = { upsert: async () => {}, get: async () => null, getByProvider: async () => null };
 
 // Capture what relayMessage posts by observing the client the shared relay calls (text path only here;
 // media rendering is covered by the inbound tests). `failOn` makes postText throw for a matching body.
@@ -27,7 +39,7 @@ function makeDeps(
     findOpenConversation: async () => null,
     createConversation: async () => {
       creates.push('c');
-      return 55;
+      return 54 + creates.length;
     },
     postText: async (conversationId: number, body: string, o: { messageType?: string }) => {
       if (over.failOn && body.includes(over.failOn)) throw new Error('post failed');
@@ -36,26 +48,23 @@ function makeDeps(
     },
     postMedia: async () => ({ id: 2 }),
     updateContact: async () => {},
+    hasAgent: async () => false,
+    sourceIds: async () => [],
     ...over.client,
   };
-  const store = {
+  const store = Object.assign(new MappingStore(fakeStorage(), noMappings), {
     hasSeen: async (_k: string, id: string) => seen.has(id),
     markSeen: async (_k: string, id: string) => void seen.add(id),
-    getByChat: async () => null,
-    link: async () => {},
-    patch: async () => {},
-    isBulkBackfilled: async () => false,
-    setBulkBackfilled: async () => {},
     ...over.store,
-  };
+  });
   const deps = {
     lock: new KeyedAsyncLock(),
     client,
     store,
-    engine: { getChatHistory: async () => [], getChats: async () => [], ...over.engine },
+    engine: { canonicalChatId: async (_s: string, c: string) => c, getContactById: async () => null, getChatHistory: async () => [], getChats: async () => [], ...over.engine },
     instanceId: 'inst',
     relayGroups: over.relayGroups ?? true,
-    relayMedia: over.relayMedia ?? true,
+    relayMedia: over.relayMedia ?? true, relayOwnMessages: true,
     backfillLimit: over.backfillLimit ?? 20,
     backfillAllOnce: false,
     log: () => {},
@@ -63,6 +72,8 @@ function makeDeps(
     onInboundLost: () => {},
     onRelayError: () => {},
     onBackfillExhausted: () => {},
+    onBackfillDone: () => {},
+    sweeps: new Map(),
   } as unknown as InboundDeps;
   return { deps, posts, creates, seen };
 }
@@ -139,8 +150,6 @@ test('backfillAllChats sweeps each chat once, skips groups when relayGroups is o
     store: {
       hasSeen: async () => false,
       markSeen: async () => {},
-      getByChat: async () => null,
-      link: async () => {},
       isBulkBackfilled: async () => bulkDone,
       setBulkBackfilled: async () => {
         bulkDone = true;
@@ -333,7 +342,7 @@ test('the bulk sweep records each imported chat so the lazy path does not refetc
     },
     store: {
       patch: async (_s: string, chatId: string, patch: Record<string, unknown>) =>
-        void patches.push({ chatId, patch }),
+        void ('backfillDone' in patch && patches.push({ chatId, patch })),
     },
   });
   await backfillAllChats(deps, 'sess');
@@ -363,7 +372,7 @@ test('bulk sweep does not record backfillDone when every post in the replay fail
     },
     store: {
       patch: async (_s: string, chatId: string, patch: Record<string, unknown>) =>
-        void patches.push({ chatId, patch }),
+        void ('backfillDone' in patch && patches.push({ chatId, patch })),
     },
     failOn: 'boom',
   });
@@ -399,7 +408,7 @@ test('id-less history never posts an id-less live message twice and never marks 
   const history = [hist('', 10, false, 'older no-id'), hist('h1', 15, false, 'older with id'), hist('', 20, false, 'live no-id')];
   // Lazy path: the live message has no id, so every id-less entry is skipped; relayInbound posts it.
   const lazy = makeDeps({ engine: { getChatHistory: async () => history } });
-  assert.equal(await backfillHistory(lazy.deps, 'sess', 'c@c.us', 55, ''), true);
+  assert.equal(await backfillHistory(lazy.deps, 'sess', 'c@c.us', 55, hist('', 20, false, 'live no-id')), true);
   assert.deepEqual(lazy.posts.map(p => p.body), ['older with id']);
   assert.equal(lazy.seen.has(''), false);
   // Bulk sweep: no live message to exclude, so id-less history is replayed, still without an '' marker.
@@ -440,7 +449,7 @@ test('backfillHistory skips HD dual-upload copies (hdCopyOf)', async () => {
   ];
   const { deps, posts, seen } = makeDeps({ engine: { getChatHistory: async () => history } });
   assert.equal(await backfillHistory(deps, 'sess', 'c@c.us', 55), true);
-  assert.deepEqual(posts.map(p => p.body), ['photo caption', 'thanks']);
+  assert.deepEqual(posts.map(p => p.body), ['📷 Photo\nphoto caption', 'thanks']);
   assert.equal(seen.has('hd1'), false);
 });
 

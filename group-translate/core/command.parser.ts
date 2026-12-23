@@ -1,4 +1,5 @@
 import { ParsedCommand, CommandName, CommandTarget } from './ports';
+import { foldCase } from '../fold-case.ts';
 
 const COMMANDS: ReadonlySet<string> = new Set<CommandName>([
   'help',
@@ -21,13 +22,13 @@ const NEEDS_TARGET: ReadonlySet<string> = new Set(['setlang', 'auto', 'ignore', 
  */
 export function parseCommand(body: string, prefix: string): ParsedCommand | null {
   const trimmed = body.trim();
-  const lower = trimmed.toLowerCase();
+  const folded = foldCase(trimmed);
   // Check the '/translate' alias BEFORE the configured prefix: a short prefix like
   // '/tr' is a leading substring of '/translate', so testing the prefix first would
   // match '/translate' against '/tr' and strip only two chars. Alias-first avoids that.
-  const matched = lower.startsWith('/translate')
+  const matched = folded.startsWith('/translate')
     ? '/translate'
-    : lower.startsWith(prefix.toLowerCase())
+    : folded.startsWith(foldCase(prefix))
       ? prefix
       : null;
   if (!matched) return null;
@@ -38,16 +39,15 @@ export function parseCommand(body: string, prefix: string): ParsedCommand | null
   if (!rest) return null;
 
   const tokens = rest.split(/\s+/);
-  const verb = tokens[0].toLowerCase();
+  const verb = foldCase(tokens[0]);
   if (!COMMANDS.has(verb)) return null;
 
   const name = verb as CommandName;
   const args = tokens.slice(1);
 
   if (name === 'setlang') {
-    const lang = args[0]?.toLowerCase();
-    if (!lang) return null;
-    return { name, lang, target: parseTarget(args.slice(1)) };
+    if (!args[0]) return null;
+    return { name, lang: foldCase(args[0]), target: parseTarget(args.slice(1)) };
   }
 
   if (NEEDS_TARGET.has(name)) {
@@ -58,8 +58,11 @@ export function parseCommand(body: string, prefix: string): ParsedCommand | null
 }
 
 function parseTarget(args: string[]): CommandTarget {
-  const raw = args[0];
-  if (!raw || raw.toLowerCase() === 'me') return { kind: 'me' };
+  const [raw, ...rest] = args;
+  if (!raw || foldCase(raw) === 'me') return { kind: 'me' };
   if (raw.startsWith('@')) return { kind: 'mention' };
-  return { kind: 'number', number: raw.replace(/[^0-9]/g, '') };
+  // Phones show and copy a number in groups of digits: "+62 811-0000-02".
+  const end = rest.findIndex(token => /[\p{L}@]/u.test(token));
+  const number = [raw, ...(end < 0 ? rest : rest.slice(0, end))].join('');
+  return { kind: 'number', number: number.replace(/[^0-9]/g, '') };
 }

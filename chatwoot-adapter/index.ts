@@ -1,38 +1,34 @@
+import { AsyncResource } from 'node:async_hooks';
 import type { IPlugin, PluginContext, IncomingMessage, HookContext, HookResult, WebhookRequest } from '../types/openwa';
 import { ChatwootClient } from './chatwoot-client.ts';
 import { MappingStore, destinationIdentity, SEEN_TTL_MS, SEEN_PRUNE_INTERVAL_MS } from './mapping-store.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
-import { handleInbound, relayInbound, MAX_BACKFILL_ATTEMPTS } from './inbound.ts';
+import { deliver, handleInbound, type InboundDeps } from './inbound.ts';
 import { handleSent } from './sent.ts';
 import { backfillAllChats } from './backfill.ts';
+import { withHeldMedia } from './held-media.ts';
 import { handleOutbound } from './outbound.ts';
-import { drainRetries, RETRY_INTERVAL_MS, MAX_RETRY_ATTEMPTS, MAX_PENDING_RETRIES, RETRY_MAX_AGE_MS } from './retry.ts';
+import { errorText } from './send-outcome.ts';
+import { limitHostCalls, sendWhenFree } from './host-calls.ts';
+import { drainRetries, RETRY_INTERVAL_MS, RETRY_PATIENCE_MS, MAX_RETRY_ATTEMPTS, MAX_PENDING_RETRIES, RETRY_MAX_AGE_MS } from './retry.ts';
 
 // Observer band. Must run before any responder: a responder returning {continue:false} ends the chain,
 // and at the default priority of 100 this plugin would simply stop seeing claimed messages.
 const HOOK_PRIORITY = 20;
-// Match the host's per-plugin concurrent net.fetch cap (MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8) so bursts
-// across many chats queue locally instead of failing with a concurrency rejection.
+// The host takes 32 calls of a plugin at a time, 8 of them net.fetch, and refuses the rest. A reconnect delivers the
+// backlog of every chat at once, so a burst waits here: 16 sends (sendWhenFree), 8 fetches, 6 other calls. Reading a
+// chat's history can take 30 s and hands over its files, so 2 at a time, and nothing else waits for those.
 const MAX_CONCURRENT_FETCHES = 8;
+const MAX_CONCURRENT_CALLS = 6;
+const MAX_CONCURRENT_IMPORTS = 2;
 
-function limitConcurrency<TArgs extends unknown[], TRes>(
-  fn: (...args: TArgs) => Promise<TRes>,
-  max = MAX_CONCURRENT_FETCHES,
-): (...args: TArgs) => Promise<TRes> {
-  let inFlight = 0;
-  const queue: Array<() => void> = [];
-  return async (...args: TArgs): Promise<TRes> => {
-    if (inFlight >= max) {
-      await new Promise<void>(resolve => queue.push(resolve));
-    }
-    inFlight++;
-    try {
-      return await fn(...args);
-    } finally {
-      inFlight--;
-      queue.shift()?.();
-    }
-  };
+type HostCalls = Record<string, (...args: never[]) => Promise<unknown>>;
+
+/** The calls of one capability of the host, each made through `run`. */
+function through<T extends object>(run: (call: () => Promise<unknown>) => Promise<unknown>, capability: T): T {
+  return Object.fromEntries(
+    Object.entries(capability as HostCalls).map(([name, call]) => [name, (...args: never[]) => run(() => call(...args))]),
+  ) as T;
 }
 
 function hasBaseDestinationFields(raw: Record<string, unknown>): boolean {
@@ -58,7 +54,10 @@ interface ChatwootFullConfig {
   backfillAllOnce: boolean;
 }
 
-function readConfig(raw: Record<string, unknown>): ChatwootFullConfig {
+// An id left empty counts as 0, which no account or inbox has. `atEnable` lets it through, because each session can have
+// its own.
+function readConfig(raw: Record<string, unknown>, atEnable = false): ChatwootFullConfig {
+  const usable = (id: number) => (atEnable ? Number.isFinite(id) : id > 0);
   const baseUrl = String(raw.baseUrl ?? '').trim();
   const apiToken = String(raw.apiToken ?? '');
   const accountId = Number(raw.accountId);
@@ -66,8 +65,8 @@ function readConfig(raw: Record<string, unknown>): ChatwootFullConfig {
   const missing = [
     !baseUrl && 'baseUrl',
     !apiToken && 'apiToken',
-    !Number.isFinite(accountId) && 'accountId',
-    !Number.isFinite(inboxId) && 'inboxId',
+    !usable(accountId) && 'accountId',
+    !usable(inboxId) && 'inboxId',
   ].filter(Boolean);
   if (missing.length) throw new Error(`chatwoot-adapter: missing/invalid config: ${missing.join(', ')}`);
   // Fail fast at enable time: the host's config-derived net allowlist only admits an https, credential-free
@@ -107,14 +106,16 @@ export default class ChatwootAdapter implements IPlugin {
   private store: MappingStore | null = null;
   private deadLetterCount = 0;
   // Message of the most recent failed relay, surfaced on healthCheck. The counters say a relay is failing;
-  // this says WHY (a Chatwoot status + response body, an SSRF refusal, a TLS error), which is otherwise
-  // only in the host's stdout — the dashboard renders healthCheck's message and no plugin log.
+  // this says WHY (the request and the status Chatwoot answered with, an SSRF refusal, a TLS error), which is
+  // otherwise only in the host's stdout: the dashboard renders healthCheck's message and no plugin log.
   private lastRelayError: string | null = null;
   // Inbound messages that could neither be relayed nor queued — actual data loss, almost always the host
   // rejecting a write because the plugin is at its storage quota. Counted separately from dead-lettering:
   // a dead letter was at least retried MAX_RETRY_ATTEMPTS times, this one never got a single attempt.
   private lostCount = 0;
-  // Chats whose history import burned MAX_BACKFILL_ATTEMPTS. In-memory like the other health counters:
+  // Agent replies whose last delivery failed, until one gets through. In memory like the counters above.
+  private undelivered = new Set<string>();
+  // Chats whose history import burned MAX_BACKFILL_ATTEMPTS, as `session chat`. In-memory like the other health counters:
   // the durable state that actually stops the retries lives on each chat's mapping document.
   private backfillExhausted = new Set<string>();
   private draining = false;
@@ -127,12 +128,18 @@ export default class ChatwootAdapter implements IPlugin {
   // customer message in another tenant's helpdesk, and for a chat whose mapping did not exist yet it
   // mints the Chatwoot conversation in that account and stores the mapping for good. So the drain
   // relays only for sessions whose own slice is in here. In memory, per worker: an enable/disable
-  // cycle empties it and that session's next message refills it.
+  // cycle empties it and that session's next event refills it, after a restart that of its connection.
   private sessionConfigs = new Map<string, ChatwootFullConfig>();
+  /** The sessions whose settings nothing can be relayed with, and what is wrong with them. */
+  private unusable = new Map<string, string>();
   private configGeneration = 0;
+  /** The base slice as JSON, to tell the sessions that use it. */
+  private baseConfig = '';
 
-  private onBackfillExhausted = (chatId: string): void => {
-    this.backfillExhausted.add(chatId);
+  /** Whether the settings of a session are known and name the Chatwoot inbox a message was queued for. */
+  private canRelay = (sessionId: string, destination?: string): boolean => {
+    const cfg = this.sessionConfigs.get(sessionId);
+    return Boolean(cfg && destination && destinationIdentity(cfg) === destination);
   };
 
   async onEnable(ctx: PluginContext): Promise<void> {
@@ -140,21 +147,34 @@ export default class ChatwootAdapter implements IPlugin {
     this.invalidateConfigs();
     // Allow an empty/default-only base config so multi-tenant installs that configure credentials solely on
     // concrete session-scoped instances can enable; still fail fast on any partial or malformed base config.
-    if (hasBaseDestinationFields(ctx.config)) {
-      readConfig(ctx.config);
-    }
+    this.baseConfig = hasBaseDestinationFields(ctx.config) ? JSON.stringify(readConfig(ctx.config, true)) : '';
+    const log = (m: string, e?: unknown): void => ctx.logger.error(m, e === undefined ? undefined : errorText(e));
     const lock = new KeyedAsyncLock();
-    const store = new MappingStore(ctx.storage, ctx.mappings);
+    const sweeps: InboundDeps['sweeps'] = new Map();
+    const importPauses: InboundDeps['importPauses'] = new Map();
+    // Created here, outside every dispatch, so what runs in it is not part of one. The host ends each call a webhook
+    // delivery still waits for after 5 s (10 s with its queue), while the send itself goes on: the adapter would never
+    // learn the id of its own reply, and typing a long one alone takes that long.
+    const outside = new AsyncResource('chatwoot-adapter');
+    const hostCall = limitHostCalls((call: () => Promise<unknown>) => call(), MAX_CONCURRENT_CALLS);
+    const [storage, mappings, handover] = [through(hostCall, ctx.storage), through(hostCall, ctx.mappings), through(hostCall, ctx.handover)];
+    const engine: typeof ctx.engine = {
+      ...through(hostCall, ctx.engine),
+      getChats: limitHostCalls(sessionId => ctx.engine.getChats(sessionId), MAX_CONCURRENT_IMPORTS),
+      getChatHistory: limitHostCalls((...args) => ctx.engine.getChatHistory(...args), MAX_CONCURRENT_IMPORTS),
+    };
+    const store = new MappingStore(storage, mappings);
     this.store = store;
-    const limitedFetch = limitConcurrency(
+    const limitedFetch = limitHostCalls(
       (
         url: string,
-        init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; sessionId?: string },
+        init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number; sessionId?: string },
         assertCurrent: () => void,
       ) => {
         assertCurrent();
         return ctx.net.fetch(url, init);
       },
+      MAX_CONCURRENT_FETCHES,
     );
     // Shared per-event dependency bag for the inbound and own-send relays (both render into Chatwoot the
     // same way). instanceId = sessionId (a session-scoped instance is 1:1 with its session).
@@ -166,75 +186,92 @@ export default class ChatwootAdapter implements IPlugin {
       const generation = this.configGeneration;
       const destination = destinationIdentity(cfg);
       return () => {
-        let current: ChatwootFullConfig | undefined;
-        if (sessionId) {
-          current = this.sessionConfigs.get(sessionId);
-        } else {
-          try {
-            current = readConfig(ctx.config);
-          } catch {
-            current = undefined;
-          }
-        }
+        // Never ctx.config: outside a dispatch it is the base one, whatever instance the work belongs to.
+        const current = sessionId ? this.sessionConfigs.get(sessionId) : cfg;
         if (generation !== this.configGeneration || !current || destinationIdentity(current) !== destination) {
-          throw new Error('Chatwoot destination changed; pending work remains assigned to its original destination');
+          // Nothing was sent, so this counts like a Chatwoot that did not answer (mustWait).
+          throw Object.assign(new Error('Chatwoot destination changed; pending work remains assigned to its original destination'), { status: 0 });
         }
       };
     };
+    const checked = (target: typeof ctx.handover, assertCurrent: () => void): typeof ctx.handover => ({
+      ...target,
+      set: (key, state) => { assertCurrent(); return target.set(key, state); },
+    });
+    const clientFor = (cfg: ChatwootFullConfig, sessionId: string, assertCurrent: () => void) =>
+      new ChatwootClient((url, init) => { assertCurrent(); return limitedFetch(url, { ...init, sessionId }, assertCurrent); }, cfg);
     const buildDeps = (cfg: ChatwootFullConfig, sessionId: string) => {
       const assertCurrent = guard(cfg, sessionId);
-      const handover: typeof ctx.handover = {
-        ...ctx.handover,
-        set: (key, state) => {
-          assertCurrent();
-          return ctx.handover.set(key, state);
-        },
-      };
       return {
         lock,
-        client: new ChatwootClient((url, init) => { assertCurrent(); return limitedFetch(url, { ...init, sessionId }, assertCurrent); }, cfg),
+        client: clientFor(cfg, sessionId, assertCurrent),
         store: store.forDestination(cfg, assertCurrent),
-        handover,
-        engine: ctx.engine,
+        handover: checked(handover, assertCurrent),
+        engine,
         instanceId: sessionId,
         relayGroups: cfg.relayGroups,
         relayMedia: cfg.relayMedia,
+        relayOwnMessages: cfg.relayOwnMessages,
         backfillLimit: cfg.backfillLimit,
         backfillAllOnce: cfg.backfillAllOnce,
-        log: (m: string, e?: unknown) => ctx.logger.error(m, e),
+        log,
         onInboundLost: (e: unknown) => {
           this.lostCount++;
-          ctx.logger.error('an inbound message was LOST: could not be relayed and could not be queued', e);
+          log('a message was LOST: could not be relayed and could not be queued', e);
         },
-        onBackfillExhausted: this.onBackfillExhausted,
-        onRelayError: (e: unknown) => void (this.lastRelayError = e instanceof Error ? e.message : String(e)),
+        onBackfillExhausted: (chatId: string) => void this.backfillExhausted.add(`${sessionId} ${chatId}`),
+        onBackfillDone: (chatId: string) => void this.backfillExhausted.delete(`${sessionId} ${chatId}`),
+        importPauses,
+        sweeps,
+        onRelayError: (e: unknown) => void (this.lastRelayError = errorText(e)),
       };
+    };
+
+    // The settings of the session an event came from, or null when they are unusable. An event is the only place they
+    // resolve, so they are kept for the retry drain. A session with no Chatwoot at all is not meant to relay.
+    const settings = (sessionId: string): ChatwootFullConfig | null => {
+      this.unusable.delete(sessionId);
+      try {
+        const cfg = readConfig(ctx.config);
+        this.sessionConfigs.set(sessionId, cfg);
+        return cfg;
+      } catch (e) {
+        this.sessionConfigs.delete(sessionId);
+        if (hasBaseDestinationFields(ctx.config)) this.unusable.set(sessionId, errorText(e));
+        ctx.logger.warn(`nothing is relayed for session ${sessionId}: ${errorText(e)}`);
+        return null;
+      }
+    };
+
+    // A session names its number as it connects. One that was connected before the plugin ran on it, as when its instance
+    // is made after pairing, is known by its messages: it receives them.
+    const numbers = new Map<string, string>();
+    const noteNumber = (sessionId: string, phone: string | null | undefined): void => {
+      if (!phone || numbers.get(sessionId) === phone) return;
+      numbers.set(sessionId, phone);
+      void store.noteNumber(sessionId, phone).catch(e => {
+        numbers.delete(sessionId);
+        log('the number of a session could not be stored', e);
+      });
     };
 
     ctx.registerHook(
       'message:received',
       async (h: HookContext): Promise<HookResult> => {
-        const sessionId = h.sessionId;
-        const msg = h.data as IncomingMessage;
-        if (sessionId && msg) {
-          let cfg: ChatwootFullConfig;
-          try {
-            cfg = readConfig(ctx.config);
-          } catch (e) {
-            this.sessionConfigs.delete(sessionId);
-            this.lastRelayError = e instanceof Error ? e.message : String(e);
-            ctx.logger.warn(`chatwoot-adapter: skipping message, config invalid: ${this.lastRelayError}`);
-            return { continue: true };
-          }
-          this.sessionConfigs.set(sessionId, cfg); // a dispatch is the only place this slice resolves
+        const { sessionId, source } = h; // not `h` itself in what follows: it holds the message's file (withHeldMedia)
+        const cfg = sessionId && h.data ? settings(sessionId) : null;
+        if (sessionId && cfg) {
+          noteNumber(sessionId, /^(\d+)@c\.us$/.exec((h.data as IncomingMessage).to ?? '')?.[1]);
           const deps = buildDeps(cfg, sessionId);
           // Fire-and-forget off the hook so a slow/failing Chatwoot API never blocks the WA pipeline. The
           // mapping mirror is keyed on sessionId (a session-scoped instance is 1:1 with its session).
-          void handleInbound(deps, sessionId, h.source, msg).catch(e => ctx.logger.error('inbound hook failed', e));
+          void withHeldMedia(h.data as IncomingMessage, msg => handleInbound(deps, sessionId, source, msg)).catch(e =>
+            log('inbound hook failed', e),
+          );
           // Opt-in one-time bulk history sweep. Fired off the hook (outside handleInbound's per-chat lock),
           // guarded internally so it runs once per session; a no-op after the first sweep completes.
           if (cfg.backfillAllOnce && cfg.backfillLimit > 0) {
-            void backfillAllChats(deps, sessionId).catch(e => ctx.logger.error('bulk backfill failed', e));
+            void backfillAllChats(deps, sessionId).catch(e => log('bulk backfill failed', e));
           }
         }
         return { continue: true }; // observer: never claims, see PLUGIN-STANDARD.md
@@ -245,59 +282,76 @@ export default class ChatwootAdapter implements IPlugin {
     // The account's OWN outbound sends (linked phone / WhatsApp app / OpenWA REST API) arrive on
     // message:sent, not message:received. Relay them as 'outgoing' so the Chatwoot thread mirrors the full
     // WhatsApp conversation (#615). The adapter's own Chatwoot-agent replies also surface here but are
-    // echo-suppressed inside handleSent. Gated per-event so a live relayOwnMessages flip applies at once.
+    // echo-suppressed inside handleSent, which therefore runs with relayOwnMessages off as well. That setting is
+    // read per event, so a live flip applies at once.
     ctx.registerHook(
       'message:sent',
       async (h: HookContext): Promise<HookResult> => {
-        const sessionId = h.sessionId;
-        const msg = h.data as IncomingMessage;
-        if (sessionId && msg) {
-          let cfg: ChatwootFullConfig;
-          try {
-            cfg = readConfig(ctx.config);
-          } catch (e) {
-            this.sessionConfigs.delete(sessionId);
-            this.lastRelayError = e instanceof Error ? e.message : String(e);
-            ctx.logger.warn(`chatwoot-adapter: skipping message, config invalid: ${this.lastRelayError}`);
-            return { continue: true };
-          }
-          // Captured BEFORE the relayOwnMessages gate: the retry drain needs this session's slice even
-          // for a session whose own-send mirror is switched off.
-          this.sessionConfigs.set(sessionId, cfg);
-          if (cfg.relayOwnMessages) {
-            void handleSent(buildDeps(cfg, sessionId), sessionId, h.source, msg).catch(e =>
-              ctx.logger.error('sent hook failed', e),
-            );
-          }
+        const { sessionId, source } = h;
+        const cfg = sessionId && h.data ? settings(sessionId) : null;
+        if (sessionId && cfg) {
+          const deps = buildDeps(cfg, sessionId);
+          void withHeldMedia(h.data as IncomingMessage, msg => handleSent(deps, sessionId, source, msg)).catch(e =>
+            log('sent hook failed', e),
+          );
         }
         return { continue: true }; // observer: never claims, see PLUGIN-STANDARD.md
       },
       HOOK_PRIORITY,
     );
 
+    // The first event of a session after a restart, before any message. What the last run could not relay is waiting.
+    ctx.registerHook(
+      'session:ready',
+      async (h: HookContext): Promise<HookResult> => {
+        if (h.sessionId && settings(h.sessionId)) noteNumber(h.sessionId, (h.data as { phone?: string | null } | null)?.phone);
+        return { continue: true };
+      },
+      HOOK_PRIORITY,
+    );
+
     ctx.registerWebhook('chatwoot', async (req: WebhookRequest) => {
-      const cfg = readConfig(ctx.config);
       const scope = req.sessionId && req.sessionId !== '*' ? req.sessionId : undefined;
-      if (scope) this.sessionConfigs.set(scope, cfg);
+      if (scope) settings(scope);
+      const cfg = readConfig(ctx.config);
       const assertCurrent = guard(cfg, scope);
-      return handleOutbound(
-        {
-          lock,
-          conversations: { ...ctx.conversations, send: envelope => { assertCurrent(); return ctx.conversations.send(envelope); } },
-          handover: { ...ctx.handover, set: (key, state) => { assertCurrent(); return ctx.handover.set(key, state); } },
-          mappings: ctx.mappings && { ...ctx.mappings, get: key => { assertCurrent(); return ctx.mappings.get(key); } },
-          engine: ctx.engine,
-          store: store.forDestination(cfg, assertCurrent),
-          accountId: cfg.accountId,
-          inboxId: cfg.inboxId,
-          log: (m, e) => ctx.logger.error(m, e),
-        },
-        req,
+      // Still awaited: a delivery that takes too long is repeated by the host, and then finds its reply sent.
+      return outside.runInAsyncScope(() =>
+        handleOutbound(
+          {
+            lock,
+            conversations: {
+              ...ctx.conversations,
+              send: envelope => sendWhenFree(async () => { assertCurrent(); return ctx.conversations.send(envelope); }),
+            },
+            handover: checked(handover, assertCurrent),
+            mappings: { ...mappings, get: key => { assertCurrent(); return mappings.get(key); } },
+            engine,
+            store: store.forDestination(cfg, assertCurrent),
+            accountId: cfg.accountId,
+            inboxId: cfg.inboxId,
+            clientFor: sessionId => clientFor(cfg, sessionId, assertCurrent),
+            sessions: () =>
+              [...this.sessionConfigs].filter(([, c]) => destinationIdentity(c) === destinationIdentity(cfg)).map(([sessionId]) => sessionId),
+            onReply: (messageId, err) => {
+              const reply = `${destinationIdentity(cfg)}:${messageId}`;
+              const failedBefore = this.undelivered.delete(reply);
+              if (err !== undefined) {
+                this.undelivered.add(reply);
+                this.lastRelayError = errorText(err);
+              }
+              return failedBefore;
+            },
+            wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            log,
+          },
+          req,
+        ),
       );
     });
 
-    // Retry failed inbound relays (at-least-once). The durable, storage-backed queue is drained on a timer:
-    // each queued message is re-posted via the same inbound path, and a message that keeps failing is
+    // Retry failed relays (at-least-once). The durable, storage-backed queue is drained on a timer:
+    // each queued message is re-posted via the same path as a live one, and a message Chatwoot keeps refusing is
     // dead-lettered after MAX_RETRY_ATTEMPTS. The queue is plugin-global (ctx.storage is not per session),
     // so a tick sees every session's entries; each is re-posted with THAT session's captured slice, never
     // with what ctx.config resolves to out here, which is the base one. .unref() so the timer never keeps
@@ -311,26 +365,21 @@ export default class ChatwootAdapter implements IPlugin {
       if (this.sessionConfigs.size === 0) return Promise.resolve();
       this.draining = true;
       return drainRetries(
-        { store, lock, log: (m, e) => ctx.logger.error(m, e) },
+        { store, lock, engine, log },
         // The canRelay predicate below admitted this session, so its slice is present.
-        (sessionId, _chatId, msg) =>
-          relayInbound(buildDeps(this.sessionConfigs.get(sessionId)!, sessionId), sessionId, msg, {
-            recoverOn404: false,
-          }).catch(err => {
+        (sessionId, _chatId, msg, canonical, attempts) =>
+          deliver(buildDeps(this.sessionConfigs.get(sessionId)!, sessionId), sessionId, msg, canonical, attempts).catch(err => {
             // If the host now refuses this session's net allowlist or activation, evict the cached
             // session config so later drain ticks wait for a fresh dispatch instead of burning retries.
             if (isSessionScopeRefusal(err)) this.sessionConfigs.delete(sessionId);
             throw err;
           }),
         MAX_RETRY_ATTEMPTS,
-        (sessionId, destination) => {
-          const cfg = this.sessionConfigs.get(sessionId);
-          return Boolean(cfg && destination && destinationIdentity(cfg) === destination);
-        },
+        this.canRelay,
       )
         .then(
           ({ deadLettered }) => void (this.deadLetterCount += deadLettered),
-          e => ctx.logger.error('retry drain failed', e),
+          e => log('retry drain failed', e),
         )
         .finally(() => void (this.draining = false));
     };
@@ -353,14 +402,22 @@ export default class ChatwootAdapter implements IPlugin {
             ctx.logger.log(`chatwoot-adapter: pruned ${pruned} expired seen-marker(s), adopted ${adopted} legacy`);
           }
         })
-        .catch(e => ctx.logger.error('seen-marker prune failed', e))
+        .catch(e => log('seen-marker prune failed', e))
         .then(() => store.expireRetries(now, RETRY_MAX_AGE_MS))
         .then(expired => {
           if (!expired) return;
           this.deadLetterCount += expired;
-          ctx.logger.error(`inbound relay dropped ${expired} message(s) after ${RETRY_MAX_AGE_MS / 86_400_000} days in the retry queue`);
+          log(`dropped ${expired} message(s) after ${RETRY_MAX_AGE_MS / 86_400_000} days in the retry queue`);
         })
-        .catch(e => ctx.logger.error('retry-queue expiry failed', e))
+        .catch(e => log('retry-queue expiry failed', e))
+        .then(() => store.storeUnstored())
+        .catch(e => log('chat links kept in memory could not be stored', e))
+        .then(async () => {
+          for (const [sessionId, cfg] of [...this.sessionConfigs]) {
+            // Fails for a session that is not connected. The next pass asks for it again.
+            await store.forDestination(cfg).learnNumbers(sessionId, engine.canonicalChatId).catch(() => undefined);
+          }
+        })
         .finally(() => void (this.seenPruning = false));
     };
 
@@ -383,13 +440,25 @@ export default class ChatwootAdapter implements IPlugin {
     this.invalidateConfigs();
   }
 
-  async onConfigChange(_ctx: PluginContext, _config: Record<string, unknown>): Promise<void> {
+  // A session without settings of its own goes on with the new ones. What waits, for a new API token for example, would
+  // else wait for the session's next event as well.
+  async onConfigChange(_ctx: PluginContext, config: Record<string, unknown>): Promise<void> {
+    const followers = [...this.sessionConfigs].filter(([, cfg]) => JSON.stringify(cfg) === this.baseConfig).map(([sessionId]) => sessionId);
     this.invalidateConfigs();
+    this.baseConfig = '';
+    try {
+      const base = readConfig(config);
+      this.baseConfig = JSON.stringify(base);
+      for (const sessionId of followers) this.sessionConfigs.set(sessionId, base);
+    } catch {
+      // Empty, because every session has its own, or unusable: the next message of a session says so.
+    }
   }
 
   private invalidateConfigs(): void {
     this.configGeneration++;
     this.sessionConfigs.clear();
+    this.unusable.clear();
   }
 
   private clearRetryTimer(): void {
@@ -402,25 +471,38 @@ export default class ChatwootAdapter implements IPlugin {
   // Surface the retry backlog + permanent failures in the dashboard's plugin health. A saturated queue is
   // unhealthy: at capacity, every new failure drops the oldest pending message (active data loss).
   async healthCheck(): Promise<{ healthy: boolean; message?: string }> {
-    const pending = this.store ? await this.store.countRetries() : 0;
+    const parts = [...this.unusable].map(([sessionId, reason]) => `nothing is relayed for session ${sessionId}: ${reason}`);
+    let unreadable = false;
+    const pending = await (this.store?.countRetries() ?? Promise.resolve(0)).catch(err => {
+      unreadable = true;
+      parts.push(`the retry queue could not be read: ${errorText(err)}`);
+      return 0;
+    });
     const saturated = pending >= MAX_PENDING_RETRIES;
-    const parts: string[] = [];
-    if (pending > 0) parts.push(`${pending} inbound message(s) pending retry${saturated ? ' — queue full, dropping oldest' : ''}`);
+    // Longer than a message Chatwoot refuses is tried: it is away, or takes nothing with these settings.
+    const stuck = this.store?.waitingRetries().some(
+      e => Date.now() - e.enqueuedAt > RETRY_PATIENCE_MS && this.canRelay(e.sessionId, e.destination),
+    );
+    if (pending > 0) parts.push(`${pending} message(s) pending retry${saturated ? ' (queue full, dropping oldest)' : ''}`);
     if (this.deadLetterCount > 0) {
       parts.push(`${this.deadLetterCount} dead-lettered (failed ${MAX_RETRY_ATTEMPTS} times or queued over ${RETRY_MAX_AGE_MS / 86_400_000} days)`);
     }
     // Listed last but the most serious: these never reached the queue at all, so `pending` cannot show them.
     if (this.lostCount > 0) parts.push(`${this.lostCount} LOST (could not be queued — check the plugin storage quota)`);
+    const unstored = this.store?.unstoredChats() ?? 0;
+    if (unstored > 0) parts.push(`the plugin storage is full (see PLUGIN_STORAGE_MAX_BYTES): new data of ${unstored} chat(s) is lost with the next restart`);
+    if (this.undelivered.size > 0) parts.push(`${this.undelivered.size} agent reply(s) not delivered to WhatsApp`);
     // Not unhealthy on its own: the live relay is unaffected and the operator may simply have chats the
     // engine cannot serve history for. It still has to be visible — the alternative is what this whole
     // change exists to remove, a permanent gap nobody is told about.
     if (this.backfillExhausted.size > 0) {
-      parts.push(`${this.backfillExhausted.size} chat(s) gave up on history import after ${MAX_BACKFILL_ATTEMPTS} attempts`);
+      parts.push(`${this.backfillExhausted.size} chat(s) gave up on history import`);
     }
     // Appended last and only when something is actually wrong: on a green plugin it would be stale noise.
     if (parts.length && this.lastRelayError) parts.push(`last error: ${this.lastRelayError.slice(0, 300)}`);
+    const failures = this.unusable.size + this.deadLetterCount + this.lostCount + unstored + this.undelivered.size;
     return {
-      healthy: this.deadLetterCount === 0 && this.lostCount === 0 && !saturated,
+      healthy: failures === 0 && !saturated && !stuck && !unreadable,
       message: parts.join('; ') || undefined,
     };
   }

@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `voice-transcription` |
-| **Version** | 1.3.19 |
-| **Released** | 2026-12-21 |
+| **Version** | 1.3.20 |
+| **Released** | 2026-12-24 |
 | **Status** | beta |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.5) |
 | **Keywords** | transcription, speech-to-text, stt, whisper, voice, audio, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/voice-transcription](https://github.com/rmyndharis/OpenWA-plugins/tree/main/voice-transcription) |
 <!-- END DETAILS -->
@@ -36,10 +36,11 @@
   plugin-hook budget.
 - **Bring your own STT.** Any OpenAI-compatible `/v1/audio/transcriptions` endpoint: self-hosted
   [Speaches](https://github.com/speaches-ai/speaches)/faster-whisper (free, local, decodes WhatsApp
-  OGG/Opus natively — no transcoding), or hosted Groq / OpenAI by changing one URL.
+  OGG/Opus natively, no transcoding), or hosted Groq / OpenAI with their URL, API key and model name.
 - **Status events.** Delivers `completed` (with the transcript), `failed` (STT errored, or the plugin could not
   record the note's dedup or hourly-cap entry, in which case STT is never called), or `skipped`
-  (too large / rate-limited / empty) — a consumer always knows a voice note arrived, even when it can't be read.
+  (not transcribed, for the `reason` it gives), so a consumer always knows a voice note arrived, even when it
+  can't be read.
 - **Optional in-chat delivery.** `chatDelivery` can also post the transcript into WhatsApp (`self` notes it to
   your own number; `reply` quote-replies to the sender). Off by default; webhook delivery is optional too
   (chat-only is supported).
@@ -55,25 +56,41 @@
 
 ## What it does
 
-For every inbound message whose `type` is in **Message types to transcribe** (default `voice`) and that
-carries inline audio, the plugin: applies the idempotency guard, skips the note if its audio was dropped
-over the inbound size cap or exceeds `maxSizeBytes` (checked before decoding), applies the hourly-rate
-guard, calls your STT endpoint, and — if a non-empty transcript comes back — POSTs this to your **Delivery
-webhook URL**:
+For every inbound message whose `type` is in **Message types to transcribe** (default `voice`), the plugin:
+applies the idempotency guard, skips the note if its audio is missing or exceeds `maxSizeBytes` (checked
+before decoding), waits for its turn (four notes are transcribed at a time, over all sessions), applies the
+hourly-rate guard, calls your STT endpoint, and, if a non-empty transcript comes back, POSTs this to your
+**Delivery webhook URL**:
 
 ```json
 {
   "event": "message.transcription",
   "sessionId": "…",
   "messageId": "<waMessageId>",
-  "chatId": "…@s.whatsapp.net",
+  "chatId": "…@c.us",
   "status": "completed",
   "source": "speech-to-text",
   "untrusted": true,
   "timestamp": 1758000000,
-  "transcription": { "text": "…", "language": "es", "provider": "faster-whisper", "model": "small" }
+  "transcription": { "text": "…", "provider": "faster-whisper", "model": "Systran/faster-whisper-small" }
 }
 ```
+
+`chatId` ends in `@c.us` or `@lid` for a contact and in `@g.us` for a group. `transcription.language` is added
+when the backend returns a language; most send the text only.
+
+A `skipped` event has no `transcription` but a `reason`:
+
+| `reason` | Meaning |
+| -------- | ------- |
+| `media_unavailable` | OpenWA passed the note on without its audio: the download failed, the audio was over `MEDIA_DOWNLOAD_MAX_BYTES`, or `MEDIA_DOWNLOAD_ENABLED` is off |
+| `too_large` | The audio exceeds `maxSizeBytes` |
+| `queue_full` | 100 notes, or 64 MB of audio as base64, were already waiting or being transcribed |
+| `rate_limited` | The session has used up `maxPerHour` |
+| `empty` | The backend heard no words |
+
+A `failed` event has the error as its `reason`, for example
+`STT request failed: HTTP 404 (unknown model or wrong base URL)`.
 
 Correlate it to the original voice note by `messageId` (it arrives shortly **after** `message.received`,
 out of order — do not assume ordering).
@@ -89,9 +106,11 @@ delivered to the webhook and to `self`, but never quote-replied (see `chatDelive
    OpenAI-compatible API and transcribes OGG/Opus directly:
    ```bash
    docker run -d --name speaches -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu
+   # Speaches answers 404 for a model it has not downloaded
+   curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
    ```
    Preload/keep a small model warm for low latency. Or use hosted Groq (`https://api.groq.com/openai`,
-   model `whisper-large-v3-turbo`) / OpenAI with an API key.
+   model `whisper-large-v3-turbo`) or OpenAI (`https://api.openai.com`, model `whisper-1`) with an API key.
 2. **Allow the hosts.** Any **https** URL you set as **STT base URL** or **Delivery webhook URL** is
    allowed automatically — the manifest declares both as `net.allowConfigHosts`, so the host admits
    whatever you configure without you having to edit and re-package the plugin. The manifest also ships
@@ -115,7 +134,7 @@ curl -X POST http://localhost:2785/api/plugins/install \
 # Configure (per session, or '*' for all)
 curl -X PUT http://localhost:2785/api/plugins/voice-transcription/config \
   -H "X-API-Key: $OPENWA_API_KEY" -H 'Content-Type: application/json' \
-  -d '{ "config": { "sttBaseUrl": "http://127.0.0.1:8000", "model": "small", "deliveryWebhookUrl": "http://127.0.0.1:5678/webhook/transcript" } }'
+  -d '{ "config": { "sttBaseUrl": "http://127.0.0.1:8000", "model": "Systran/faster-whisper-small", "deliveryWebhookUrl": "http://127.0.0.1:5678/webhook/transcript" } }'
 
 # Enable
 curl -X POST http://localhost:2785/api/plugins/voice-transcription/enable \
@@ -128,36 +147,41 @@ curl -X POST http://localhost:2785/api/plugins/voice-transcription/enable \
 | --- | -------- | ------- | ----------- |
 | `sttBaseUrl` | yes | — | OpenAI-compatible STT base URL (`/v1/audio/transcriptions` is appended). An https host is allowed automatically; localhost also needs `SSRF_ALLOWED_HOSTS`. |
 | `sttApiKey` | no | — | Bearer key for hosted STT (Groq/OpenAI). Stored redacted. |
-| `model` | no | `small` | Whisper model name. |
-| `language` | no | _(auto)_ | BCP-47 hint; blank = auto-detect. |
+| `model` | no | `Systran/faster-whisper-small` | Model name as your backend knows it: `Systran/faster-whisper-small` on Speaches (download it there first, see [Setup](#setup)), `whisper-large-v3-turbo` on Groq, `whisper-1` on OpenAI. The default was `small` before 1.3.20, and an update keeps the stored value: change it if your notes fail with HTTP 404. |
+| `language` | no | _(auto)_ | ISO 639-1 code such as `es`; a region behind it (`pt-BR`) is left out. Blank = auto-detect. |
 | `provider` | no | `faster-whisper` | Label recorded in the delivered event. |
 | `timeoutMs` | no | `20000` | STT request timeout (max 25000, below the host's 30000 per-capability ceiling). |
 | `enabledMessageTypes` | no | `["voice"]` | Add `audio` to also transcribe non-PTT audio (more cost). |
 | `maxSizeBytes` | no | `16777216` | Skip audio larger than this (exact cost guard). |
-| `maxPerHour` | no | `60` | Best-effort per-session hourly transcription cap. |
+| `maxPerHour` | no | `60` | Best-effort per-session hourly transcription cap. A note that never left for the backend does not count. |
 | `deliveryWebhookUrl` | cond. | — | Endpoint receiving the `message.transcription` event. An https host is allowed automatically; a plain-http one is not, so it only works for `localhost`/`127.0.0.1` (already in `net.allow`) and also needs `SSRF_ALLOWED_HOSTS`. Optional if you only use `chatDelivery`. |
 | `deliverySecret` | no | — | Optional. HMAC-SHA256 signs the body in `X-OpenWA-Signature: sha256=<hex>` (same as core webhooks). Stored redacted. |
 | `deliveryTimeoutMs` | no | `5000` | Delivery POST timeout. |
-| `chatDelivery` | no | `off` | Also post the transcript into WhatsApp: `off` (webhook only) · `self` (note to your own number) · `reply` (quote-reply to the sender, visible to them). **In a group, `reply` posts to the whole group**, so every member reads the contents of the voice note. `reply` is skipped for a note that reached the gateway more than 5 minutes after it was sent; with no webhook such a note is not transcribed at all. |
+| `chatDelivery` | no | `off` | Also post the transcript into WhatsApp: `off` (webhook only) · `self` (note to your own number) · `reply` (quote-reply to the sender, visible to them). **In a group, `reply` posts to the whole group**, so every member reads the contents of the voice note. `reply` is skipped for a note whose turn comes more than 5 minutes after it was sent; with no webhook such a note is not transcribed at all. The same goes for a note when OpenWA has just refused every message of the session (quiet hours, daily allowance, a run of failed sends) and there is no webhook: the next one is tried 5 minutes later. |
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. Host concurrency rejections from OpenWA 0.39.2's per-plugin 8-slot `net.fetch` cap (within the global 16-slot pool) do not trip the STT circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.39.0 a plugin may have 8 `net.fetch` calls open at a time (within a global pool of 16): notes and events wait their turn, and a call the host still refuses is made again without counting against the STT circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - Requires OpenWA **≥ 0.8.0**, the release that introduced `net.allowConfigHosts`. Both `sttBaseUrl` and
   `deliveryWebhookUrl` are resolved through it, so on a 0.7.x host every call to a configured host is
   refused and neither transcription nor delivery works at all.
+- OpenWA 0.32.0 itself cannot be used: it refuses the requests a plugin makes after its hook has answered,
+  which is when this plugin transcribes. OpenWA 0.32.1, released the same day, fixed that.
 - Engine-neutral: both Baileys and whatsapp-web.js materialize the audio before the hook fires, so the
   plugin works on either.
 - A backlog delivered after a reconnect (OpenWA 0.23.6+, Baileys) counts against `maxPerHour` in the
-  hour it arrives.
+  hour it is transcribed.
 - While another plugin (for example chatwoot-adapter) holds a chat in a `human` or `closed` handover, its
   voice notes are not dispatched to this plugin and are not transcribed; from OpenWA 0.23.6 that also
   covers the same contact's other `@lid` and phone ids.
 - **Best-effort by design (no core changes).** Because a sandboxed plugin has no host-managed background
   queue, transcription runs as an un-awaited task in the worker turn: it is **at-most-once while the worker
-  is alive** and has no backpressure. The idempotency and hourly guards run one at a time per session, so an
-  engine re-fire of the same note does not call STT twice; a note without a message id is not deduplicated.
+  is alive**, and a note that waits or is being transcribed when the plugin stops (a gateway restart, an
+  update, disabling it) is lost. Four notes are transcribed at a time, over all sessions, and up to 100 are
+  held (at most 64 MB of audio as base64); one over that is `skipped` with `queue_full`. The idempotency and
+  hourly guards run one at a time per session, so an engine re-fire of the same note does not call STT twice;
+  a note without a message id is not deduplicated.
   For exactly-once, structured-event delivery, a future core `message.transcription` event would be the
   upgrade path.
 
@@ -198,9 +222,8 @@ audio nor the transcript is ever stored.
 
 - `seen:<session id>`: the WhatsApp message ids of the notes of a transcribed type (voice notes by default)
   received on that session in the last three days, at most the newest 500, each with the time it was
-  recorded, so that a redelivered note is not transcribed or delivered twice. A note is recorded before the
-  plugin checks its age, whether its audio is available, its size and the hourly cap, so a note that is then
-  skipped is recorded too. On whatsapp-web.js hosts a message id carries the sender's phone number. An id is
+  recorded, so that a redelivered note is not transcribed or delivered twice. A note that is skipped, for
+  whatever reason, is recorded too. On whatsapp-web.js hosts a message id carries the sender's phone number. An id is
   dropped three days after it was recorded, or sooner when 500 newer notes push it out, and a list left
   empty is deleted.
 - `rate:<session id>`: the hour in which a note was last sent to the speech-to-text backend and how many

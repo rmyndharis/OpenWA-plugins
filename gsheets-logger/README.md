@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `gsheets-logger` |
-| **Version** | 0.3.30 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.3.31 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
 | **Keywords** | google-sheets, logging, audit, crm, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/gsheets-logger](https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger) |
 <!-- END DETAILS -->
@@ -36,21 +36,26 @@ The installed version is also visible in the OpenWA dashboard Plugins list, via
 - **Buffered batch writes** with retain-on-failure (rows are kept and retried on a Sheets error),
   at most 500 rows or ~500K characters per append (a larger backlog drains over successive flushes),
   a 5000-row and ~4M-character cap (oldest dropped first, reported in the log, also after a failed
-  append), and persistence to plugin storage so the buffer survives restarts.
-- **Undelivered rows expire.** They carry message bodies, so rows left in storage are deleted, never
-  sent, when the plugin is enabled more than 30 days after it last wrote them (parked rows are also
-  checked hourly); the log says how many. A disabled plugin runs no code, so this check happens on the
-  next enable.
-- **Destination-safe restarts:** persisted rows carry a destination fingerprint without credentials. Rows for a previous spreadsheet or service account are parked under `buffer:undelivered` before the new destination starts; parked rows are never sent and fall under the same 30-day limit. A failed parking write preserves the backlog and blocks activation; legacy array buffers are read under the configured destination.
+  append), and persistence to plugin storage so waiting rows survive a restart and, except for those of
+  about the last minute, a crash (see [Restarts, crashes and several nodes](#restarts-crashes-and-several-nodes)).
+- **Undelivered rows expire.** They carry message bodies, so stored rows that nothing has written for
+  30 days are deleted, never sent; the log says how many. A disabled plugin runs no code, so this check
+  then happens on the next enable.
+- **Rows stay with their destination.** A row goes to the spreadsheet and service account that were
+  configured when it came in. After a change the previous spreadsheet still gets the rows that waited for
+  it. What it does not take is kept in plugin storage under the same 30-day limit, and sent if that
+  destination is configured again. A new key for the same service account is no change of destination:
+  rows that waited while the old key was refused go out with the new one. For rows that a version before
+  0.3.31 stored, start this version once with the old key and replace the key after that.
 - **Service-account auth** (JWT RS256) using only Node built-ins (`crypto` + `fetch`) — **zero runtime
   dependencies**, so the package is tiny.
 - **Formula-injection safe** — writes with `valueInputOption=RAW` and neutralizes CSV/Sheets formula
   triggers, while leaving legitimate `+`/`-` content (phone numbers) intact in free-text cells.
 - **Least privilege** — declares `net:fetch`, allowlisted to the two fixed Google hosts
   (`oauth2.googleapis.com`, `sheets.googleapis.com`) via `net.allow`; all outbound HTTP goes through the
-  host-proxied, SSRF-guarded `ctx.net.fetch`. It also declares `storage:use` for the two keys holding
-  the pending rows (`buffer`) and the parked ones (`buffer:undelivered`). It only reads hook events and writes to your sheet, never sends messages or
-  reads contacts.
+  host-proxied, SSRF-guarded `ctx.net.fetch`. It also declares `storage:use` for the rows that wait
+  (see [Stored data](#stored-data)). It only reads hook events and writes to your sheet, never sends
+  messages or reads contacts.
 - **Self-reporting version** — surfaces its own version in logs and `healthCheck`.
 
 ## What it logs
@@ -67,14 +72,21 @@ their own, it is when the plugin handled the event. Rows are appended as events 
 OpenWA 0.23.6 on Baileys a message sent while the session was disconnected is logged after it
 reconnects, below newer rows and with its original time. Sort by `timestamp` for chronological order.
 
+In a group, `chatId` is the group and `from` the member who wrote the message. In rows written by
+versions before 0.3.31 both hold the group.
+
 `message:ack` rows fill the `messageId` and `ackStatus` columns and require OpenWA ≥ v0.6.1 (older
 builds never emitted the hook).
+
+What OpenWA hands to no plugin has no row: a send it refuses before it tries, in quiet hours or over a
+sending cap, and, with `STORE_EPHEMERAL_MESSAGES=false` on the gateway, every incoming message of a chat
+with a disappearing timer. See also [Chats under human handover](#chats-under-human-handover).
 
 ## Setup
 
 The plugin signs in as a Google **service account** — no interactive login and no OAuth consent screen.
-Configure it once and it logs forever. You'll need a Google account, a Google Sheet to write to, and your
-OpenWA instance running. Budget about five minutes.
+Configure it once, and it logs until the spreadsheet is full. You'll need a Google account, a Google
+Sheet to write to, and your OpenWA instance running. Budget about five minutes.
 
 > [!IMPORTANT]
 > **Setup grants TWO separate authorizations, and confusing them is the single most common mistake.**
@@ -164,7 +176,7 @@ Send yourself a WhatsApp message, then confirm the pipeline end to end:
    ```
    If `N` grows, messages are reaching the plugin — the only step left is the write to Google.
 2. **Writes are succeeding.** A healthy flush logs nothing; a failed one logs
-   `gsheets-logger: flush failed, will retry next tick` with Google's exact reason. Tail your logs and
+   `gsheets-logger: flush failed`, when it is tried again, and Google's exact reason. Tail your logs and
    grep for the plugin:
    ```bash
    docker logs --since 5m <openwa-container> 2>&1 | grep -i gsheets
@@ -180,8 +192,11 @@ Send yourself a WhatsApp message, then confirm the pipeline end to end:
 | `403 … SERVICE_DISABLED` ("Sheets API has not been used…") | API not enabled (Step 2) | Enable it, wait 1–2 min |
 | `403 … PERMISSION_DENIED` ("The caller does not have permission") | Sheet not shared with the service account (Step 5) | Share it as **Editor** |
 | `not valid JSON` / `missing client_email/private_key` on enable | `serviceAccountJson` is partial or blank | Paste the whole JSON file |
-| Rows never appear, but there's **no** error in the logs | Wrong `spreadsheetId`, or the `sheetTab` doesn't exist | Recheck the ID and the tab name |
-| Worked before, stopped after you rotated the key | Config still holds the old (deleted) key | Paste the new JSON, then disable → enable |
+| `404 … Requested entity was not found` | Wrong `spreadsheetId` | Recheck the ID |
+| `400 … Unable to parse range` | The tab named in `sheetTab` doesn't exist | Recheck the tab name |
+| `… above the limit of … cells` | The spreadsheet is full: Google limits the cells of one spreadsheet, empty ones included | Copy old rows to another spreadsheet and delete them here; the waiting rows are then sent. After a change of `spreadsheetId` they would stay with the full one |
+| Rows never appear, but there's **no** error in the logs | The plugin does not run for the session, or `LOG_LEVEL` hides the error | Check **Run for** on the plugin's **Sessions** tab, and the health endpoint, which names the last failure |
+| Worked before, stopped after you rotated the key | Config still holds the old (deleted) key | Paste the new JSON and save; the rows that waited are sent with it |
 
 ## Install
 
@@ -191,9 +206,11 @@ node package.mjs gsheets-logger    # produces gsheets-logger.zip at the repo roo
 curl -X POST "https://your-openwa-host/api/plugins/install" \
   -H "X-API-Key: <ADMIN_API_KEY>" -F "file=@gsheets-logger.zip"
 
+# The key file is JSON itself, so it goes in as one escaped string: put what
+# `jq -Rs . service-account.json` prints in place of "<KEY>", quotes included.
 curl -X PUT "https://your-openwa-host/api/plugins/gsheets-logger/config" \
   -H "X-API-Key: <ADMIN_API_KEY>" -H "Content-Type: application/json" \
-  -d '{ "config": { "spreadsheetId": "<ID>", "serviceAccountJson": "<paste JSON>", "sheetTab": "Logs" } }'
+  -d '{ "config": { "spreadsheetId": "<ID>", "serviceAccountJson": "<KEY>", "sheetTab": "Logs" } }'
 
 curl -X POST "https://your-openwa-host/api/plugins/gsheets-logger/enable" \
   -H "X-API-Key: <ADMIN_API_KEY>"
@@ -210,13 +227,13 @@ and upload it in the dashboard **Plugins → Install**.
 | `spreadsheetId` | yes | — | Spreadsheet ID from its URL |
 | `sheetTab` | no | `Logs` | Target tab name |
 | `flushIntervalSec` | no | `5` | Seconds between flushes |
-| `flushBatchSize` | no | `20` | Flush early once this many rows are buffered; paused while a flush is failing, so retries keep to `flushIntervalSec` |
+| `flushBatchSize` | no | `20` | Flush early once this many rows are buffered; paused while a flush is failing, so retries keep to `flushIntervalSec`, or to the longer pause after an append without an answer |
 
 The target tab must exist, **with a header row of your choosing** — the plugin appends data rows only.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. On a spreadsheet or credential change, undelivered rows are parked before switching clients. If parking fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. On OpenWA 0.34.0+ (Baileys), every emitted event is still recorded unfiltered (including `hdCopyOf` copies), and a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. When the spreadsheet or the service account changes, rows the previous one did not take are stored for it before the new one is used. If that store fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. Every event is recorded unfiltered, also the copies WhatsApp delivers of a photo or video in HD, in another encoding or in the original quality (`hdCopyOf`, set for HD on Baileys from OpenWA 0.34.0 and for every kind on both engines from 0.41.3): each copy has a row of its own, and no column marks it. On OpenWA 0.34.0+ a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
 
 External plugins run **sandboxed in a worker thread** (since OpenWA **v0.6.0**). Requires OpenWA
 **≥ 0.7.0** — all outbound HTTP (OAuth token + Sheets append) goes through the host-proxied,
@@ -228,9 +245,11 @@ capabilities are version-dependent:
   an empty string, matching what the whatsapp-web.js engine has always logged, except that a message sharing
   several contacts logged an empty `body` there until OpenWA 0.31.0 and now logs their vCards, newline-joined.
   A poll logs `type` as `poll` and a contact card as `contact`; shared events log as `unknown`.
-- **Business replies log as `text` from OpenWA ≥ 0.23.6 on the Baileys engine.** A button, template or
-  list reply logs `type` `text` with the tapped label (for a list, the row title) in `body`. Older hosts
-  log all three as `unknown` (a list reply with an empty `body`).
+- **Business replies log as `text` from OpenWA ≥ 0.23.6 on the Baileys engine and ≥ 0.23.7 on
+  whatsapp-web.js.** A button, template or list reply logs `type` `text` with the tapped label (for a
+  list, the row title) in `body`. Older hosts log all three as `unknown` (on Baileys, a list reply with
+  an empty `body`). The answer to a native-flow prompt logs as `unknown` on whatsapp-web.js up to
+  OpenWA 0.41.4, with its text in `body`.
 - **Orders and product cards log as `order` and `product` from OpenWA ≥ 0.23.5** on both engines, where
   they logged as `unknown` before. On Baileys, `body` now carries the order note (else its title) or the
   product card text (else the product title) instead of an empty string. A share of the whole catalog
@@ -250,9 +269,24 @@ capabilities are version-dependent:
 - **Live config updates** (a `PUT …/config` reaching the running plugin) and **graceful-shutdown buffer
   flush** arrived with the sandbox lifecycle follow-ups (#430) in OpenWA **v0.6.2**, below this plugin's
   declared floor, so every supported host has them. A non-graceful exit (SIGKILL, OOM) still bypasses
-  `onDisable`, so rows buffered since the last **successful** flush are lost: at most `flushIntervalSec` worth
-  while flushes succeed, but every row held back while the Sheets API refuses appends (the 403 of a missing
-  share, for one), because the buffer is persisted only after an append lands, on disable and when parking.
+  `onDisable`; see the next section.
+
+### Restarts, crashes and several nodes
+
+- **After a restart** the rows that were waiting are sent within seconds.
+- **After a crash** they are taken up again about three minutes after the plugin is enabled, not at once,
+  and stand below newer rows: the plugin first makes sure that no other node is still working on them. The
+  same goes for a stop that OpenWA cut short because Google did not answer. Waiting rows are stored once a
+  minute, so a crash loses at most those of about the last minute.
+- **Several OpenWA nodes** can share one storage from OpenWA 0.38.0 (`MAIN_DATABASE_TYPE=postgres`). Each
+  keeps its own waiting rows, and one that keeps running takes over those of a node that is gone, within
+  about six minutes.
+- **A row can be in the sheet twice.** Rows whose append got no answer may have been written, and are sent
+  again; the log says `its rows may be in the sheet`, and the next try waits one minute, then twice as
+  long each time, up to ten. The same happens when OpenWA is killed right after an append, and when two
+  nodes that start in the same second both take up the rows that were left behind, which a slow storage
+  makes possible. A copy is the same in every column; `messageId`, `event` and `ackStatus` are enough to
+  find it.
 
 ### Chats under human handover
 
@@ -290,7 +324,8 @@ single quote (`'`) when they start with a formula trigger:
   string-building an exfiltration needs, `!` for a sheet reference.
 
 Every cell is also capped at 50 000 characters (Google Sheets' per-cell limit), so a single oversized
-message can't fail an append batch and stall logging.
+message can't fail an append batch and stall logging. For the same reason half a surrogate pair and a NUL
+character, which only a crafted message holds, are written as `�`.
 
 The service-account JSON is marked `secret` in the config schema, so OpenWA masks it on read.
 
@@ -299,16 +334,19 @@ The service-account JSON is marked `secret` in the config schema, so OpenWA mask
 Rows wait in plugin storage only until they reach the sheet. Each row holds what the sheet receives:
 chat id, sender and recipient ids, the sender's display name, the message body and its message id.
 
-- `buffer`: rows not yet appended, with a fingerprint of their destination (a hash, no credentials) and
-  the time they were stored. Rewritten after each successful append and on disable; deleted once empty.
-  At most 5000 rows and about 4M characters, oldest dropped first.
-- `buffer:undelivered`: rows that were still pending when the spreadsheet or the service account
-  changed, parked so they never reach the new sheet. They are never sent; they stay in the plugin's
-  storage directory on the server for an operator who wants to recover them. The same caps apply.
+- `buffer:run:<id>`: rows not yet appended, with a fingerprint of their destination (a hash, no
+  credentials) and the time they were stored. Rewritten once a minute while rows wait, after each
+  successful append and on disable; deleted once empty. At most 5000 rows and about 4M characters, oldest
+  dropped first. The plugin uses a new id each time it is enabled and each time the spreadsheet or the
+  service account changes, and takes over what earlier ids left for the configured destination.
+- `buffer`: the same, as versions before 0.3.31 stored it. It is taken over in the same way.
+- `buffer:undelivered`: rows that versions before 0.3.31 parked when the spreadsheet or the service
+  account changed. They are never sent; they stay in the plugin's storage for an operator who wants to
+  recover them.
 
-Each key records when the plugin last wrote it. When the plugin is enabled more than 30 days after that,
-the rows in that key are deleted, never sent. Parked rows are also checked hourly while the plugin runs,
-since nothing writes that key again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
+Each key records when it was last written. Rows in a key that nothing has written for more than 30 days
+are deleted, never sent; the plugin checks this when it is enabled and while it runs. From OpenWA 0.11.0,
+uninstalling the plugin deletes all of it.
 
 ## Changelog
 

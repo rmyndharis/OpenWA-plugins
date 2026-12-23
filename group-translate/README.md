@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `group-translate` |
-| **Version** | 1.3.28 |
-| **Released** | 2026-12-21 |
+| **Version** | 1.3.29 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.5) |
 | **Keywords** | translation, libretranslate, i18n, groups, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/group-translate](https://github.com/rmyndharis/OpenWA-plugins/tree/main/group-translate) |
 <!-- END DETAILS -->
@@ -31,26 +31,41 @@
   `/tr setlang`), then posts a combined reply translating a message into the other languages in the group.
 - **In-chat control** — manage everything with `/tr` commands; no dashboard round-trip for day-to-day use.
 - **Admin-gated** — state-changing commands require a group admin (resolved via `ctx.engine.getGroupInfo`).
-  Authors that arrive under WhatsApp's `@lid` privacy id are resolved to their phone identity, so an
-  admin is recognized whichever dialect the host delivers. Disabled until an admin runs `/tr on`.
+  Authors that arrive under WhatsApp's `@lid` privacy id are resolved to their phone identity, so an admin
+  is recognized in either form (see [Security](#security)). Disabled until an admin runs `/tr on`.
 - **Resilient backend** — a per-call timeout plus a circuit breaker back off a slow or flaky LibreTranslate
-  instance instead of stalling the chat.
+  instance instead of stalling the chat. A translation that has waited for more than a minute is dropped, and
+  `/tr` commands never wait behind translations.
+- **Only words are translated**: links, emoji, numbers and signs are left alone, and a mention is translated
+  with the member's display name, since a plugin cannot tag anyone.
 - **Guarded outbound HTTP** — all calls go through the host's SSRF-guarded `ctx.net.fetch`; the backend host
   must be allow-listed (see **Security**). The API key is stored as a redacted secret.
 
 ## Commands
 
-Default prefix `/tr` (configurable). `/tr help` is open to anyone; every other command is admin-only.
+Default prefix `/tr` (configurable). `/tr help` is open to anyone; every other command needs a group
+admin or a member an admin gave control to, and `grant` and `revoke` an admin.
 
 | Command | Who | Effect |
 | ------- | --- | ------ |
 | `/tr help` | anyone | Show the command list (answered at most once a minute per group) |
-| `/tr status` | admin | Show whether translation is on + per-participant languages |
-| `/tr on` · `/tr off` | admin | Enable / disable translation in this group |
-| `/tr setlang <code> [@user]` | admin | Pin a language (e.g. `/tr setlang id @member`) |
-| `/tr auto [@user]` | admin | Go back to auto-learning a participant's language |
-| `/tr ignore` · `/tr unignore [@user]` | admin | Skip / resume translating a participant |
+| `/tr status` | admin, delegate | Show whether translation is on, whether LibreTranslate answers, and each member's language |
+| `/tr on` · `/tr off` | admin, delegate | Enable / disable translation in this group |
+| `/tr setlang <code> [@user]` | admin, delegate | Pin a language (e.g. `/tr setlang id @member`) |
+| `/tr auto [@user]` | admin, delegate | Go back to auto-learning a participant's language |
+| `/tr ignore` · `/tr unignore [@user]` | admin, delegate | Skip / resume translating a participant |
 | `/tr grant` · `/tr revoke [@user]` | admin | Delegate / remove control to a non-admin participant |
+
+- **Send commands from another phone.** What is typed on the linked number itself is never read as a command.
+- Name a member by @mention, by phone number with the country code (spaces and dashes are fine), or with `me`.
+  A number nobody in the group has is refused.
+- Status and confirmations name members by display name and the last four digits of their id, because not
+  everyone in a group may see its numbers.
+- `/translate` works in place of the prefix, whatever `commandPrefix` is set to.
+- **Two numbers in one group**, on one gateway or on two, leave each other's posts alone, but each of them
+  translates every message, and `/tr on` reaches both. To have one of them translate, give the other its own
+  `commandPrefix` (a per-session override on one gateway) and switch translation on with `/tr on`, not with
+  `/translate on`, which still reaches both.
 
 ## Setup
 
@@ -69,7 +84,8 @@ Default prefix `/tr` (configurable). `/tr help` is open to anyone; every other c
    `libretranslateUrl` *is* a loopback address, so out of the box the plugin cannot reach its backend
    until this is done (see [Security](#security)).
 3. Have OpenWA **≥ 0.8.0** running with a logged-in WhatsApp session for the group(s) you want to translate.
-4. Install and enable the plugin (see [Install](#install)), then have a group admin run `/tr on`.
+4. Install and enable the plugin (see [Install](#install)), then have a group admin run `/tr on` from their
+   own phone. If the linked number is the group's only admin, make somebody else an admin first.
    Enabling the plugin is silent: it says nothing in any group until someone addresses it with a
    `/tr` command. It never translates until an admin has run `/tr on` in that specific group, and it
    never introduces itself unless you turn on `announceInGroups` — which posts into *every* group the
@@ -101,7 +117,7 @@ Then, in the group, an admin runs `/tr on`. Or install the packaged `.zip` from
 | --- | -------- | ------- | ----------- |
 | `libretranslateUrl` | yes | `http://localhost:7001` | Base URL of your LibreTranslate instance. Loopback on any port works as shipped; any other host is admitted over **https** only. A loopback/private address **also** requires `SSRF_ALLOWED_HOSTS` on the gateway (see [Security](#security)) |
 | `libretranslateApiKey` | no | — | Secret API key, if your instance requires one (redacted on read) |
-| `timeoutMs` | no | `4000` | Per-request timeout for each detect or translate call. Translation runs outside the host hook budget, so this bounds how long a slow backend delays the reply |
+| `timeoutMs` | no | `4000` | Timeout for each detect or translate call. Translation runs outside the host hook budget; the messages of a group are translated one after another, and one that has waited for more than a minute is dropped |
 | `commandPrefix` | no | `/tr` | The in-chat command prefix |
 | `minLength` | no | `2` | Minimum message length to translate |
 | `maxLength` | no | `2000` | Maximum message length to translate |
@@ -110,13 +126,16 @@ Then, in the group, an admin runs `/tr on`. Or install the packaged `.zip` from
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video is neither translated twice nor double-counted for language learning. Host concurrency rejections from OpenWA 0.39.2's per-plugin 8-slot `net.fetch` cap (within the global 16-slot pool) do not trip the LibreTranslate circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A copy of a photo or video that was already handed over (`hdCopyOf`: HD copies on Baileys from OpenWA 0.34.0, every kind of copy on both engines from 0.41.3) is skipped, so a caption is neither translated twice nor counted twice for language learning. From OpenWA 0.39.0 a plugin may have 8 `net.fetch` calls open at a time (within a global pool of 16): further calls wait their turn, and one the host still refuses is made again without counting against the LibreTranslate circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, the release that introduced `net.allowConfigHosts`. Outbound HTTP itself
 uses the v0.7 `ctx.net.fetch` capability, but on a 0.7.x host only the shipped loopback entries are
 reachable, so any other `libretranslateUrl` is refused and nothing is translated. Declares
 `messages:send`, `engine:read` (for admin checks), `net:fetch`, and `storage:use` (each group's
 settings and its members' languages and display names, see **Stored data** under Security).
+
+OpenWA 0.32.0 itself cannot be used: it refuses the requests a plugin makes after its hook has answered, which
+is when this plugin translates. OpenWA 0.32.1, released the same day, fixed that.
 
 A message whose id the engine could not read (whatsapp-web.js after WhatsApp Web renames the field) is
 translated and posted unquoted, since there is nothing to quote.
@@ -185,13 +204,16 @@ failures. A **public** LibreTranslate host passes (2) unconditionally and needs 
 The API key travels only in the request body to the allow-listed host and is stored as a redacted secret.
 Commands that change group state are admin-gated via `ctx.engine.getGroupInfo`. When WhatsApp delivers the
 author under its `@lid` privacy id, the plugin resolves that to the author's phone identity through
-`ctx.engine.getContactById` before comparing — resolution widens *recognition*, never permission: an
-author who resolves to someone outside the admin and delegated-controller lists is still refused. If
-WhatsApp does not return the group's admin list, nobody counts as an admin for that command (delegated
+`ctx.engine.canonicalChatId` and `ctx.engine.getContactById` before comparing. Resolution widens
+*recognition*, never permission: an author who resolves to someone outside the admin and
+delegated-controller lists is still refused. Where the group lists an admin by phone number and OpenWA
+cannot tell that it belongs to the author's privacy id, the command is refused too; another admin can then
+hand over control with `/tr grant @member`. A group's creator counts as admin only while the group lists
+them as one. If WhatsApp does not return the group's admin list, nobody counts as an admin for that command (delegated
 controllers still do), and `denyReply` decides whether the sender is told. A `/tr` command is claimed
 as soon as it is recognized, so no other plugin answers it even when the lookup is slow. Translations run
-off the hook path, and the per-call timeout (clamped to 500-25000 ms) and circuit breaker keep a slow
-backend from piling up requests.
+off the hook path, and the per-call timeout (clamped to 500-25000 ms), the circuit breaker and the limit of
+a minute on waiting translations keep a slow backend from piling up requests.
 
 ### Stored data
 
@@ -199,13 +221,14 @@ For each group the plugin keeps one `group:<session id>:<group id>` record: its 
 of members an admin gave control with `/tr grant` (kept until `/tr revoke`), and, for every member who
 wrote a translatable message there (or was named in a command), the member's WhatsApp id, the language
 learned or set for them, and their
-WhatsApp display name, which helps recognize a member whose id arrives in another form. A member's
+WhatsApp display name, which names them in `/tr status` and in place of a mention, and helps recognize a
+member whose id arrives in another form. A member's
 learned entry is deleted after 90 days in which they wrote no message the plugin translates (a forward,
 or a message it skips such as a very short one, does not count); their language is learned again from
 their next one. A member who only reads therefore stops receiving translations into their language 90
 days after they last wrote, unless an admin pins it with `/tr setlang`. A setting someone made with a
 command (`/tr setlang`, `/tr ignore`, `/tr grant`) is kept until it is changed or the plugin is
-uninstalled, display name included, even for a group the account has left, so an ignored member is never
+uninstalled, display name included, even for a group the account has left, so an ignored member is not
 translated again by accident. The expiry is checked whenever the group's state is saved,
 when the plugin is enabled and hourly while it runs. Message text is never stored. From OpenWA 0.11.0,
 uninstalling the plugin deletes all of it.

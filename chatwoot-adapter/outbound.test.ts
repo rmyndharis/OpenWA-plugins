@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { handleOutbound, type OutboundDeps } from './outbound.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import { MappingStore } from './mapping-store.ts';
+import { hostMappings } from './fixtures/host-mappings.ts';
 import type { WebhookRequest, PluginStorage, PluginMappingsCapability, HandoverState } from '../types/openwa';
 
 function req(body: unknown): WebhookRequest {
@@ -74,6 +75,8 @@ function deps(
     store: {
       hasSeen: async () => false,
       markSeen: async () => {},
+      owner: async () => ({ sessionId: 'sess', chatId: 'c@wa' }),
+      linkedChats: async () => [],
       getByConversation: async () => ({ sessionId: 'sess', chatId: 'c@wa' }),
       getByChat: async () => link,
       patch: async (_s: string, _c: string, p: Record<string, unknown>) => {
@@ -82,7 +85,10 @@ function deps(
       ...over.store,
     },
     inboxId: 7,
+    wait: async () => {},
     log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
   } as unknown as OutboundDeps;
   return { sent, handovers, getState: () => currentState, getLink: () => link, deps: d };
 }
@@ -110,8 +116,8 @@ test('a delivery the host could not verify neither sends nor changes handover', 
 });
 
 test('a scoped webhook cannot send or change handover through another session legacy mapping', async () => {
-  const store = new MappingStore(fakeStorage(), fakeMappings);
-  await store.link('sessA', 'alice@wa', 'instA', { conversationId: 55, contactId: 1, sourceId: 'a' });
+  const store = new MappingStore(fakeStorage(), hostMappings());
+  await store.link('sessA', 'alice@wa', 'sessA', { conversationId: 55, contactId: 1, sourceId: 'a' });
   const { deps: d, sent, handovers } = deps();
   d.store = store;
   await handleOutbound(d, reqScoped('sessB', {
@@ -187,18 +193,67 @@ test('an unresolvable quote target still delivers the reply, unquoted', async ()
   assert.deepEqual(sent, [{ sessionId: 'sess', chatId: 'c@wa', type: 'text', text: 'still answers' }]);
 });
 
-test('relays an outbound audio attachment as a WhatsApp voice note (#607)', async () => {
+for (const [name, type] of [['a.ogg', 'voice'], ['a.OGA?x=1', 'voice'], ['a.opus', 'voice'], ['recording.mp3', 'audio'], ['a.m4a', 'audio'], ['ogg', 'audio']]) {
+  test(`relays an audio attachment "${name}" as ${type === 'voice' ? 'a voice note' : 'an audio file, which plays, not as a voice note, which would not'}`, async () => {
+    const { deps: d, sent } = deps();
+    await handleOutbound(
+      d,
+      req({
+        event: 'message_created', message_type: 'outgoing', private: false, id: 8, inbox: { id: 7 }, conversation: { id: 55 },
+        attachments: [{ id: 1, file_type: 'audio', data_url: `https://chat.acme.com/blob/${name}` }],
+      }),
+    );
+    assert.deepEqual(sent, [{ sessionId: 'sess', chatId: 'c@wa', type, mediaUrl: `https://chat.acme.com/blob/${name}` }]);
+  });
+}
+
+test('the text of a reply with an audio attachment goes out as its own message first, with the quote', async () => {
   const { deps: d, sent } = deps();
   await handleOutbound(
     d,
     req({
-      event: 'message_created', message_type: 'outgoing', private: false, id: 8, inbox: { id: 7 }, conversation: { id: 55 },
-      attachments: [{ id: 1, file_type: 'audio', data_url: 'https://chat.acme.com/blob/a.ogg' }],
+      event: 'message_created', message_type: 'outgoing', private: false, id: 8, content: 'We are next to the station', inbox: { id: 7 }, conversation: { id: 55 },
+      content_attributes: { in_reply_to_external_id: 'WA_Q' },
+      attachments: [{ id: 1, file_type: 'audio', data_url: 'https://chat.acme.com/blob/a.mp3' }],
     }),
   );
   assert.deepEqual(sent, [
-    { sessionId: 'sess', chatId: 'c@wa', type: 'voice', mediaUrl: 'https://chat.acme.com/blob/a.ogg', text: undefined },
+    { sessionId: 'sess', chatId: 'c@wa', type: 'text', text: 'We are next to the station', replyTo: 'WA_Q' },
+    { sessionId: 'sess', chatId: 'c@wa', type: 'audio', mediaUrl: 'https://chat.acme.com/blob/a.mp3' },
   ]);
+});
+
+test('the formatting of the Chatwoot editor arrives as WhatsApp formatting, in a text and in a caption', async () => {
+  const { deps: d, sent } = deps();
+  const content = 'Hello Rina, \\\nyour order is **ready**, please come *today*';
+  const wanted = 'Hello Rina, \nyour order is *ready*, please come _today_';
+  const reply = { event: 'message_created', message_type: 'outgoing', private: false, content, inbox: { id: 7 }, conversation: { id: 55 } };
+  await handleOutbound(d, req({ ...reply, id: 8 }));
+  await handleOutbound(d, req({ ...reply, id: 9, attachments: [{ id: 1, file_type: 'image', data_url: 'https://chat.acme.com/blob/x.jpg' }] }));
+  assert.deepEqual(sent.map(s => s.text), [wanted, wanted]);
+});
+
+test('a picture the engine cannot decode goes out as a file, with its caption', async () => {
+  const { deps: d, sent } = deps();
+  const send = d.conversations.send;
+  d.conversations = {
+    send: async env => {
+      if (env.type === 'image' && env.mediaUrl?.endsWith('.bmp')) {
+        throw new Error('The picture could not be read as an image (SVG is not accepted): Input buffer contains unsupported image format');
+      }
+      if (env.type === 'image') throw new Error('Session is not connected.');
+      return send(env);
+    },
+  };
+  const picture = (id: number, file: string) =>
+    req({
+      event: 'message_created', message_type: 'outgoing', private: false, id, content: 'the plan', inbox: { id: 7 }, conversation: { id: 55 },
+      attachments: [{ id: 1, file_type: 'image', data_url: `https://chat.acme.com/blob/${file}` }],
+    });
+  await handleOutbound(d, picture(8, 'plan.bmp'));
+  assert.deepEqual(sent, [{ sessionId: 'sess', chatId: 'c@wa', type: 'file', mediaUrl: 'https://chat.acme.com/blob/plan.bmp', text: 'the plan' }]);
+  await assert.rejects(handleOutbound(d, picture(9, 'plan.jpg')), /not connected/);
+  assert.equal(sent.length, 1);
 });
 
 test('relays an outbound image attachment with its caption (#607)', async () => {
@@ -293,12 +348,21 @@ test('golden: a captured Chatwoot message_created drives exactly one conversatio
   assert.equal(sent[0].text, 'Hi! How can I help you today?');
 });
 
+test('the ingress route names the conversation of a message, so the host orders replies per conversation', () => {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { ingress: Array<{ conversationId?: { jsonPointer?: string } }> };
+  const pointer = manifest.ingress[0].conversationId?.jsonPointer ?? '';
+  const at = (doc: unknown) => pointer.split('/').slice(1).reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], doc);
+  assert.equal(at(JSON.parse(readFileSync(join(dir, 'fixtures/message_created.json'), 'utf8'))), 55);
+});
+
 test('cross-tenant: two accounts sharing conversation id 55 route to the correct WA chat, no dedup cross-drop', async () => {
-  const store = new MappingStore(fakeStorage(), fakeMappings);
-  await store.link('sessA', 'alice@wa', 'instA', { conversationId: 55, contactId: 1, sourceId: 'a' });
-  await store.link('sessB', 'bob@wa', 'instB', { conversationId: 55, contactId: 2, sourceId: 'b' });
+  const shared = new MappingStore(fakeStorage(), fakeMappings);
+  const [storeA, storeB] = [1, 2].map(accountId => shared.forDestination({ baseUrl: 'https://chat.example.com', accountId, inboxId: 7 }));
+  await storeA.link('sessA', 'alice@wa', 'instA', { conversationId: 55, contactId: 1, sourceId: 'a' });
+  await storeB.link('sessB', 'bob@wa', 'instB', { conversationId: 55, contactId: 2, sourceId: 'b' });
   const sent: Array<{ sessionId?: string; chatId?: string; text?: string }> = [];
-  const d = {
+  const depsFor = (store: MappingStore) => ({
     lock: new KeyedAsyncLock(),
     conversations: { send: async (e: { sessionId?: string; chatId?: string; text?: string }) => void sent.push(e) },
     handover: { set: async () => {} },
@@ -306,14 +370,34 @@ test('cross-tenant: two accounts sharing conversation id 55 route to the correct
     store,
     inboxId: 7,
     log: () => {},
-  } as unknown as OutboundDeps;
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
+  }) as unknown as OutboundDeps;
   const evt = (content: string) => ({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content, inbox: { id: 7 }, conversation: { id: 55 } });
-  await handleOutbound(d, reqScoped('sessA', evt('for alice')));
-  await handleOutbound(d, reqScoped('sessB', evt('for bob'))); // same conversation id 55 AND same message id 5
+  await handleOutbound(depsFor(storeA), reqScoped('sessA', evt('for alice')));
+  await handleOutbound(depsFor(storeB), reqScoped('sessB', evt('for bob'))); // same conversation id 55 AND same message id 5
   assert.deepEqual(sent, [
     { sessionId: 'sessA', chatId: 'alice@wa', type: 'text', text: 'for alice' },
     { sessionId: 'sessB', chatId: 'bob@wa', type: 'text', text: 'for bob' },
   ]);
+});
+
+test('a reply whose link cannot be read fails, so the host delivers it again', async () => {
+  // Up to OpenWA 0.41.3 a failed read answers null, which looked like a conversation nobody linked: answered
+  // with a 200, the reply was gone while Chatwoot showed it sent.
+  const inner = fakeStorage();
+  let failing = false;
+  const storage: PluginStorage = { ...inner, get: async <T>(k: string) => (failing ? null : inner.get<T>(k)) };
+  const store = new MappingStore(storage, fakeMappings);
+  await store.link('sess', 'c@wa', 'inst', { conversationId: 55, contactId: 1, sourceId: 'a' });
+  const { deps: d, sent } = deps();
+  d.store = store;
+  const body = { event: 'message_created', message_type: 'outgoing', private: false, id: 9, content: 'hi', inbox: { id: 7 }, conversation: { id: 55 } };
+  failing = true;
+  await assert.rejects(handleOutbound(d, reqScoped('sess', body)));
+  failing = false;
+  await handleOutbound(d, reqScoped('sess', body));
+  assert.deepEqual(sent.map(e => e.text), ['hi']);
 });
 
 test('a transient send failure does not poison dedup: the retry re-sends the reply', async () => {
@@ -334,6 +418,8 @@ test('a transient send failure does not poison dedup: the retry re-sends the rep
     store,
     inboxId: 7,
     log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
   } as unknown as OutboundDeps;
   const body = { event: 'message_created', message_type: 'outgoing', private: false, id: 9, content: 'hi', inbox: { id: 7 }, conversation: { id: 55 } };
   await assert.rejects(handleOutbound(d, reqScoped('sess', body))); // first attempt throws → surfaces for retry
@@ -354,19 +440,20 @@ test('marks the WA send id as seen (scoped by the WA session) so message:sent do
     store: {
       hasSeen: async () => false,
       markSeen: async (kind: string, id: string, scope?: string) => void marks.push([kind, id, scope]),
-      // The WA session that owns this chat (target.sessionId) differs from the delivery scope on purpose.
-      getByConversation: async () => ({ sessionId: 'sessX', chatId: 'c@wa' }),
+      owner: async () => ({ sessionId: 'sess', chatId: 'c@wa' }),
     },
     inboxId: 7,
     log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
   } as unknown as OutboundDeps;
   await handleOutbound(
     d,
     req({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'reply', inbox: { id: 7 }, conversation: { id: 55 } }),
   );
   assert.ok(
-    marks.some(([k, id, scope]) => k === 'wa' && id === 'WA_9' && scope === 'sessX'),
-    `expected a wa:WA_9 marker scoped by the WA session sessX, got ${JSON.stringify(marks)}`,
+    marks.some(([k, id, scope]) => k === 'wa' && id === 'WA_9' && scope === 'sess'),
+    `expected a wa:WA_9 marker scoped by the WA session, got ${JSON.stringify(marks)}`,
   );
 });
 
@@ -385,16 +472,18 @@ test('relay canonicalizes the WA chat id (via engine.canonicalChatId) so its loc
     store: {
       hasSeen: async () => false,
       markSeen: async () => {},
-      getByConversation: async () => ({ sessionId: 'sessX', chatId: '628@lid' }),
+      owner: async () => ({ sessionId: 'sess', chatId: '628@lid' }),
     },
     inboxId: 7,
     log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
   } as unknown as OutboundDeps;
   await handleOutbound(
     d,
     req({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'r', inbox: { id: 7 }, conversation: { id: 55 } }),
   );
-  assert.deepEqual(calls, [['sessX', '628@lid']]); // canonicalized with the target's session + raw chatId, before locking
+  assert.deepEqual(calls, [['sess', '628@lid']]); // canonicalized with the target's session + raw chatId, before locking
 });
 
 test('handover guards a non-object changed_attributes element (no throw / retry loop)', async () => {
@@ -424,46 +513,60 @@ test('every attachment of a multi-attachment agent reply reaches WhatsApp', asyn
   // The caption rides the first only: repeating it would post the agent's text once per file.
   assert.deepEqual(sent, [
     { sessionId: 'sess', chatId: 'c@wa', type: 'image', mediaUrl: 'https://chat.acme.com/blob/a.jpg', text: 'here are both' },
-    { sessionId: 'sess', chatId: 'c@wa', type: 'file', mediaUrl: 'https://chat.acme.com/blob/b.pdf', text: undefined },
+    { sessionId: 'sess', chatId: 'c@wa', type: 'file', mediaUrl: 'https://chat.acme.com/blob/b.pdf' },
   ]);
 });
 
-test('a mid-reply send failure still leaves the attachments that landed echo-guarded', async () => {
-  // The echo guard is claimed per send, not after the whole reply. Without that, a reply whose second
-  // attachment fails would leave the first one sent but unguarded: the retry re-sends it (the
-  // documented duplicate-over-loss posture) AND its first copy's message:sent would be mirrored back
-  // into Chatwoot as a fresh message.
-  const marks: string[] = [];
-  const { deps: d, sent } = deps({
-    store: { markSeen: async (kind: string, id: string) => void marks.push(`${kind}:${id}`) },
-  });
-  let calls = 0;
-  (d as unknown as { conversations: unknown }).conversations = {
-    send: async (env: Record<string, unknown>) => {
-      calls++;
-      if (calls === 2) throw new Error('engine refused');
-      sent.push(env as never);
-      return { messageId: `WA${calls}` };
+test('when one of several attachments fails, the retry sends that one and does not repeat the others', async () => {
+  const store = new MappingStore(fakeStorage(), fakeMappings);
+  await store.link('sess', 'c@wa', 'inst', { conversationId: 55, contactId: 1, sourceId: 's' });
+  const { deps: d } = deps();
+  d.store = store;
+  const sent: string[] = [];
+  let refused = false;
+  d.conversations = {
+    send: async env => {
+      if (env.mediaUrl?.endsWith('b.jpg') && !refused) {
+        refused = true;
+        throw new Error('Session is not connected.');
+      }
+      sent.push(String(env.mediaUrl).slice(-5));
+      return { messageId: `WA${sent.length}` };
     },
   };
+  const delivery = req({
+    event: 'message_created', message_type: 'outgoing', private: false, id: 31, inbox: { id: 7 },
+    conversation: { id: 55 },
+    attachments: ['a', 'b', 'c'].map((n, i) => ({ id: i, file_type: 'image', data_url: `https://chat.acme.com/blob/${n}.jpg` })),
+  });
+  await assert.rejects(handleOutbound(d, delivery), /not connected/);
+  assert.deepEqual(sent, ['a.jpg']);
+  assert.equal(await store.hasSeen('wa', 'WA1', 'sess'), true, 'the attachment that went out is not mirrored back');
+  await handleOutbound(d, delivery);
+  assert.deepEqual(sent, ['a.jpg', 'b.jpg', 'c.jpg']);
+  await handleOutbound(d, delivery);
+  assert.equal(sent.length, 3, 'a complete reply is not sent again');
+});
 
-  await assert.rejects(() =>
-    handleOutbound(
-      d,
-      req({
-        event: 'message_created', message_type: 'outgoing', private: false, id: 31, inbox: { id: 7 },
-        conversation: { id: 55 },
-        attachments: [
-          { id: 1, file_type: 'image', data_url: 'https://chat.acme.com/blob/a.jpg' },
-          { id: 2, file_type: 'image', data_url: 'https://chat.acme.com/blob/b.jpg' },
-        ],
-      }),
-    ));
-
-  assert.equal(sent.length, 1, 'only the first attachment went out');
-  assert.ok(marks.includes('wa:WA1'), `the first send must still be echo-guarded, saw ${JSON.stringify(marks)}`);
-  // The Chatwoot-side marker must NOT be written: the reply did not complete, so the retry must run.
-  assert.equal(marks.some((m) => m.startsWith('cw:')), false, JSON.stringify(marks));
+test('replies of one conversation keep their order when looking up the chat takes longer for the first', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => (release = resolve));
+  let lookups = 0;
+  const { deps: d, sent } = deps({
+    store: {
+      owner: async () => {
+        if (++lookups === 1) await slow;
+        return { sessionId: 'sess', chatId: 'c@wa' };
+      },
+    },
+  });
+  const say = (id: number, content: string) =>
+    handleOutbound(d, req({ event: 'message_created', message_type: 'outgoing', private: false, id, content, inbox: { id: 7 }, conversation: { id: 55 } }));
+  const both = [say(1, 'first'), say(2, 'second')];
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  release();
+  await Promise.all(both);
+  assert.deepEqual(sent.map(s => s.text), ['first', 'second']);
 });
 
 
@@ -843,6 +946,8 @@ test('wildcard sessionId="*" ingress delivery resolves mapped conversation like 
     store,
     inboxId: 7,
     log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {}, hasAgent: async () => false }), sessions: () => [],
   } as unknown as OutboundDeps;
 
   await handleOutbound(
@@ -1127,4 +1232,190 @@ test('a failed record write does not fail an applied handover event', async () =
   assert.deepEqual(r, { status: 200 });
   assert.equal(getState(), 'human');
   assert.deepEqual(logs, ['handover record write failed']);
+});
+
+// A reply in a chat with a real link, the status requests it leads to, and a WhatsApp that fails as told.
+async function replyTo(fail: () => string | null) {
+  const store = new MappingStore(fakeStorage(), fakeMappings);
+  await store.link('sess', '62811@c.us', 'inst', { conversationId: 55, contactId: 1, sourceId: 's' });
+  const { deps: d } = deps();
+  const statuses: unknown[][] = [];
+  const outcomes: unknown[][] = [];
+  const sent: string[] = [];
+  Object.assign(d, {
+    store,
+    conversations: {
+      send: async (env: { text?: string }) => {
+        const error = fail();
+        if (error) throw new Error(error);
+        sent.push(String(env.text));
+        return { messageId: `WA${sent.length}` };
+      },
+    },
+    clientFor: (sessionId: string) => ({ setMessageStatus: async (...args: unknown[]) => void statuses.push([sessionId, ...args]), hasAgent: async () => false }),
+    sessions: () => [],
+    onReply: (id: string, err?: unknown) => {
+      const last = outcomes.filter(o => o[0] === id).at(-1);
+      outcomes.push([id, err instanceof Error]);
+      return last?.[1] === true;
+    },
+  });
+  const deliver = async (over: Record<string, unknown> = {}) => {
+    const result = await handleOutbound(d, req({
+      event: 'message_created', message_type: 'outgoing', private: false, id: 31, content: 'Yes, until eight.', inbox: { id: 7 }, conversation: { id: 55 }, ...over,
+    })).then(r => r.status, (err: Error) => err.message);
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    return result;
+  };
+  return { d, statuses, outcomes, sent, deliver };
+}
+
+test('a reply the gateway refuses is shown as failed in Chatwoot, and as sent once a repeated delivery gets through', async () => {
+  let error: string | null = 'Sends are paused during quiet hours (22:00 to 07:00 Asia/Jakarta)';
+  const { statuses, outcomes, sent, deliver } = await replyTo(() => error);
+  assert.match(String(await deliver()), /quiet hours/, 'the delivery fails, so the host repeats it');
+  assert.deepEqual(statuses, [['sess', 55, '31', 'failed', 'Sends are paused during quiet hours (22:00 to 07:00 Asia/Jakarta)']]);
+  error = 'WhatsApp reports recipient 6281234567890@c.us is not registered';
+  await deliver();
+  assert.deepEqual(statuses[1], ['sess', 55, '31', 'failed', 'WhatsApp reports recipient ***7890@c.us is not registered']);
+  error = null;
+  assert.equal(await deliver(), 200);
+  assert.deepEqual(statuses.slice(2), [['sess', 55, '31', 'sent', undefined]]);
+  assert.deepEqual(outcomes, [['31', true], ['31', true], ['31', false]]);
+  assert.equal(sent.length, 1);
+});
+
+const offer = [{ file_type: 'file', data_url: 'https://chat.acme.com/rails/active_storage/blobs/redirect/x/offer.pdf' }];
+
+test('a file is asked for once Chatwoot has had time to store it, and again while it is not there', async () => {
+  // Chatwoot's own storage answers 404 for a file it does not have yet, and S3 403 when nobody may list the bucket.
+  for (const missing of ['Media fetch failed with status 404', 'Media fetch failed with status 403']) {
+    const steps: string[] = [];
+    let tries = 0;
+    const { d, sent, statuses, deliver } = await replyTo(() => { steps.push('send'); return ++tries < 3 ? missing : null; });
+    d.wait = async ms => void steps.push(`${ms} ms`);
+    assert.equal(await deliver({ attachments: offer }), 200);
+    assert.deepEqual(steps, ['2000 ms', 'send', '2000 ms', 'send', '2000 ms', 'send']);
+    assert.deepEqual([sent, statuses], [['Yes, until eight.'], []]);
+    steps.length = 0;
+    await deliver({ id: 32 });
+    await deliver({ attachments: offer }); // delivered again
+    assert.deepEqual(steps, ['send'], 'a text and a reply that is sent wait for no file');
+  }
+});
+
+test('a reply with an attachment the gateway cannot fetch is shown as failed in Chatwoot', async () => {
+  for (const [error, tries] of [['Media fetch failed with status 404', 4], ['Media fetch failed with status 500', 1]] as const) {
+    let sends = 0;
+    const { statuses, deliver } = await replyTo(() => { sends++; return error; });
+    assert.equal(await deliver({ attachments: offer }), error);
+    assert.deepEqual([sends, statuses], [tries, [['sess', 55, '31', 'failed', error]]]);
+  }
+});
+
+test('a failed reply is shown, and taken back, also when the storage takes no marker for it', async () => {
+  let error: string | null = 'Session is not connected.';
+  const { d, statuses, deliver } = await replyTo(() => error);
+  Object.assign(d.store, { markSeen: async () => { throw new Error('Plugin chatwoot-adapter storage quota exceeded: ...'); } });
+  await deliver();
+  error = null;
+  assert.equal(await deliver(), 200);
+  assert.deepEqual(statuses.map(s => s[3]), ['failed', 'sent']);
+});
+
+test('a reply that was sent at once needs no status, and one that may have gone out is not shown as failed', async () => {
+  let error: string | null = null;
+  const { statuses, outcomes, deliver } = await replyTo(() => error);
+  await deliver();
+  error = "capability 'conversation.send' timed out after 120000ms";
+  await deliver({ id: 32 });
+  assert.deepEqual(statuses, []);
+  assert.deepEqual(outcomes, [['31', false], ['32', true]]);
+});
+
+test('a status Chatwoot does not take changes nothing about the delivery', async () => {
+  let error: string | null = 'Session is not connected.';
+  const { d, sent, deliver } = await replyTo(() => error);
+  let asked = 0;
+  d.clientFor = () => ({ setMessageStatus: async () => { asked++; throw new Error('Chatwoot PATCH -> 403'); }, hasAgent: async () => false, sourceIds: async () => [] });
+  assert.equal(await deliver(), 'Session is not connected.');
+  error = null;
+  assert.equal(await deliver(), 200);
+  assert.equal(sent.length, 1);
+  assert.equal(asked, 2);
+});
+
+test('"Retry" on a failed message in Chatwoot sends it, once', async () => {
+  let error: string | null = 'Session is not connected.';
+  const { sent, deliver } = await replyTo(() => error);
+  await deliver();
+  error = null;
+  const update = (content_attributes: Record<string, unknown>, id = 31) => deliver({ event: 'message_updated', id, content_attributes });
+  await update({ external_error: 'Session is not connected.' }); // the adapter's own status request
+  await update({}, 32); // a message that never failed
+  assert.deepEqual(sent, []);
+  await update({});
+  await update({});
+  assert.deepEqual(sent, ['Yes, until eight.']);
+});
+
+test('a failed reply the agent deletes is not sent by a repeated delivery, and leaves the health', async () => {
+  let error: string | null = 'Session is not connected.';
+  const { sent, statuses, outcomes, deliver } = await replyTo(() => error);
+  await deliver();
+  error = null;
+  await deliver({ event: 'message_updated', content: 'This message was deleted', content_attributes: { deleted: true } });
+  assert.equal(await deliver(), 200);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(statuses.map(s => s[3]), ['failed']);
+  assert.deepEqual(outcomes, [['31', true], ['31', false], ['31', false]], 'also when it failed after the agent deleted it');
+  await deliver({ id: 32 });
+  assert.equal(sent.length, 1);
+});
+
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+test('"Retry" sends a reply that never reached the adapter, because OpenWA was down when it was written', async () => {
+  const { sent, deliver } = await replyTo(() => null);
+  // Chatwoot clears the status and the content attributes one after the other, so two updates arrive.
+  const retry = (over: Record<string, unknown> = {}) => deliver({ event: 'message_updated', content_attributes: {}, created_at: ago(2), ...over });
+  await Promise.all([retry(), retry()]);
+  assert.deepEqual(sent, ['Yes, until eight.']);
+  await retry({ id: 32, created_at: Math.floor(Date.now() / 1000) - 60 });
+  assert.equal(sent.length, 2, 'a time in seconds counts as well');
+  await retry({ id: 33, created_at: ago(25) });
+  await retry({ id: 34, created_at: undefined });
+  await retry({ id: 35, content_attributes: { external_error: 'Net::ReadTimeout' } });
+  await retry({ id: 36, private: true });
+  await retry({ id: 37, source_id: '3EB0C767D26A8B2F4A11' });
+  assert.equal(sent.length, 2, 'old, unknown, failed, private and mirrored messages stay where they are');
+});
+
+test('an update of a reply does not send it a second time, whenever it arrives', async () => {
+  let release: () => void = () => undefined;
+  const { d, sent, deliver } = await replyTo(() => null);
+  const send = d.conversations.send;
+  d.conversations.send = async env => { await new Promise<void>(resolve => (release = resolve)); return send(env); };
+  const update = (id: number) => deliver({ event: 'message_updated', id, content_attributes: {}, created_at: ago(0) });
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+  const during = [deliver({ created_at: ago(0) }), update(31)]; // while the reply is being sent
+  await settle();
+  release();
+  await Promise.all(during);
+  await update(31); // after it
+  const before = [update(32), deliver({ id: 32, created_at: ago(0) })]; // ahead of the reply's own event
+  await settle();
+  release();
+  await Promise.all(before);
+  assert.deepEqual(sent, ['Yes, until eight.', 'Yes, until eight.']);
+});
+
+test('a reply that took longer than Chatwoot waits is shown as sent, whatever Chatwoot made of the wait', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { d, statuses, deliver } = await replyTo(() => null);
+  const send = d.conversations.send;
+  d.conversations.send = env => { t.mock.timers.tick(8_000); return send(env); };
+  assert.equal(await deliver(), 200);
+  assert.deepEqual(statuses, [['sess', 55, '31', 'sent', undefined]]);
 });

@@ -16,7 +16,7 @@ describe('reply.formatter', () => {
   });
 
   test('buildHelpText lists key commands with the active prefix', () => {
-    const help = buildHelpText('/tr');
+    const help = buildHelpText('/tr', false);
     assert.ok(help.includes('/tr on'));
     assert.ok(help.includes('/tr setlang'));
   });
@@ -30,7 +30,7 @@ describe('reply.formatter', () => {
       delegatedControllers: [],
       announced: true,
     };
-    const out = formatStatus(state, true);
+    const out = formatStatus(state, true, []);
     assert.ok(/active/i.test(out));
     assert.ok(out.includes('en'));
   });

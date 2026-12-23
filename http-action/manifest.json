@@ -1,7 +1,7 @@
 {
   "id": "http-action",
   "name": "HTTP Action Bot",
-  "version": "0.2.30",
+  "version": "0.2.31",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Triggers safe REST API requests from WhatsApp commands and renders JSON responses back to chat.",
@@ -18,7 +18,7 @@
     "openwa"
   ],
   "status": "stable",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "minOpenWAVersion": "0.8.0",
   "sdkVersion": "1",
   "provides": [
@@ -42,7 +42,8 @@
     "*"
   ],
   "hooks": [
-    "message:received"
+    "message:received",
+    "session:ready"
   ],
   "configSchema": {
     "type": "object",
@@ -51,7 +52,7 @@
         "type": "string",
         "title": "Base URL",
         "required": true,
-        "description": "HTTPS origin, e.g. https://erp.example.com. Its host is auto-added to the outbound allowlist (allowConfigHosts). Must be non-empty — without it every fetch is silently gated to a no-op."
+        "description": "HTTPS origin, e.g. https://erp.example.com. Its host is auto-added to the outbound allowlist (allowConfigHosts). Must be set: the plugin does not start without it."
       },
       "authType": {
         "type": "string",
@@ -107,7 +108,7 @@
       "config": {
         "baseUrl": {
           "title": "URL base",
-          "description": "Origen HTTPS, p. ej., https://erp.example.com. Su host se añade automáticamente a la lista de hosts permitidos de salida (allowConfigHosts). No puede estar vacío: sin él, todas las solicitudes se bloquean en silencio y no hacen nada."
+          "description": "Origen HTTPS, p. ej., https://erp.example.com. Su host se añade automáticamente a la lista de hosts permitidos de salida (allowConfigHosts). No puede estar vacío: sin él, este plugin no se inicia."
         },
         "authType": {
           "title": "Tipo de autenticación"
@@ -141,7 +142,7 @@
       "config": {
         "baseUrl": {
           "title": "URL de base",
-          "description": "Origine HTTPS, par exemple https://erp.example.com. Son hôte est ajouté automatiquement à la liste des hôtes autorisés en sortie (allowConfigHosts). Ne doit pas être vide : sans cette valeur, chaque requête devient silencieusement une opération sans effet."
+          "description": "Origine HTTPS, par exemple https://erp.example.com. Son hôte est ajouté automatiquement à la liste des hôtes autorisés en sortie (allowConfigHosts). Ne doit pas être vide : sans cette valeur, ce plugin ne démarre pas."
         },
         "authType": {
           "title": "Type d'authentification"
@@ -175,7 +176,7 @@
       "config": {
         "baseUrl": {
           "title": "URL di base",
-          "description": "Origine HTTPS, ad es. https://erp.example.com. Il suo host viene aggiunto automaticamente all'elenco degli host consentiti in uscita (allowConfigHosts). Il campo non può essere vuoto: senza questo valore ogni richiesta diventa silenziosamente un'operazione nulla."
+          "description": "Origine HTTPS, ad es. https://erp.example.com. Il suo host viene aggiunto automaticamente all'elenco degli host consentiti in uscita (allowConfigHosts). Il campo non può essere vuoto: senza questo valore il plugin non si avvia."
         },
         "authType": {
           "title": "Tipo di autenticazione"
@@ -209,7 +210,7 @@
       "config": {
         "baseUrl": {
           "title": "الرابط الأساسي",
-          "description": "أصل HTTPS، مثل https://erp.example.com. يُضاف مضيفه تلقائياً إلى قائمة السماح للطلبات الصادرة (allowConfigHosts). يجب ألا يكون فارغاً؛ فبدونه تُحجَب كل عملية جلب بصمت وتتحول إلى عملية لا تفعل شيئاً."
+          "description": "أصل HTTPS، مثل https://erp.example.com. يُضاف مضيفه تلقائياً إلى قائمة السماح للطلبات الصادرة (allowConfigHosts). يجب ألا يكون فارغاً؛ فبدونه لا يبدأ تشغيل الإضافة."
         },
         "authType": {
           "title": "نوع المصادقة"
@@ -243,7 +244,7 @@
       "config": {
         "baseUrl": {
           "title": "כתובת בסיס",
-          "description": "כתובת מקור HTTPS, לדוגמה https://erp.example.com. המארח שלה נוסף אוטומטית לרשימת ההיתרים לבקשות יוצאות (allowConfigHosts). השדה חייב להכיל ערך: בלעדיו כל בקשה נחסמת בשקט והופכת לפעולה שאינה עושה דבר."
+          "description": "כתובת מקור HTTPS, לדוגמה https://erp.example.com. המארח שלה נוסף אוטומטית לרשימת ההיתרים לבקשות יוצאות (allowConfigHosts). השדה חייב להכיל ערך: בלעדיו התוסף אינו מופעל."
         },
         "authType": {
           "title": "סוג אימות"
@@ -277,7 +278,7 @@
       "config": {
         "baseUrl": {
           "title": "బేస్ URL",
-          "description": "HTTPS ఆరిజిన్ (ఉదా. https://erp.example.com). దీని హోస్ట్ ఆటోమేటిక్‌గా అవుట్‌బౌండ్ అనుమతి జాబితాలో (allowConfigHosts) చేరుతుంది. ఇది ఖాళీగా ఉండకూడదు; అది లేకుంటే ప్రతి fetch నిశ్శబ్దంగా నిలిపివేయబడి ఏమీ చేయదు (no-op)."
+          "description": "HTTPS ఆరిజిన్ (ఉదా. https://erp.example.com). దీని హోస్ట్ ఆటోమేటిక్‌గా అవుట్‌బౌండ్ అనుమతి జాబితాలో (allowConfigHosts) చేరుతుంది. ఇది ఖాళీగా ఉండకూడదు; అది లేకుంటే ప్లగిన్ ప్రారంభం కాదు."
         },
         "authType": {
           "title": "ప్రామాణీకరణ రకం"
@@ -311,7 +312,7 @@
       "config": {
         "baseUrl": {
           "title": "基础 URL",
-          "description": "HTTPS 源地址，例如 https://erp.example.com。其主机会自动加入出站允许列表（allowConfigHosts）。不能为空：否则每次请求都会被静默拦截，成为空操作。"
+          "description": "HTTPS 源地址，例如 https://erp.example.com。其主机会自动加入出站允许列表（allowConfigHosts）。不能为空：否则插件无法启动。"
         },
         "authType": {
           "title": "认证类型"
@@ -345,7 +346,7 @@
       "config": {
         "baseUrl": {
           "title": "基礎 URL",
-          "description": "HTTPS 來源網址，例如 https://erp.example.com。其主機會自動加入出站允許清單（allowConfigHosts）。不可留空：否則每次請求都會被靜默攔截，變成空操作。"
+          "description": "HTTPS 來源網址，例如 https://erp.example.com。其主機會自動加入出站允許清單（allowConfigHosts）。不可留空：否則插件無法啟動。"
         },
         "authType": {
           "title": "認證類型"
@@ -379,7 +380,7 @@
       "config": {
         "baseUrl": {
           "title": "बेस URL",
-          "description": "HTTPS ओरिजिन (जैसे https://erp.example.com)। इसका होस्ट अपने-आप आउटबाउंड अनुमति-सूची (allowConfigHosts) में जुड़ जाता है। यह खाली नहीं होना चाहिए; इसके बिना हर fetch चुपचाप रोक दिया जाता है और कुछ नहीं करता (no-op)।"
+          "description": "HTTPS ओरिजिन (जैसे https://erp.example.com)। इसका होस्ट अपने-आप आउटबाउंड अनुमति-सूची (allowConfigHosts) में जुड़ जाता है। यह खाली नहीं होना चाहिए; इसके बिना प्लगइन शुरू नहीं होता।"
         },
         "authType": {
           "title": "प्रमाणीकरण प्रकार"
@@ -413,7 +414,7 @@
       "config": {
         "baseUrl": {
           "title": "Basis-URL",
-          "description": "HTTPS-Ursprung, z. B. https://erp.example.com. Der zugehörige Host wird automatisch zur Zulassungsliste für ausgehende Verbindungen (allowConfigHosts) hinzugefügt. Darf nicht leer sein: Ohne diesen Wert wird jeder Abruf stillschweigend unterbunden und bewirkt nichts."
+          "description": "HTTPS-Ursprung, z. B. https://erp.example.com. Der zugehörige Host wird automatisch zur Zulassungsliste für ausgehende Verbindungen (allowConfigHosts) hinzugefügt. Darf nicht leer sein: Ohne diesen Wert startet das Plugin nicht."
         },
         "authType": {
           "title": "Authentifizierungstyp"
@@ -447,7 +448,7 @@
       "config": {
         "baseUrl": {
           "title": "Temel URL adresi",
-          "description": "HTTPS adresi (origin), örneğin https://erp.example.com. Bu adresin sunucusu giden bağlantı izin listesine (allowConfigHosts) otomatik olarak eklenir. Boş bırakılmamalıdır: bu değer olmadan her istek sessizce engellenir ve hiçbir şey yapmaz."
+          "description": "HTTPS adresi (origin), örneğin https://erp.example.com. Bu adresin sunucusu giden bağlantı izin listesine (allowConfigHosts) otomatik olarak eklenir. Boş bırakılmamalıdır: bu değer olmadan eklenti başlamaz."
         },
         "authType": {
           "title": "Kimlik doğrulama türü"
@@ -481,7 +482,7 @@
       "config": {
         "baseUrl": {
           "title": "URL base",
-          "description": "Origem HTTPS, ex.: https://erp.example.com. O host dessa origem é adicionado automaticamente à lista de hosts de saída permitidos (allowConfigHosts). Não pode ficar vazia: sem ela, toda requisição é bloqueada silenciosamente e não faz nada."
+          "description": "Origem HTTPS, ex.: https://erp.example.com. O host dessa origem é adicionado automaticamente à lista de hosts de saída permitidos (allowConfigHosts). Não pode ficar vazia: sem ela, este plugin não inicia."
         },
         "authType": {
           "title": "Tipo de autenticação"
@@ -515,7 +516,7 @@
       "config": {
         "baseUrl": {
           "title": "기본 URL",
-          "description": "HTTPS 원본 주소입니다. 예: https://erp.example.com. 해당 호스트는 아웃바운드 허용 목록(allowConfigHosts)에 자동으로 추가됩니다. 반드시 입력해야 합니다. 비어 있으면 모든 요청이 아무 알림 없이 차단되어 아무 동작도 하지 않습니다."
+          "description": "HTTPS 원본 주소입니다. 예: https://erp.example.com. 해당 호스트는 아웃바운드 허용 목록(allowConfigHosts)에 자동으로 추가됩니다. 반드시 입력해야 합니다. 비어 있으면 플러그인이 시작되지 않습니다."
         },
         "authType": {
           "title": "인증 유형"
@@ -549,7 +550,7 @@
       "config": {
         "baseUrl": {
           "title": "URL dasar",
-          "description": "Asal HTTPS, misalnya https://erp.example.com. Host-nya otomatis ditambahkan ke daftar host keluar yang diizinkan (allowConfigHosts). Wajib diisi; tanpa nilai ini, setiap permintaan diam-diam ditahan sehingga tidak melakukan apa pun."
+          "description": "Asal HTTPS, misalnya https://erp.example.com. Host-nya otomatis ditambahkan ke daftar host keluar yang diizinkan (allowConfigHosts). Wajib diisi; tanpa nilai ini, plugin tidak dapat dijalankan."
         },
         "authType": {
           "title": "Jenis autentikasi"

@@ -10,7 +10,8 @@ const MAX_COOLDOWN_ENTRIES = 5000;
  */
 export function allowCooldown(map: Map<string, number>, key: string, nowMs: number, cooldownMs: number): boolean {
   const last = map.get(key);
-  if (last !== undefined && nowMs - last < cooldownMs) return false;
+  // A `last` later than now comes from a clock that was set back since: the cooldown counts as over.
+  if (last !== undefined && nowMs >= last && nowMs - last < cooldownMs) return false;
   map.delete(key); // re-insert so iteration order tracks recency (LRU by touch)
   map.set(key, nowMs);
   if (map.size > MAX_COOLDOWN_ENTRIES) {

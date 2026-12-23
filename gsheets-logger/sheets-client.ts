@@ -10,11 +10,16 @@ export interface ServiceAccount {
 // there is NO working res.json()/res.text() — the body comes back as a UTF-8 string in `res.body`.
 export type NetFetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array },
+  init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number },
 ) => Promise<{ ok: boolean; status: number; body: string }>;
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+// A large sheet can take long to answer. The host ends every call of a plugin after 30 s.
+const APPEND_TIMEOUT_MS = 29_000;
+
+/** An append without an answer. Google may have written its rows, and appending them again writes them twice. */
+export class NoAnswerError extends Error {}
 
 function b64url(input: string): string {
   return Buffer.from(input).toString('base64url');
@@ -72,10 +77,15 @@ export class SheetsClient {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ values: rows }),
+      timeoutMs: APPEND_TIMEOUT_MS,
+    }).catch((err: unknown) => {
+      const text = err instanceof Error ? err.message : String(err);
+      throw /timeout| timed out after /i.test(text) ? new NoAnswerError(`Append got no answer: ${text}`) : err;
     });
     if (!res.ok) {
       if (res.status === 401) this.token = null; // force a refresh on the next attempt
-      throw new Error(`Append failed: ${res.status} ${res.body.slice(0, 300)}`);
+      const text = `Append failed: ${res.status} ${res.body.slice(0, 300)}`;
+      throw res.status === 502 || res.status === 504 ? new NoAnswerError(text) : new Error(text);
     }
   }
 }

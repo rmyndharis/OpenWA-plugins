@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chat-flow` |
-| **Version** | 1.1.29 |
-| **Released** | 2026-12-21 |
+| **Version** | 1.1.30 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
 | **Keywords** | menu, flow, interactive, auto-reply, chatbot, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chat-flow](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chat-flow) |
 <!-- END DETAILS -->
@@ -48,8 +48,10 @@
 ## Flow configuration
 
 The flow is `{ trigger, greeting, respondInGroups, options }`. `trigger` is the word that starts the flow
-(case-insensitive; empty = start on **any** message). `options` is a tree — each node has a `key` (what the
-user types, e.g. `"1"`), the reply `text`, and optional nested `options` (a submenu; omit for a leaf):
+(case-insensitive; empty = start on **any** message with text). `options` is a tree — each node has a `key` (what the
+user types, e.g. `"1"`), the reply `text`, and optional nested `options` (a submenu; omit for a leaf). A
+key matches in any case and with the digits of any script: `Ya` picks `ya`, and an Arabic or full width 1
+picks `1`. If two keys of a menu differ only in that, the exact spelling wins.
 
 ```json
 {
@@ -110,7 +112,9 @@ plugin's **Flow editor**.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. State changes are persisted before replies are queued. Delivery remains ordered per chat while the hook returns its claim without waiting for the send. A failed send is logged and does not block later queued replies. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video does not start or advance a flow twice. Pending replies are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. State changes are persisted before replies are queued. Delivery remains ordered per chat while the hook returns its claim without waiting for the send. The claim keeps other plugins from answering the same message. The gateway's own automation rules do not look at it: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption does not start or advance a flow twice. Pending replies are best-effort and may be interrupted when the worker stops.
+
+A failed reply is logged, is not sent again, and does not block later queued replies. When the gateway's error says that nothing was sent, for example because the session is not connected or because of quiet hours (OpenWA 0.41.3 and later, which refuse every send inside them), the menu goes back to the last one the contact saw, so the same choice can be typed again. After any other error the reply may have arrived, and the menu stays where it moved to.
 
 Targets OpenWA **≥ 0.7.0** — relies on per-session config resolution (`sessionScoped`), live
 `onConfigChange`, and the `configUi` sandboxed config editor. Uses only `ctx.messages.reply`,
@@ -119,9 +123,10 @@ Targets OpenWA **≥ 0.7.0** — relies on per-session config resolution (`sessi
 Shared contact cards and polls are ignored: from OpenWA 0.23.2 both carry text in the message body
 (a card its vCard, a poll its question), which would otherwise start the flow or draw an "Invalid
 option". Catalog orders and product cards are ignored the same way: from OpenWA 0.23.5 they arrive as
-`order` and `product`, on Baileys carrying the order note or product title as the body. Tapped business
-buttons and list replies still drive the menu, and a captioned image still reaches it. Forwarded messages and
-shared locations are ignored too: a forwarded text must not start the flow or draw an "Invalid option".
+`order` and `product`, on Baileys carrying the order note or product title as the body. Forwarded messages and
+shared locations are ignored too: a forwarded text must not start the flow or draw an "Invalid option". A
+captioned image or document still reaches the menu. On whatsapp-web.js a document sent without a caption has
+its file name as the body; that name is not taken for a choice.
 
 ### Per-session config
 
@@ -134,19 +139,21 @@ different menus never interfere.
 ### Known limitations
 
 - **WhatsApp `@lid` migration:** flow state is keyed by the chat id as received. If a contact migrates
-  between a `@lid` privacy id and a phone-based `@c.us` id mid-flow, the in-progress menu state is
-  orphaned and the contact restarts from the greeting on the new id. A proper fix needs a host-side
-  lid↔phone resolver; tracked upstream.
-- **Whole-catalog shares on Baileys:** from OpenWA 0.23.5 a shared catalog (rather than one product)
-  arrives as type `unknown` with the catalog title as the body, the same type a whatsapp-web.js button
-  reply carries, so it cannot be told apart and still reaches the menu: with an empty `trigger` it
-  starts the flow.
+  between a `@lid` privacy id and a phone-based `@c.us` id mid-flow, the open menu is lost: their next
+  choice draws the greeting, or no reply at all when a `trigger` is set, until they send the trigger word.
+  OpenWA can match the two ids from 0.8.7 (`ctx.engine.canonicalChatId`), but only for a plugin that may
+  read from the engine, and this one asks for no more than sending and its own storage.
+- **Messages of type `unknown`:** a tapped button or list reply arrives as `text` from OpenWA 0.23.7 and as
+  `unknown` on older gateways, so `unknown` with a text reaches the menu. On newer gateways that is a
+  shared catalog or calendar event (Baileys) or a prompt with buttons (whatsapp-web.js): with an empty
+  `trigger` it starts the flow, and in an open menu it draws an "Invalid option".
 - **Messages delivered late after a reconnect:** from OpenWA 0.23.6 a Baileys session delivers, once it
   reconnects, what WhatsApp held while it was disconnected, each message with its original send time.
   A message written more than 5 minutes before the menu it
   would answer, and delivered more than 5 minutes late, is ignored: no reply and no miss. A reply to a
   menu shown before the outage still counts if it arrives within the 15-minute expiry; after that it
-  is treated as a new message. A backlog under 5 minutes old is handled as live.
+  is treated as a new message. A backlog under 5 minutes old is handled as live. With no menu open, a
+  message of any age is answered: it starts the flow, or only the trigger word does when one is set.
 
 ## Security
 
@@ -155,7 +162,8 @@ positions expire after 15 minutes; consumed message IDs remain for three days, a
 conversation, and are stored atomically with each transition, including completion. The plugin makes no outbound network calls and declares
 only `messages:send` and `storage:use`. Storage contains menu paths, message IDs and timestamps, never
 message bodies. A stale stored path after a config edit resets without recursion. State is recorded
-before queuing a reply, so a failed delivery does not reverse the transition or retry its reply.
+before a reply is queued. Only an error that proves the reply was not sent takes the menu back to the
+last one the contact saw, and no failed reply is sent again.
 
 ### Stored data
 

@@ -83,7 +83,7 @@ test('a failed reply keeps its claim so another responder cannot also send', asy
   const ctx = makeCtx({
     config: closedNowConfig,
     registerHook: (_e, h) => { handler = h as (hook: unknown) => Promise<{ continue: boolean }>; },
-    reply: async () => { throw new Error('blocked by plugin'); },
+    reply: async () => { throw new Error('Message sending blocked by plugin'); },
   });
   const { default: AfterHours } = await import('./index.ts');
   await new AfterHours().onEnable(ctx as never);
@@ -196,7 +196,7 @@ test('a failed away reply is throttled, not retried on every message', async () 
     logger: { log() {}, debug() {}, warn() {}, error() {} },
     messages: {
       sendText: async () => ({ messageId: 'x', timestamp: 0 }),
-      reply: async () => { attempts.push('try'); throw new Error('blocked by plugin'); },
+      reply: async () => { attempts.push('try'); throw new Error('Message sending blocked by plugin'); },
     },
     registerHook: (_e: string, h: (x: unknown) => Promise<unknown>) => { handler = h; },
   } as never;
@@ -349,7 +349,7 @@ test('lowering cooldownSec mid-backoff does not release the retry storm', async 
   }
 });
 
-test('a channel or broadcast post never draws an away reply', async (t) => {
+test('a channel post, a broadcast and WhatsApp\'s own assistant never draw an away reply', async (t) => {
   // A `@newsletter` post arrives flagged as a non-group chat, so the group gate lets it through and the
   // plugin replied into a channel the account merely follows: a send that always fails, one per post,
   // after consuming that chat's cooldown slot.
@@ -372,7 +372,7 @@ test('a channel or broadcast post never draws an away reply', async (t) => {
       data: { id: `m-${chatId}`, chatId, body: 'hello', fromMe: false, isGroup: false },
     });
 
-  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast']) {
+  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast', '867051314767696@bot', '13135550002@c.us']) {
     assert.deepEqual(await fire(chatId), { continue: true }, `${chatId} must not be claimed`);
   }
   assert.deepEqual(replies, [], 'nothing may be sent into a channel or broadcast chat');
@@ -489,4 +489,94 @@ test('an HD dual-upload copy (hdCopyOf) draws no away reply even with cooldownSe
   } finally {
     mock.timers.reset();
   }
+});
+
+// One enabled plugin with the send and the error log in the test's hands. `fire` returns once the reply has settled.
+async function away(config: Record<string, unknown>, reply: () => Promise<{ messageId: string; timestamp: number }>) {
+  let handler: ((hook: unknown) => Promise<{ continue: boolean }>) | undefined;
+  const errors: string[] = [];
+  const ctx = makeCtx({ config, reply, registerHook: (_e, h) => { handler = h as typeof handler; } });
+  ctx.logger.error = (...line: unknown[]) => { errors.push(line.join(' ')); };
+  const { default: AfterHours } = await import('./index.ts');
+  await new AfterHours().onEnable(ctx as never);
+  const fire = async (data: Record<string, unknown> = {}) => {
+    const result = await handler!({
+      source: 'Engine', sessionId: 's1', timestamp: new Date(),
+      data: { id: 'm1', chatId: '628990000002@c.us', body: 'halo', type: 'text', fromMe: false, isGroup: false, ...data },
+    });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return result;
+  };
+  return { fire, errors };
+}
+
+test('a failed away message is sent again only when the error says that nothing was sent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const attemptsFor = async (failure: string) => {
+    let attempts = 0;
+    const { fire } = await away(closedNowConfig, async () => { attempts++; throw new Error(failure); });
+    await fire();
+    t.mock.timers.tick(61_000); // past the 60 s failure backoff, far inside cooldownSec
+    await fire();
+    return attempts;
+  };
+  // OpenWA v0.41.3, both engines: the message may have reached WhatsApp before each of these.
+  for (const failure of [
+    'the engine returned no message for this send, so it may not have been delivered',
+    'WhatsApp Web rejected the operation: Error: Evaluation failed (build 2.3000)',
+    "Runtime.callFunctionOn timed out. Increase the 'protocolTimeout' setting",
+    'Timed Out',
+    "capability 'messages.reply' timed out after 120000ms",
+  ]) {
+    assert.equal(await attemptsFor(failure), 1, failure);
+  }
+  for (const failure of [
+    'Sends are paused during quiet hours (22:00-7:00 UTC)',
+    'Session is not connected. The WhatsApp client is not ready.',
+    'Message sending blocked by plugin',
+  ]) {
+    assert.equal(await attemptsFor(failure), 2, failure);
+  }
+});
+
+test('a clock that was set back ends the cooldown and the backoff', async (t) => {
+  for (const failure of [undefined, 'Session is not connected. The WhatsApp client is not ready.']) {
+    t.mock.timers.enable({ apis: ['Date'], now: 8 * HOUR * 1000 });
+    let attempts = 0;
+    const { fire } = await away(closedNowConfig, async () => {
+      attempts++;
+      if (failure) throw new Error(failure);
+      return { messageId: 'x', timestamp: 0 };
+    });
+    await fire();
+    await fire();
+    assert.equal(attempts, 1, 'inside the cooldown or the backoff');
+    t.mock.timers.setTime(6 * HOUR * 1000);
+    await fire();
+    assert.equal(attempts, 2, `two hours back after ${failure ?? 'a delivered reply'}`);
+    t.mock.timers.reset();
+  }
+});
+
+test('an event nobody wrote draws no away reply', async (t) => {
+  // What the Baileys mapper makes of a changed chat setting or a call log entry: type 'unknown', an empty body.
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let sent = 0;
+  const { fire } = await away({ ...closedNowConfig, cooldownSec: 0 }, async () => { sent++; return { messageId: 'x', timestamp: 0 }; });
+  assert.deepEqual(await fire({ type: 'unknown', body: '' }), { continue: true });
+  assert.equal(sent, 0);
+  assert.deepEqual(await fire({ type: 'unknown', body: 'Spring catalog' }), { continue: false }, 'a text is answered');
+  assert.deepEqual(await fire({ type: 'unknown', body: '', media: { mimetype: 'video/mp4' } }), { continue: false }, 'so is a file');
+  assert.equal(sent, 2);
+});
+
+test('the log line of a failed reply holds no phone number', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { fire, errors } = await away(closedNowConfig, async () => {
+    throw new Error('Message false_628990000002@c.us_3EB0AAAA not found in chat 628990000002@c.us');
+  });
+  await fire();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /not found in chat \*\*\*0002@c\.us/);
+  assert.doesNotMatch(errors[0], /62899/);
 });

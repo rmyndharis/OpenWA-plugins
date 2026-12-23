@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginStorage, PluginMappingsCapability, IncomingMessage } from '../types/openwa';
+import { hostMappings } from './fixtures/host-mappings.ts';
 import { MappingStore, SEEN_MAX_PER_SHARD, SEEN_SHARDS, SEEN_TTL_MS, shardOf } from './mapping-store.ts';
 
 // The store shards on `${scope}:${kind}:${id}`, so this finds a second message id that lands in the same
@@ -33,6 +34,8 @@ function fakeMappings(sink: unknown[] = []): PluginMappingsCapability {
     getByProvider: async () => null,
   };
 }
+const accountA = { baseUrl: 'https://chat.example.com', accountId: 1, inboxId: 7 };
+const accountB = { ...accountA, accountId: 2 };
 
 test('link writes forward + a session-scoped reverse and mirrors ctx.mappings.upsert', async () => {
   const upserts: unknown[] = [];
@@ -46,12 +49,13 @@ test('link writes forward + a session-scoped reverse and mirrors ctx.mappings.up
 });
 
 test('two tenants sharing a conversationId are isolated when looked up with their own session', async () => {
-  const store = new MappingStore(fakeStorage(), fakeMappings());
+  const store = new MappingStore(fakeStorage(), hostMappings());
+  const [a, b] = [store.forDestination(accountA), store.forDestination(accountB)];
   // Both Chatwoot accounts autoincrement to id 55; each session maps it to a different WA chat.
-  await store.link('sessA', 'alice@wa', 'instA', { conversationId: 55, contactId: 1, sourceId: 'a' });
-  await store.link('sessB', 'bob@wa', 'instB', { conversationId: 55, contactId: 2, sourceId: 'b' });
-  assert.deepEqual(await store.getByConversation(55, 'sessA'), { sessionId: 'sessA', chatId: 'alice@wa' });
-  assert.deepEqual(await store.getByConversation(55, 'sessB'), { sessionId: 'sessB', chatId: 'bob@wa' });
+  await a.link('sessA', 'alice@wa', 'sessA', { conversationId: 55, contactId: 1, sourceId: 'a' });
+  await b.link('sessB', 'bob@wa', 'sessB', { conversationId: 55, contactId: 2, sourceId: 'b' });
+  for (const scope of [undefined, 'sessA']) assert.deepEqual(await a.getByConversation(55, scope), { sessionId: 'sessA', chatId: 'alice@wa' });
+  for (const scope of [undefined, 'sessB']) assert.deepEqual(await b.getByConversation(55, scope), { sessionId: 'sessB', chatId: 'bob@wa' });
 });
 
 test('a scoped lookup never falls back to another session legacy mapping', async () => {
@@ -225,6 +229,14 @@ test('a busy bucket keeps only its newest markers, inside the TTL too', async ()
 
 // A marker written by <=0.5.7 lives in its own `seen:` key. Missing it on upgrade would re-post an inbound
 // message, and via the 'cw' marker would send a Chatwoot reply to the recipient a second time.
+test('the newest 2,000 markers that could not be stored are kept in memory', async () => {
+  const full = async () => { throw new Error('quota exceeded'); };
+  const store = new MappingStore({ ...fakeStorage(), set: full }, fakeMappings());
+  for (let i = 0; i <= 2000; i++) await assert.rejects(store.markSeen('cw', `r${i}`, 'sess', 1000), /quota/);
+  const seen = await Promise.all(['r0', 'r1', 'r2000'].map(id => store.hasSeen('cw', id, 'sess')));
+  assert.deepEqual(seen, [false, true, true]);
+});
+
 test('a pre-0.6.0 per-message marker is still honoured after the upgrade', async () => {
   const storage = fakeStorage();
   const store = new MappingStore(storage, fakeMappings());
@@ -287,15 +299,15 @@ function slowStorage(): PluginStorage {
   };
 }
 
-test('concurrent links make an unscoped conversation ambiguous', async () => {
-  const store = new MappingStore(slowStorage(), fakeMappings());
-  await Promise.all([
+test('of two sessions that link one conversation at the same moment, one gets it', async () => {
+  const store = new MappingStore(slowStorage(), hostMappings());
+  const links = await Promise.all([
     store.link('sessA', 'alice@wa', 'sessA', { conversationId: 42, contactId: 1, sourceId: 'a' }),
     store.link('sessB', 'bob@wa', 'sessB', { conversationId: 42, contactId: 2, sourceId: 'b' }),
   ]);
-  assert.equal(await store.getByConversation(42), null);
-  assert.deepEqual(await store.getByConversation(42, 'sessA'), { sessionId: 'sessA', chatId: 'alice@wa' });
-  assert.deepEqual(await store.getByConversation(42, 'sessB'), { sessionId: 'sessB', chatId: 'bob@wa' });
+  assert.deepEqual(links.map(l => l?.key ?? null), ['alice@wa', null]);
+  assert.deepEqual(await store.getByConversation(42), { sessionId: 'sessA', chatId: 'alice@wa' });
+  assert.equal(await store.getByConversation(42, 'sessB'), null);
 });
 
 test('concurrent enqueues enforce one shared retry capacity', async () => {
@@ -387,30 +399,38 @@ test('a failed prune listing does not stop pre-0.6.0 markers being honoured', as
     'the legacy marker must still be found after a prune that saw an empty listing');
 });
 
-test('two sessions sharing a conversation id resolve to their own chat', async () => {
-  // Chatwoot conversation ids are per-account autoincrement, so two accounts relayed by one gateway
-  // collide as a matter of course. The unscoped reverse key was written on every link, so the last
-  // writer won it — and a delivery resolving through it sent one customer's agent reply to another
-  // customer's number.
-  const store = new MappingStore(fakeStorage(), fakeMappings());
-  await store.link('sess-A', '628111@c.us', 'inst', { conversationId: 42, contactId: 1, sourceId: 'a' });
-  await store.link('sess-B', '628222@c.us', 'inst', { conversationId: 42, contactId: 2, sourceId: 'b' });
+test('a conversation that two sessions shared since an earlier version has one owner, whoever asks first', async () => {
+  // Up to 0.9.31 the second session was linked to the open conversation of the first, and the key a delivery without a
+  // session scope uses was marked unusable for good.
+  for (const first of ['sess-A', 'sess-B']) {
+    const storage = fakeStorage();
+    for (const [session, chatId] of [['sess-A', '628111@c.us'], ['sess-B', '628111@c.us']]) {
+      await storage.set(`conv:${session}:${chatId}`, { conversationId: 42, contactId: 1, sourceId: 'a' });
+      await storage.set(`wa:${session}:42`, { sessionId: session, chatId });
+    }
+    await storage.set('wa:42', { ambiguous: true });
+    const store = new MappingStore(storage, hostMappings());
+    const other = first === 'sess-A' ? 'sess-B' : 'sess-A';
 
-  assert.deepEqual(await store.getByConversation(42, 'sess-A'), { sessionId: 'sess-A', chatId: '628111@c.us' });
-  assert.deepEqual(await store.getByConversation(42, 'sess-B'), { sessionId: 'sess-B', chatId: '628222@c.us' });
+    assert.deepEqual(await store.getByConversation(42, first), { sessionId: first, chatId: '628111@c.us' });
+    assert.equal(await store.getByConversation(42, other), null);
+    assert.deepEqual(await store.getByConversation(42), { sessionId: first, chatId: '628111@c.us' });
+    // Also after a restart of the plugin.
+    assert.equal(await new MappingStore(storage, hostMappings()).getByConversation(42, other), null);
+  }
 });
 
-test('unlinking one session leaves another session mapping intact', async () => {
-  // The 404 recovery path unlinks by conversation id. It deleted the shared unscoped key too, so
-  // recovering tenant A silently dropped tenant B's agent replies until B's next inbound message.
-  const store = new MappingStore(fakeStorage(), fakeMappings());
-  await store.link('sess-A', '628111@c.us', 'inst', { conversationId: 42, contactId: 1, sourceId: 'a' });
-  await store.link('sess-B', '628222@c.us', 'inst', { conversationId: 42, contactId: 2, sourceId: 'b' });
+test('unlinking one account leaves the same conversation id of another account linked', async () => {
+  const store = new MappingStore(fakeStorage(), hostMappings());
+  const [a, b] = [store.forDestination(accountA), store.forDestination(accountB)];
+  await a.link('sess-A', '628111@c.us', 'sess-A', { conversationId: 42, contactId: 1, sourceId: 'a' });
+  await b.link('sess-B', '628222@c.us', 'sess-B', { conversationId: 42, contactId: 2, sourceId: 'b' });
 
-  await store.unlinkByConversationId('sess-A', 42);
+  await a.unlinkByChatId('sess-A', '628111@c.us');
+  await a.unlinkByConversationId('sess-A', 42);
 
-  assert.equal(await store.getByConversation(42, 'sess-A'), null);
-  assert.deepEqual(await store.getByConversation(42, 'sess-B'), { sessionId: 'sess-B', chatId: '628222@c.us' });
+  assert.equal(await a.getByConversation(42, 'sess-A'), null);
+  assert.deepEqual(await b.getByConversation(42, 'sess-B'), { sessionId: 'sess-B', chatId: '628222@c.us' });
 });
 
 test('a reverse mapping written before scoping still resolves', async () => {
@@ -424,17 +444,21 @@ test('a reverse mapping written before scoping still resolves', async () => {
   assert.deepEqual(await store.getByConversation(77), { sessionId: 'sess-old', chatId: '628999@c.us' });
 });
 
-test('a conversation id claimed by two sessions never resolves without a scope', async () => {
-  // A delivery that carries no session scope carries no information about which tenant it belongs to.
-  // The unscoped reverse key was written on every link, so it held whichever session linked last and a
-  // scope-less delivery resolved to that one — sending an agent reply for one customer to a different
-  // customer's number. When two sessions claim the same conversation id there is no right answer to
-  // guess, and dropping the delivery is the only safe one.
-  const store = new MappingStore(fakeStorage(), fakeMappings());
-  await store.link('sess-A', '628111@c.us', 'inst', { conversationId: 42, contactId: 1, sourceId: 'a' });
-  await store.link('sess-B', '628222@c.us', 'inst', { conversationId: 42, contactId: 2, sourceId: 'b' });
+test('a conversation another session has cannot be linked, unless the gateway knows that session is gone', async () => {
+  const deleted: string[] = [];
+  const store = new MappingStore(fakeStorage(), hostMappings(deleted));
+  await store.link('old', '628111@c.us', 'old', { conversationId: 42, contactId: 1, sourceId: 'a', backfillDone: false });
+  const link = { conversationId: 42, contactId: 1, sourceId: 'a', backfillDone: false };
 
-  assert.equal(await store.getByConversation(42), null);
+  assert.equal(await store.link('new', '628111@c.us', 'new', link), null);
+  assert.equal(await store.getByChat('new', '628111@c.us'), null);
+  assert.deepEqual(await store.getByConversation(42), { sessionId: 'old', chatId: '628111@c.us' });
+
+  deleted.push('old');
+  // The thread has its history already, so it is not imported again.
+  assert.deepEqual(await store.link('new', '628111@c.us', 'new', link), { key: '628111@c.us', link: { ...link, backfillDone: true } });
+  assert.deepEqual(await store.getByConversation(42), { sessionId: 'new', chatId: '628111@c.us' });
+  assert.equal(await store.getByChat('old', '628111@c.us'), null);
 });
 
 // ── Mapping storage is sharded, for the same reason the dedup markers are ────────────────────────────
@@ -627,6 +651,18 @@ test('pruneSeen expires markers in buckets nobody writes to any more, and keeps 
   }
 });
 
+test('a message another node of the gateway is relaying is left to it for a minute', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const storage = fakeStorage();
+  const [here, there] = [new MappingStore(storage, fakeMappings()), new MappingStore(storage, fakeMappings())];
+  t.mock.timers.tick(5000);
+  await there.holdRetry({ sessionId: 's', chatId: 'c@wa', msg: msg('m1'), enqueuedAt: Date.now() }, 80);
+  t.mock.timers.tick(30_000);
+  assert.equal(await here.countRetries(), 0);
+  t.mock.timers.tick(30_000);
+  assert.equal(await here.countRetries(), 1); // the other node has stopped
+});
+
 test('expireRetries deletes queued messages past the age limit, whatever their session', async () => {
   const store = new MappingStore(fakeStorage(), fakeMappings());
   await store.enqueueRetry({ sessionId: 'a', chatId: 'c', msg: msg('old'), enqueuedAt: 0 }, 500);
@@ -635,26 +671,16 @@ test('expireRetries deletes queued messages past the age limit, whatever their s
   assert.deepEqual((await store.listRetries()).map(e => e.msg.id), ['new']);
 });
 
-test('link leaves existing reverse mappings untouched when core mappings.upsert rejects with conflict', async () => {
-  const storage = fakeStorage();
-  let rejectSecond = false;
-  const mappings: PluginMappingsCapability = {
-    upsert: async () => {
-      if (rejectSecond) throw new Error('conversation mapping conflict: already bound');
-    },
-    get: async () => null,
-    getByProvider: async () => null,
-  };
-  const store = new MappingStore(storage, mappings);
-  await store.link('sess', 'alice@c.us', 'sess', { conversationId: 55, contactId: 1, sourceId: 'a' });
-  rejectSecond = true;
-  await assert.rejects(
-    store.link('sess', 'alice@lid', 'sess', { conversationId: 55, contactId: 1, sourceId: 'a' }),
-    /conflict/,
-  );
-  assert.deepEqual(await store.getByConversation(55, 'sess'), { sessionId: 'sess', chatId: 'alice@c.us' });
-  assert.deepEqual(await store.getByConversation(55), { sessionId: 'sess', chatId: 'alice@c.us' });
-  assert.equal(await store.getByChat('sess', 'alice@lid'), null);
+test("linking a contact's other id to its conversation answers with the id that has it", async () => {
+  const store = new MappingStore(fakeStorage(), hostMappings());
+  const link = { conversationId: 55, contactId: 1, sourceId: 'a' };
+  await store.link('sess', '628111@c.us', 'sess', link);
+  assert.deepEqual(await store.link('sess', '99@lid', 'sess', { ...link, phoneId: '628111@c.us' }), { key: '628111@c.us', link });
+  assert.equal(await store.getByChat('sess', '99@lid'), null);
+  assert.deepEqual(await store.getByConversation(55, 'sess'), { sessionId: 'sess', chatId: '628111@c.us' });
+  // Two numbers are two chats, whatever Chatwoot has merged.
+  assert.equal(await store.link('sess', '628222@c.us', 'sess', link), null);
+  assert.equal(await store.link('sess', '98@lid', 'sess', { ...link, phoneId: '628222@c.us' }), null);
 });
 
 test('destination-scoped hasSeen skips legacy unscoped storage reads on a bucket miss', async () => {
@@ -675,4 +701,146 @@ test('destination-scoped hasSeen skips legacy unscoped storage reads on a bucket
   assert.equal(await store.hasSeen('wa', 'unseen-1', 'sess'), false);
   assert.equal(gets.length, 1);
   assert.ok(gets[0].startsWith('seenb:'));
+});
+
+// ── A read that failed is not an empty answer ─────────────────────────────────────────────────────────
+
+// How the host reports a failed read: null up to OpenWA 0.41.3, a rejection from 0.41.4.
+function failingStorage(how: 'null' | 'reject') {
+  const inner = fakeStorage();
+  const state = { failing: false };
+  const storage: PluginStorage = {
+    ...inner,
+    get: async <T>(k: string) => {
+      if (!state.failing) return inner.get<T>(k);
+      if (how === 'reject') throw new Error('EMFILE: too many open files');
+      return null;
+    },
+  };
+  return { storage, inner, state };
+}
+
+function chatInSameBucketAs(chatId: string): string {
+  for (let i = 0; i < 100_000; i++) {
+    if (shardOf(`conv:sess:p${i}@wa`) === shardOf(`conv:sess:${chatId}`)) return `p${i}@wa`;
+  }
+  throw new Error('no colliding chat found');
+}
+
+for (const how of ['null', 'reject'] as const) {
+  test(`a link written while reads fail (${how}) does not erase the other links of its bucket`, async () => {
+    const { storage, state } = failingStorage(how);
+    const store = new MappingStore(storage, fakeMappings());
+    await store.link('sess', 'a@wa', 'inst', { conversationId: 1, contactId: 1, sourceId: 'a' });
+    state.failing = true;
+    await store.link('sess', chatInSameBucketAs('a@wa'), 'inst', { conversationId: 2, contactId: 2, sourceId: 'b' }).catch(() => undefined);
+    state.failing = false;
+    assert.equal((await store.getByChat('sess', 'a@wa'))?.conversationId, 1);
+  });
+
+  test(`a marker written while reads fail (${how}) does not erase the other markers of its bucket`, async () => {
+    const { storage, state } = failingStorage(how);
+    const store = new MappingStore(storage, fakeMappings());
+    await store.markSeen('cw', '700', 'sess');
+    state.failing = true;
+    await store.markSeen('cw', idInSameShardAs('cw', '700', 'sess'), 'sess').catch(() => undefined);
+    state.failing = false;
+    assert.equal(await store.hasSeen('cw', '700', 'sess'), true);
+  });
+
+  test(`a lookup while reads fail (${how}) fails instead of saying that nothing is there`, async () => {
+    const { storage, state } = failingStorage(how);
+    const before = new MappingStore(storage, fakeMappings());
+    await before.link('sess', 'a@wa', 'inst', { conversationId: 1, contactId: 1, sourceId: 'a' });
+    await before.markSeen('cw', '700', 'sess');
+    await before.setBulkBackfilled('sess');
+    // The store that wrote them, and one that has not read anything yet, as after a restart.
+    for (const store of [before, new MappingStore(storage, fakeMappings())]) {
+      state.failing = true;
+      await assert.rejects(store.getByChat('sess', 'a@wa'));
+      await assert.rejects(store.getByConversation(1, 'sess'));
+      await assert.rejects(store.getByConversation(1));
+      await assert.rejects(store.hasSeen('cw', '700', 'sess'));
+      await assert.rejects(store.isBulkBackfilled('sess'));
+      await assert.rejects(store.patch('sess', 'a@wa', { name: 'Budi' }));
+      await assert.rejects(store.unlinkByChatId('sess', 'a@wa'));
+      state.failing = false;
+      assert.equal((await store.getByChat('sess', 'a@wa'))?.conversationId, 1);
+      assert.equal(await store.getByChat('sess', 'never@wa'), null, 'a chat that was never linked is still just unknown');
+      assert.equal(await store.hasSeen('cw', '701', 'sess'), false);
+    }
+  });
+}
+
+test('one failed read that works a moment later is not an error', async () => {
+  const inner = fakeStorage();
+  let failNext = false;
+  const store = new MappingStore({
+    ...inner,
+    get: async <T>(k: string) => {
+      if (!failNext) return inner.get<T>(k);
+      failNext = false;
+      return null;
+    },
+  }, fakeMappings());
+  await store.link('sess', 'a@wa', 'inst', { conversationId: 1, contactId: 1, sourceId: 'a' });
+  failNext = true;
+  assert.equal((await store.getByChat('sess', 'a@wa'))?.conversationId, 1);
+});
+
+test('a stored key that somebody else deleted reads as missing, not as a failure', async () => {
+  const storage = fakeStorage();
+  const store = new MappingStore(storage, fakeMappings());
+  await store.link('sess', 'a@wa', 'inst', { conversationId: 1, contactId: 1, sourceId: 'a' });
+  await store.markSeen('wa', 'm1', 'sess');
+  for (const key of await storage.list()) if (key.startsWith('mapb:')) await storage.delete(key);
+  assert.equal(await store.getByChat('sess', 'a@wa'), null);
+});
+
+test('the storage is listed once, not for every chat and marker it does not hold', async () => {
+  const inner = fakeStorage();
+  let lists = 0;
+  const store = new MappingStore({ ...inner, list: async p => { lists++; return inner.list(p); } }, fakeMappings());
+  await store.link('sess', 'a@wa', 'inst', { conversationId: 1, contactId: 1, sourceId: 'a' });
+  lists = 0;
+  await Promise.all(Array.from({ length: 50 }, (_, i) => store.getByChat('sess', `new${i}@wa`)));
+  for (let i = 0; i < 50; i++) await store.hasSeen('wa', `new${i}`, 'sess');
+  assert.ok(lists <= 1, `${lists} listings`);
+});
+
+test('the numbers of the sessions are kept, the thousand newest of them', async () => {
+  const inner = fakeStorage();
+  let writes = 0;
+  const store = new MappingStore({ ...inner, set: async (k, v) => { writes++; return inner.set(k, v); } }, fakeMappings());
+  await Promise.all(['a', 'b', 'c'].map((session, i) => store.noteNumber(session, i === 1 ? '62888' : '62899')));
+  assert.deepEqual([await store.sameNumber('a'), await store.sameNumber('b'), await store.sameNumber('unknown')], [['c'], [], []]);
+  await store.noteNumber('a', '62899'); // connected again
+  assert.equal(writes, 3);
+  for (let i = 0; i < 1000; i++) await store.noteNumber(`s${i}`, '62877');
+  assert.deepEqual([(await store.sameNumber('c')).length, (await store.sameNumber('s0')).length], [0, 999]);
+});
+
+test('whether a session is gone is answered alike for every session that asks', async () => {
+  const deleted: string[] = [];
+  const rows: Parameters<typeof hostMappings>[1] = [];
+  const store = new MappingStore(fakeStorage(), hostMappings(deleted, rows)).forDestination(accountA);
+  await store.link('old', '628111@c.us', 'old', { conversationId: 42, contactId: 1, sourceId: 'a' });
+  const [chat] = await store.linkedChats(() => true);
+  const known = { sessionId: 'old', chatId: '628111@c.us' }; // an earlier thread: which conversation the chat has now is not said
+  for (const asker of ['a', 'b']) assert.deepEqual([await store.sessionGone(chat, asker), await store.sessionGone(known, asker)], [false, false]);
+  deleted.push('old');
+  for (const asker of ['a', 'b', 'a']) assert.deepEqual([await store.sessionGone(chat, asker), await store.sessionGone(known, asker)], [true, true]);
+  rows.length = 0; // the gateway removes the rows of a deleted session some time later
+  assert.equal(await store.sessionGone(chat, 'b'), true);
+});
+
+test('a link whose conversation the gateway has given to another chat counts as none', async () => {
+  const rows: NonNullable<Parameters<typeof hostMappings>[1]> = [];
+  const store = new MappingStore(fakeStorage(), hostMappings([], rows)).forDestination(accountA);
+  await store.link('s1', '628111@c.us', 's1', { conversationId: 42, contactId: 1, sourceId: 'a' });
+  rows[0].sessionId = 's2';
+  assert.equal(await store.getByChat('s1', '628111@c.us').catch((err: Error) => err.message), null);
+  // The chat can be linked again, to a conversation of its own.
+  await store.link('s1', '628111@c.us', 's1', { conversationId: 43, contactId: 1, sourceId: 'a' });
+  assert.equal((await store.getByChat('s1', '628111@c.us'))?.conversationId, 43);
 });

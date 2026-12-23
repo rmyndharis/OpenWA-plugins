@@ -22,6 +22,12 @@ test('inScope: a message delivered already deleted is out of scope, an empty ima
   assert.equal(inScope(base({ type: 'image', body: '' }), 'Engine', true), true);
 });
 
+test('inScope: a message of an unknown kind with nothing in it is out of scope', () => {
+  assert.equal(inScope(base({ type: 'unknown', body: '' }), 'Engine', true), false);
+  assert.equal(inScope(base({ type: 'unknown', body: 'hi' }), 'Engine', true), true);
+  assert.equal(inScope(base({ type: 'unknown', body: '', media: { mimetype: 'image/webp', data: 'AA==' } }), 'Engine', true), true);
+});
+
 test('inScope: group toggle', () => {
   const g = base({ isGroup: true, chatId: 'g@g.us', author: '62811@c.us' });
   assert.equal(inScope(g, 'Engine', true), true);

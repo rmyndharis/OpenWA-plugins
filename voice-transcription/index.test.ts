@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type {
   PluginContext,
   HookContext,
@@ -75,6 +76,16 @@ function fakeContext(opts: {
   return { ctx, getHook: () => hook, getPriority: () => priority };
 }
 
+const answer = (body: string) =>
+  ({ ok: true, status: 200, statusText: "", headers: {}, body }) as PluginNetResponse;
+
+/** A backend that gives no answer until the test lets it, so that no note keeps its place from the tests behind it. */
+function silentNet() {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  return { net: { fetch: () => released.then(() => answer('{"text":"x"}')) }, release };
+}
+
 const engineCtx = (data: IncomingMessage): HookContext<IncomingMessage> => ({
   event: "message:received",
   source: "Engine",
@@ -84,8 +95,8 @@ const engineCtx = (data: IncomingMessage): HookContext<IncomingMessage> => ({
 });
 
 test("the message:received hook returns {continue:true} without awaiting STT (non-blocking)", async () => {
-  // ctx.net.fetch never resolves. If the hook awaited the STT round-trip, the call below would hang.
-  const net = { fetch: () => new Promise<PluginNetResponse>(() => {}) };
+  // ctx.net.fetch does not resolve. If the hook awaited the STT round-trip, the call below would hang.
+  const { net, release } = silentNet();
   const { ctx, getHook } = fakeContext({ net });
   const plugin = new VoiceTranscriptionPlugin();
   await plugin.onEnable(ctx);
@@ -105,13 +116,14 @@ test("the message:received hook returns {continue:true} without awaiting STT (no
   assert.deepEqual((winner as { result: HookResult }).result, {
     continue: true,
   });
+  release();
 });
 
 // Transformer band (PLUGIN-STANDARD.md "Co-installation"): runs after the observers, before any
 // responder. Must never claim — this plugin delivers a transcript out-of-band, so the contact's
 // original message still needs whatever bot would otherwise answer it.
 test("registers in the transformer band and never claims", async () => {
-  const net = { fetch: () => new Promise<PluginNetResponse>(() => {}) };
+  const { net, release } = silentNet();
   const { ctx, getHook, getPriority } = fakeContext({ net });
   const plugin = new VoiceTranscriptionPlugin();
   await plugin.onEnable(ctx);
@@ -122,6 +134,7 @@ test("registers in the transformer band and never claims", async () => {
     true,
     "a transcriber must never take the message from a responder",
   );
+  release();
 });
 
 test("does not start transcription for non-Engine sources", async () => {
@@ -326,7 +339,9 @@ test("alternating per-session configs keep separate cached coordinator slots and
   }
   assert.equal((plugin as unknown as { sessionSlots: Map<string, unknown> }).sessionSlots.size, 1);
   baseUrl = "https://stt-a.example.com";
-  assert.equal((await plugin.healthCheck()).healthy, false, "open per-session override breaker must surface in healthCheck");
+  const health = await plugin.healthCheck();
+  assert.equal(health.healthy, false, "open per-session override breaker must surface in healthCheck");
+  assert.match(health.message ?? "", /session s2\b/);
 
   // Fixing s2 (reverting to base config or updating override) clears/replaces the broken slot at once.
   await hookCb!({
@@ -362,4 +377,96 @@ test("enabling forgets voice note ids past their window with no further note, an
   t.mock.timers.tick(2 * 60 * 60 * 1000);
   await settle();
   assert.ok(await ctx.storage.get("seen:s2"), "no check runs after disable");
+});
+
+// The host takes 8 requests and 32 calls of one plugin at a time, and refuses the others at once.
+test("a burst of voice notes loses none to the host's limits on open calls", async () => {
+  let calls = 0;
+  let requests = 0;
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const capability = <A extends unknown[], R>(run: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    if (calls >= 32) throw new Error("capability call rejected: too many concurrent capability calls (limit 32)");
+    calls++;
+    try {
+      await turn();
+      return await run(...args);
+    } finally {
+      calls--;
+    }
+  };
+  const events: Array<{ sessionId: string; status: string; reason?: string }> = [];
+  const { ctx, getHook } = fakeContext({
+    net: {
+      fetch: capability(async (url: unknown, init: unknown) => {
+        if (requests >= 8) {
+          throw new Error("too many concurrent net.fetch calls for plugin voice-transcription (max 8); retry shortly");
+        }
+        requests++;
+        for (let i = 0; i < 5; i++) await turn();
+        requests--;
+        if (String(url).includes("hook.local")) events.push(JSON.parse((init as { body: string }).body));
+        return answer('{"text":"hola"}');
+      }),
+    },
+  });
+  const storage = makeStorage();
+  Object.assign(ctx, {
+    storage: {
+      get: capability(storage.get),
+      set: capability(storage.set),
+      delete: capability(storage.delete),
+      list: capability(storage.list),
+    },
+  });
+  const plugin = new VoiceTranscriptionPlugin();
+  await plugin.onEnable(ctx);
+  const sessions = Array.from({ length: 40 }, (_, i) => `burst${i}`);
+  for (const sessionId of sessions) void getHook()!({ ...engineCtx(voiceMsg()), sessionId });
+  for (let i = 0; i < 2000 && events.length < sessions.length; i++) await turn();
+  assert.deepEqual(events.map((e) => e.reason ?? e.status), sessions.map(() => "completed"));
+  assert.deepEqual(events.map((e) => e.sessionId), sessions);
+});
+
+test("the health check is green again once the circuit breaker has closed", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_758_000_000_000 });
+  const { ctx, getHook } = fakeContext({
+    net: { fetch: async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:8000"); } },
+  });
+  const plugin = new VoiceTranscriptionPlugin();
+  await plugin.onEnable(ctx);
+  for (let i = 0; i < 5; i++) {
+    await getHook()!(engineCtx({ ...voiceMsg(), id: `down${i}` }));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal((await plugin.healthCheck()).healthy, false);
+  t.mock.timers.tick(30_000);
+  assert.equal((await plugin.healthCheck()).healthy, true);
+});
+
+// OpenWA stores the defaults of the manifest at the first load, so an installed plugin has the model of its version.
+test("a stored model is used as it is, and the manifest's default where none is stored", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8"));
+  const byDefault = manifest.configSchema.properties.model.default;
+  assert.equal(byDefault, "Systran/faster-whisper-small");
+  for (const [config, model] of [[{ model: "small" }, "small"], [{}, byDefault]] as const) {
+    const asked: string[] = [];
+    const events: Array<{ transcription: { model: string } }> = [];
+    const { ctx, getHook } = fakeContext({
+      config,
+      net: {
+        fetch: async (url: unknown, init: unknown) => {
+          const { body } = init as { body: string | Buffer };
+          if (String(url).includes("hook.local")) events.push(JSON.parse(String(body)));
+          else asked.push(String(body).match(/name="model"\r\n\r\n(.*)\r\n/)![1]);
+          return answer('{"text":"hola"}');
+        },
+      },
+    });
+    const plugin = new VoiceTranscriptionPlugin();
+    await plugin.onEnable(ctx);
+    await getHook()!(engineCtx(voiceMsg()));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(asked, [model]);
+    assert.deepEqual(events.map((e) => e.transcription.model), [model]);
+  }
 });

@@ -446,7 +446,7 @@ async function translatingHook() {
           }) as PluginNetResponse,
       },
       messages: {
-        sendText: async () => {},
+        sendText: async (_s: string, _c: string, t: string) => void replies.push(t),
         reply: async (_s: string, _c: string, _q: string, t: string) => void replies.push(t),
       },
     },
@@ -740,7 +740,7 @@ test("alternating per-session configs keep separate coordinator circuit breakers
   activeUrl = "https://lt-b.example.com";
   await getHook()!({ ...engineCtx({ body: "hola" }), sessionId: "s2" });
   activeUrl = "https://lt-c.example.com";
-  await getHook()!({ ...engineCtx({ body: "bonjour" }), sessionId: "s2" });
+  await getHook()!({ ...engineCtx({ id: "m2", body: "bonjour" }), sessionId: "s2" });
   await settle();
   assert.equal((plugin as unknown as { sessionSlots: Map<string, unknown> }).sessionSlots.size, 1);
   assert.ok(seenUrls.some((u) => u.startsWith("https://lt-a.example.com")));
@@ -808,3 +808,153 @@ test("the hourly sweep drops a learned member of a silent group once 90 days pas
   await plugin.onDisable(ctx);
 });
 
+// Up to OpenWA 0.23.5 a message WhatsApp delivers a second time reaches the hook a second time on Baileys.
+test("a message handed over twice is translated once, and a command run once and claimed both times", async () => {
+  const { hook, replies } = await translatingHook();
+  for (const id of ["m1", "m1", "m2"]) await hook(engineCtx({ id, body: "hello world" }));
+  await settle();
+  assert.equal(replies.length, 2);
+
+  const { ctx, getHook, sent } = commandContext(async () => ({ participants: [{ id: AUTHOR, isAdmin: true }] }));
+  await new TranslationPlugin().onEnable(ctx);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await getHook()!(engineCtx({ body: "/tr on" }))).continue, false);
+  }
+  await settle();
+  assert.equal(sent.length, 1);
+});
+
+test("messages whose id the engine could not read are all translated", async () => {
+  const { hook, replies } = await translatingHook();
+  for (let i = 0; i < 2; i++) await hook(engineCtx({ id: "", body: "hello world" }));
+  await settle();
+  assert.equal(replies.length, 2);
+});
+
+test("the numbers in an error of the host are masked in the log", async () => {
+  const lines: string[] = [];
+  const log = (...args: unknown[]) => void lines.push(args.map((a) => (a instanceof Error ? a.message : JSON.stringify(a))).join(" "));
+  const { ctx, getHook } = commandContext(async () => {
+    throw new Error("WhatsApp Web did not answer the read of group 120363000000001234@g.us in time");
+  });
+  ctx.logger = { log() {}, debug() {}, warn: log, error: log } as never;
+  ctx.messages = {
+    reply: async () => {
+      throw new Error("Message false_120363000000001234@g.us_3EB0_34600000002@c.us not found");
+    },
+  } as never;
+  ctx.net = {
+    fetch: async (url: string) => ({
+      ok: true, status: 200, statusText: "", headers: {},
+      body: url.endsWith("/detect") ? '[{"language":"en","confidence":90}]' : '{"translatedText":"halo"}',
+    }),
+  } as never;
+  const stored = (await ctx.storage.get<Record<string, unknown>>(GROUP_KEY))!;
+  await ctx.storage.set(GROUP_KEY, {
+    ...stored,
+    active: true,
+    participants: { "z@c.us": { lang: "id", source: "pinned", enabled: true, samples: 0, updatedAt: "" } },
+  });
+  await new TranslationPlugin().onEnable(ctx);
+
+  await getHook()!(engineCtx({ id: "m1", body: "/tr status" }));
+  await getHook()!(engineCtx({ id: "m2", body: "hello world" }));
+  await settle();
+  assert.equal(lines.length, 2, lines.join("\n"));
+  assert.doesNotMatch(lines.join("\n"), /12036300000000|3460000/);
+  assert.match(lines.join("\n"), /\*\*\*1234@g\.us[^]*\*\*\*0002@c\.us/);
+});
+
+test("a command prefix saved with a space around it still matches", async () => {
+  for (const [commandPrefix, body] of [["/tr ", "/tr on"], [" !t", "!t on"], ["  ", "/tr on"]]) {
+    const { ctx, getHook, sent } = commandContext(async () => ({ participants: [{ id: AUTHOR, isAdmin: true }] }));
+    (ctx as { config: unknown }).config = { commandPrefix };
+    await new TranslationPlugin().onEnable(ctx);
+    assert.equal((await getHook()!(engineCtx({ body }))).continue, false, JSON.stringify(commandPrefix));
+    await settle();
+    assert.equal(sent.length, 1);
+  }
+});
+
+// WhatsApp Web hands a document sent without a caption its file name as the text.
+test("the file name of a document is not translated; its caption is", async () => {
+  const { hook, replies } = await translatingHook();
+  const media = { mimetype: "application/pdf", filename: "Rechnung Mai.pdf" };
+  await hook(engineCtx({ id: "m1", type: "document", body: "Rechnung Mai.pdf", media }));
+  await settle();
+  assert.equal(replies.length, 0);
+  await hook(engineCtx({ id: "m2", type: "document", body: "the invoice for May", media }));
+  await settle();
+  assert.equal(replies.length, 1);
+  // Up to OpenWA 0.23.3 a failed download leaves `media` out.
+  await hook(engineCtx({ id: "m3", type: "document", body: "Rechnung Mai.pdf" }));
+  await settle();
+  assert.equal(replies.length, 1);
+  await hook(engineCtx({ id: "m4", type: "document", body: "the invoice for May" }));
+  await settle();
+  assert.equal(replies.length, 2);
+});
+
+// The plugin on another number in the group writes "ID: ..." without a flag, always in answer to a message.
+test("a combined reply without a flag is known by the message it quotes", async () => {
+  const { hook, replies } = await translatingHook();
+  await hook(engineCtx({ id: "m1", body: "ID: apa kabar", quotedMessage: { id: "m0", body: "hello world" } }));
+  await settle();
+  assert.equal(replies.length, 0);
+  await hook(engineCtx({ id: "m2", body: "ID: apa kabar" }));
+  await settle();
+  assert.equal(replies.length, 1);
+});
+
+test("two numbers of one gateway in a group do not translate, or learn from, what the other posts", async () => {
+  const numbers: Record<string, string> = { s1: "15550000001@c.us", s2: "15550000002@c.us" };
+  const people = { ana: "34600000001@c.us", budi: "62811000001@c.us" };
+  const posts: string[] = [];
+  let count = 0;
+  const receive = (sessionId: string, author: string, body: string, quoted?: string) =>
+    getHook()!({
+      ...engineCtx({ id: `m${++count}`, chatId: "two@g.us", author, body, quotedMessage: quoted ? { id: quoted, body: "" } : undefined }),
+      sessionId,
+    });
+  const post = async (sessionId: string, text: string, quoted?: string) => {
+    posts.push(text);
+    if (posts.length > 40) return; // they would go on until the texts are too long
+    setImmediate(() => void receive(sessionId === "s1" ? "s2" : "s1", numbers[sessionId], text, quoted));
+  };
+  const words: Array<[RegExp, string]> = [[/hola|amigo/, "es"], [/selamat|pagi/, "id"], [/Translation|Set/, "en"]];
+  const { ctx, getHook } = fakeContext({}, {
+    net: {
+      fetch: async (url: string, init?: unknown) => {
+        const { q, target } = JSON.parse((init as { body?: string })?.body ?? "{}") as { q: string; target: string };
+        const language = words.find(([word]) => word.test(q))?.[1] ?? "en";
+        return {
+          ok: true, status: 200, statusText: "", headers: {},
+          body: JSON.stringify(
+            url.endsWith("/languages") ? [{ code: "es" }] : url.endsWith("/detect") ? [{ language, confidence: 90 }] : { translatedText: `(${target}) ${q}` },
+          ),
+        };
+      },
+    },
+    messages: {
+      sendText: (s: string, _c: string, text: string) => post(s, text),
+      reply: (s: string, _c: string, quoted: string, text: string) => post(s, text, quoted),
+    },
+    engine: { getGroupInfo: async () => ({ participants: [{ id: people.ana, isAdmin: true }] }) },
+  });
+  await new TranslationPlugin().onEnable(ctx);
+  const say = async (author: string, body: string) => {
+    posts.length = 0;
+    await Promise.all(["s1", "s2"].map((session) => receive(session, author, body)));
+    for (let i = 0; i < 20; i++) await settle();
+    return [...posts];
+  };
+
+  await say(people.ana, "/tr on");
+  await say(people.ana, "/tr setlang es me");
+  await say(people.budi, "selamat pagi");
+  assert.deepEqual(await say(people.ana, "hola amigo"), ["ID: (id) hola amigo", "ID: (id) hola amigo"]);
+  for (const session of ["s1", "s2"]) {
+    const state = await ctx.storage.get<{ participants: object }>(`group:${session}:two@g.us`);
+    assert.deepEqual(Object.keys(state!.participants), [people.ana, people.budi]);
+  }
+});

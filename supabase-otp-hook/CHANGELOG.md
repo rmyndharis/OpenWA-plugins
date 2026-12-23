@@ -7,6 +7,30 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-24
+
+### Fixed
+
+- Send a phone-change or MFA code to the number Supabase names for it. It went to the number on file. Needs Supabase Auth 2.180.0 or later.
+- Send the code when a user adds a first phone number. It was dropped while the health check stayed green.
+- Show a delivery that names no phone number or no code in the health check.
+- Retry a code that WhatsApp did not take. The plugin waited 1.5 s for a failure, which ended inside the typing pause OpenWA makes before every text; it now waits 4 s.
+- Stop reporting a slow code as failed when OpenWA ended the call before the send was done. Such codes usually arrive.
+- Cut the phone number to its last four digits in the error that is logged, shown by the health check and stored with the delivery.
+- README: a generated or regenerated secret needs `v1,whsec_` in front before Supabase accepts it.
+- README: only a stopped or failed session answers 503. One that waits for a QR scan or reconnects answers 204, and its codes end in the dead letters.
+- README: the instance's own `config` wins over a per-session override.
+- README and the `messageTemplate` text in all 15 languages: no template approval exists here. What applies is that WhatsApp can restrict a number that writes first to many people.
+
+### Added
+
+- README: how long a code has to live to survive a retry, and how to exempt the session from quiet hours and sending caps.
+- README: which of two hook secrets OpenWA accepts while one is being replaced.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.3.26] - 2026-12-21
 
 ### Changed

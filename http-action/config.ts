@@ -56,6 +56,7 @@ const DANGEROUS_HEADERS = new Set([
 
 // Action ids become log labels — constrain to a safe charset so they can't break structured logs.
 const ACTION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/; // `token` of RFC 9110
 
 function fail(field: string, why: string): never {
   throw new Error(`http-action: invalid config — ${field}: ${why}`);
@@ -144,7 +145,7 @@ function validateAction(a: unknown, idx: number): HttpAction {
 
 export function readConfig(raw: Record<string, unknown>): HttpActionConfig {
   // baseUrl is an allowConfigHosts key: the host net gate resolves the allowed host from RAW ctx.config,
-  // so a code-side default is invisible to the gate and every fetch silently no-ops. Require it.
+  // so a code-side default is invisible to the gate, which then refuses every fetch. Require it.
   const baseUrlRaw = String(raw.baseUrl ?? '').trim();
   if (!baseUrlRaw) fail('baseUrl', 'is required (allowConfigHosts key — no code default)');
   let origin: URL;
@@ -160,11 +161,16 @@ export function readConfig(raw: Record<string, unknown>): HttpActionConfig {
   const baseUrl = baseUrlRaw.replace(/\/+$/, '');
 
   const authType: AuthType = raw.authType === 'bearer' || raw.authType === 'apikey' ? raw.authType : 'none';
-  const authToken = raw.authToken ? String(raw.authToken) : undefined;
+  const authToken = raw.authToken ? String(raw.authToken).trim() : undefined;
   if (authType !== 'none' && !authToken) fail('authToken', `is required when authType='${authType}'`);
+  // fetch sends nothing with such a token, and its error text, which is logged, quotes the token.
+  if (authType !== 'none' && authToken && /[^\t\x20-\x7e\x80-\xff]/.test(authToken)) {
+    fail('authToken', 'contains a line break or another character a header cannot carry');
+  }
 
   const apiKeyHeader = String(raw.apiKeyHeader ?? 'X-API-Key').trim() || 'X-API-Key';
   if (/[\r\n]/.test(apiKeyHeader)) fail('apiKeyHeader', 'must not contain CR/LF');
+  if (authType === 'apikey' && !HEADER_NAME_RE.test(apiKeyHeader)) fail('apiKeyHeader', 'is not a valid header name');
   if (isDangerousHeader(apiKeyHeader)) fail('apiKeyHeader', 'must not be a reserved/dangerous header (host/connection/x-forwarded-*/…)');
 
   const timeoutNum = Number(raw.timeoutMs);

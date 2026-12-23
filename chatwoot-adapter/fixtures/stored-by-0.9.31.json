@@ -1,0 +1,372 @@
+{
+ "storage": {
+  "seenb:s45": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000996": 1799996400000
+  },
+  "mapb:s3": {
+   "[\"https://chat.example.com\",3,7]:wa:s1:2": {
+    "sessionId": "s1",
+    "chatId": "62811@c.us"
+   }
+  },
+  "mapb:s43": {
+   "[\"https://chat.example.com\",3,7]:wa:2": {
+    "sessionId": "s1",
+    "chatId": "62811@c.us"
+   }
+  },
+  "mapb:s174": {
+   "[\"https://chat.example.com\",3,7]:conv:s1:62811@c.us": {
+    "conversationId": 2,
+    "contactId": 1,
+    "sourceId": "src1",
+    "backfillDone": true,
+    "handoverState": "human",
+    "handoverAt": 1799996430000
+   }
+  },
+  "seenb:s94": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",2]:wa:3EB00000000000000999": 1799996400000
+  },
+  "seenb:s144": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000999": 1799996400000
+  },
+  "seenb:s159": {
+   "[\"https://chat.example.com\",3,7]:s1:cw:4": 1799996400000
+  },
+  "seenb:s241": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",2]:wa:3EB00000000000000998": 1799996400000
+  },
+  "seenb:s35": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000998": 1799996400000
+  },
+  "seenb:s127": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",2]:wa:3EB00000000000000996": 1799996400000
+  },
+  "mapb:s188": {
+   "[\"https://chat.example.com\",3,7]:wa:s1:7": {
+    "sessionId": "s1",
+    "chatId": "88@lid"
+   }
+  },
+  "mapb:s228": {
+   "[\"https://chat.example.com\",3,7]:wa:7": {
+    "sessionId": "s1",
+    "chatId": "88@lid"
+   }
+  },
+  "mapb:s116": {
+   "[\"https://chat.example.com\",3,7]:conv:s1:88@lid": {
+    "conversationId": 7,
+    "contactId": 6,
+    "sourceId": "src6",
+    "backfillDone": true
+   }
+  },
+  "seenb:s113": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",7]:wa:3EB00000000000000997": 1799996400000
+  },
+  "seenb:s154": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000997": 1799996400000
+  },
+  "[\"https://chat.example.com\",3,7]:backfill:all:s1": 1,
+  "seenb:s191": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB0B000000000000000": 1799996430000
+  },
+  "seenb:s25": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",2]:wa:3EB0B000000000000000": 1799996430000
+  },
+  "seenb:s88": {
+   "[\"https://chat.example.com\",3,7]:s1:cw:9": 1799996430000
+  },
+  "seenb:s116": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000995": 1799996430000
+  },
+  "mapb:s229": {
+   "[\"https://chat.example.com\",3,7]:wa:s1:11": {
+    "sessionId": "s1",
+    "chatId": "99@lid"
+   }
+  },
+  "mapb:s29": {
+   "[\"https://chat.example.com\",3,7]:wa:11": {
+    "sessionId": "s1",
+    "chatId": "99@lid"
+   }
+  },
+  "mapb:s246": {
+   "[\"https://chat.example.com\",3,7]:conv:s1:99@lid": {
+    "conversationId": 11,
+    "contactId": 10,
+    "sourceId": "src10",
+    "backfillDone": false,
+    "phone": "+62833"
+   }
+  },
+  "seenb:s178": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",11]:wa:3EB00000000000000995": 1799996430000
+  },
+  "seenb:s7": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000994": 1799996430000
+  },
+  "seenb:s69": {
+   "[\"https://chat.example.com\",3,7]:[\"s1\",11]:wa:3EB00000000000000994": 1799996430000
+  },
+  "seenb:s78": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000993": 1799996430000
+  },
+  "mapb:s153": {
+   "[\"https://chat.example.com\",3,7]:wa:s1:15": {
+    "sessionId": "s1",
+    "chatId": "62822@c.us"
+   }
+  },
+  "mapb:s209": {
+   "[\"https://chat.example.com\",3,7]:wa:15": {
+    "ambiguous": true
+   }
+  },
+  "mapb:s108": {
+   "[\"https://chat.example.com\",3,7]:conv:s1:62822@c.us": {
+    "conversationId": 15,
+    "contactId": 14,
+    "sourceId": "src14",
+    "backfillDone": false
+   }
+  },
+  "seenb:s12": {
+   "[\"https://chat.example.com\",3,7]:s2:wa:3EB00000000000000992": 1799996430000,
+   "[\"https://chat.example.com\",3,7]:[\"s1\",15]:wa:3EB00000000000000993": 1799996430000
+  },
+  "mapb:s150": {
+   "[\"https://chat.example.com\",3,7]:wa:s2:15": {
+    "sessionId": "s2",
+    "chatId": "62822@c.us"
+   }
+  },
+  "mapb:s147": {
+   "[\"https://chat.example.com\",3,7]:conv:s2:62822@c.us": {
+    "conversationId": 15,
+    "contactId": 14,
+    "sourceId": "src14",
+    "backfillDone": false
+   }
+  },
+  "seenb:s236": {
+   "[\"https://chat.example.com\",3,7]:[\"s2\",15]:wa:3EB00000000000000992": 1799996430000
+  },
+  "seenb:s40": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000991": 1799996430000
+  },
+  "retry:[\"https://chat.example.com\",3,7]:s1:3EB00000000000000991": {
+   "sessionId": "s1",
+   "chatId": "62811@c.us",
+   "msg": {
+    "id": "3EB00000000000000991",
+    "from": "62811@c.us",
+    "to": "me",
+    "chatId": "62811@c.us",
+    "body": "where are you?",
+    "type": "text",
+    "timestamp": 1799996430,
+    "fromMe": false,
+    "isGroup": false
+   },
+   "enqueuedAt": 1799996430000,
+   "destination": "[\"https://chat.example.com\",3,7]",
+   "attempts": 0
+  },
+  "seenb:s187": {
+   "[\"https://chat.example.com\",3,7]:s1:wa:3EB00000000000000990": 1799996430000
+  },
+  "retry:[\"https://chat.example.com\",3,7]:s1:3EB00000000000000990": {
+   "sessionId": "s1",
+   "chatId": "62844@c.us",
+   "msg": {
+    "id": "3EB00000000000000990",
+    "from": "62844@c.us",
+    "to": "me",
+    "chatId": "62844@c.us",
+    "body": "my order please",
+    "type": "text",
+    "timestamp": 1799996430,
+    "fromMe": false,
+    "isGroup": false
+   },
+   "enqueuedAt": 1799996430000,
+   "destination": "[\"https://chat.example.com\",3,7]",
+   "attempts": 0
+  }
+ },
+ "rows": [
+  {
+   "sessionId": "s1",
+   "chatId": "62811@c.us",
+   "instanceId": "s1",
+   "id": "[\"https://chat.example.com\",3,7]:2"
+  },
+  {
+   "sessionId": "s1",
+   "chatId": "88@lid",
+   "instanceId": "s1",
+   "id": "[\"https://chat.example.com\",3,7]:7"
+  },
+  {
+   "sessionId": "s1",
+   "chatId": "99@lid",
+   "instanceId": "s1",
+   "id": "[\"https://chat.example.com\",3,7]:11"
+  },
+  {
+   "sessionId": "s1",
+   "chatId": "62822@c.us",
+   "instanceId": "s1",
+   "id": "[\"https://chat.example.com\",3,7]:15"
+  },
+  {
+   "sessionId": "s2",
+   "chatId": "62822@c.us",
+   "instanceId": "s2",
+   "id": "[\"https://chat.example.com\",3,7]:15"
+  }
+ ],
+ "contacts": [
+  {
+   "id": 1,
+   "identifier": "62811@c.us"
+  },
+  {
+   "id": 6,
+   "identifier": "88@lid"
+  },
+  {
+   "id": 10,
+   "identifier": "99@lid"
+  },
+  {
+   "id": 14,
+   "identifier": "62822@c.us"
+  }
+ ],
+ "conversations": [
+  [
+   2,
+   {
+    "contact": 1,
+    "status": "open",
+    "thread": [
+     {
+      "content": "is it ready?",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000999",
+      "id": 3
+     },
+     {
+      "content": "Tomorrow.",
+      "message_type": "outgoing",
+      "private": false,
+      "source_id": "3EB00000000000000998",
+      "id": 4
+     },
+     {
+      "content": "hello",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000996",
+      "id": 5
+     },
+     {
+      "id": 9,
+      "content": "Good morning, Rina.",
+      "message_type": "outgoing"
+     }
+    ]
+   }
+  ],
+  [
+   7,
+   {
+    "contact": 6,
+    "status": "open",
+    "thread": [
+     {
+      "content": "thanks",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000997",
+      "id": 8
+     }
+    ]
+   }
+  ],
+  [
+   11,
+   {
+    "contact": 10,
+    "status": "open",
+    "thread": [
+     {
+      "content": "good evening",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000995",
+      "id": 12
+     },
+     {
+      "content": "are you open?",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000994",
+      "id": 13
+     }
+    ]
+   }
+  ],
+  [
+   15,
+   {
+    "contact": 14,
+    "status": "open",
+    "thread": [
+     {
+      "content": "hi",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000993",
+      "id": 16
+     },
+     {
+      "content": "hi, number two",
+      "message_type": "incoming",
+      "private": false,
+      "source_id": "3EB00000000000000992",
+      "id": 17
+     }
+    ]
+   }
+  ]
+ ],
+ "lastId": 17,
+ "handover": {
+  "s1 62811@c.us": "human"
+ },
+ "relayed": {
+  "id": "3EB00000000000000996",
+  "from": "62811@c.us",
+  "to": "me",
+  "chatId": "62811@c.us",
+  "body": "hello",
+  "type": "text",
+  "timestamp": 1799996400,
+  "fromMe": false,
+  "isGroup": false
+ },
+ "replied": {
+  "sessionId": "s1",
+  "chatId": "62811@c.us",
+  "type": "text",
+  "text": "Good morning, Rina.",
+  "id": "3EB0B000000000000000"
+ }
+}

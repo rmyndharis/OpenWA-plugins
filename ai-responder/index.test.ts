@@ -25,7 +25,7 @@ async function enable(config: Record<string, unknown> | ((sessionId?: string) =>
   const replies: Array<{ sessionId: string; chatId: string; quoted: string; text: string }> = [];
   const logs: string[] = [];
   const hooks: Array<{ event: string; handler: Handler; priority?: number }> = [];
-  const state: { firing?: string; respond: Respond; sendFails?: boolean } = { respond: async () => okBody('Hello!') };
+  const state: { firing?: string; respond: Respond; sendFails?: string } = { respond: async () => okBody('Hello!') };
   const record = (level: string) => (m: string, a?: unknown) =>
     logs.push(`${level} ${m} ${a instanceof Error ? `${a.message}\n${a.stack}` : JSON.stringify(a ?? null)}`);
   const noStorage = () => Promise.reject(new Error('storage is not used by this plugin'));
@@ -38,7 +38,7 @@ async function enable(config: Record<string, unknown> | ((sessionId?: string) =>
     registerHook: (event: string, handler: Handler, priority?: number) => hooks.push({ event, handler, priority }),
     messages: {
       reply: async (sessionId: string, chatId: string, quoted: string, text: string) => {
-        if (state.sendFails) throw new Error('send refused');
+        if (state.sendFails) throw new Error(state.sendFails);
         replies.push({ sessionId, chatId, quoted, text });
         return { messageId: 'r', timestamp: 0 };
       },
@@ -146,7 +146,7 @@ test('contact cards, polls, orders, products and locations are not prose and are
   // whatsapp-web.js delivers a shared location with its base64 map thumbnail as the body.
   assert.deepEqual(await h.fire(msg({ type: 'location', body: '/9j/4AAQSkZJRgABAQAAAQABAAD' })), PASSED, 'location');
   assert.equal(h.fetches.length, 0);
-  // Guard rails: a button reply ('unknown') and a captioned image are real input.
+  // Guard rails: a button reply ('unknown' before host 0.23.7) and a captioned image are real input.
   assert.deepEqual(await h.fire(msg({ type: 'unknown', body: 'Yes, book it' })), CLAIMED);
   assert.deepEqual(await h.fire(msg({ type: 'image', body: 'is this in stock?', chatId: '628222@c.us' })), CLAIMED);
   assert.equal(h.fetches.length, 2);
@@ -164,9 +164,9 @@ test('groups are skipped unless respondInGroups is on, and an authorless group m
   assert.equal(on.replies.length, 1);
 });
 
-test('channel, broadcast-list and status chats are never answered', async () => {
+test('channel, broadcast-list and status chats and WhatsApp\'s own assistant are never answered', async () => {
   const h = await enable();
-  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast']) {
+  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast', '867051314767696@bot', '13135550002@c.us']) {
     assert.deepEqual(await h.fire(msg({ chatId })), PASSED, chatId);
   }
   assert.equal(h.fetches.length, 0);
@@ -347,13 +347,14 @@ test('a provider error is logged with its status and a short body, never the API
   assert.ok(!errors[0].includes('x'.repeat(300)), 'but only a short slice of it');
 });
 
-test('a failed send is logged', async () => {
+test('a failed send is logged without the phone number', async () => {
   const h = await enable();
-  h.state.sendFails = true;
+  h.state.sendFails = 'Message false_628990000002@c.us_3EB0AAAA not found in chat 628990000002@c.us';
   assert.deepEqual(await h.fire(msg()), CLAIMED);
   const errors = h.logs.filter(l => l.startsWith('error'));
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /send refused/);
+  assert.match(errors[0], /not found in chat \*\*\*0002@c\.us/);
+  assert.doesNotMatch(errors[0], /62899/);
 });
 
 test('strips multiple trailing slashes from apiBaseUrl and rejects replies that become empty after formatting', async () => {
@@ -372,4 +373,95 @@ test('preserves fenced triple-backtick code blocks in formatted replies', async 
   h.state.respond = async () => okBody('```\nnpm test\n```');
   assert.deepEqual(await h.fire(msg()), CLAIMED);
   assert.equal(h.replies[0].text, '```\nnpm test\n```');
+});
+
+test('a mark the model has escaped arrives without its backslash and takes no mark of a format', async () => {
+  const h = await enable();
+  h.state.respond = async () => okBody('\\*Prices without delivery: 5 \\* 3 = **15**, see price\\_list.pdf');
+  await h.fire(msg());
+  assert.equal(h.replies[0].text, '*Prices without delivery: 5 * 3 = 15, see price_list.pdf');
+});
+
+test('after a refusal that holds for the whole session no answer is bought for a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 23, 22, 10) });
+  for (const refusal of [
+    'Sends are paused during quiet hours (22:00-7:00 UTC)',
+    'Daily send allowance of 50 reached for a session 3 day(s) old',
+  ]) {
+    const h = await enable();
+    h.state.sendFails = refusal;
+    assert.deepEqual(await h.fire(msg({ chatId: '628111@c.us' })), CLAIMED);
+    assert.deepEqual(await h.fire(msg({ chatId: '628222@c.us' })), PASSED, 'left to the rest of the chain');
+    assert.equal(h.fetches.length, 1, `not sent to the provider: ${refusal}`);
+    assert.deepEqual(await h.fire(msg({ chatId: '628222@c.us' }), { sessionId: 's2' }), CLAIMED, 'another session may send');
+
+    t.mock.timers.tick(60_000);
+    h.state.sendFails = undefined;
+    assert.deepEqual(await h.fire(msg({ chatId: '628222@c.us' })), CLAIMED);
+    assert.equal(h.replies.length, 1);
+  }
+});
+
+test('the daily allowance of new conversations pauses the chat it was reached for, not the session', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 23, 10, 10) });
+  const h = await enable();
+  h.state.sendFails = 'Daily allowance of 10 new conversation(s) reached for a session 3 day(s) old';
+  assert.deepEqual(await h.fire(msg({ chatId: '628111@c.us' })), CLAIMED);
+  h.state.sendFails = undefined;
+  assert.deepEqual(await h.fire(msg({ chatId: '628111@c.us' })), PASSED);
+  assert.deepEqual(await h.fire(msg({ chatId: '628222@c.us' })), CLAIMED);
+  assert.equal(h.replies.length, 1);
+  t.mock.timers.setTime(Date.UTC(2026, 11, 23, 10, 1)); // the server clock is set back
+  assert.deepEqual(await h.fire(msg({ chatId: '628111@c.us' })), CLAIMED);
+});
+
+test('a failure that concerns one message only pauses nothing', async () => {
+  const h = await enable();
+  h.state.sendFails = 'Session is not connected. The WhatsApp client is not ready.';
+  await h.fire(msg());
+  h.state.sendFails = undefined;
+  h.state.respond = async () => ({ ok: false, status: 503, statusText: '', headers: {}, body: 'Sends are paused' });
+  await h.fire(msg());
+  h.state.respond = async () => okBody('Hello!');
+  assert.deepEqual(await h.fire(msg()), CLAIMED);
+  assert.equal(h.replies.length, 1);
+});
+
+test('a call the gateway has no place for is made again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await enable();
+  // Every place for net.fetch is taken by other plugins, then every place for a call of this one.
+  h.state.respond = async () => { throw new Error('too many concurrent plugin net.fetch calls (max 16); retry shortly'); };
+  assert.deepEqual(await h.fire(msg()), CLAIMED);
+  assert.equal(h.fetches.length, 1);
+  h.state.respond = async () => okBody('Hello!');
+  h.state.sendFails = 'capability call rejected: too many concurrent capability calls (limit 32)';
+  t.mock.timers.tick(250);
+  await settle();
+  assert.equal(h.fetches.length, 2);
+  assert.equal(h.replies.length, 0);
+  h.state.sendFails = undefined;
+  t.mock.timers.tick(250);
+  await settle();
+  assert.deepEqual(h.replies.map(r => r.text), ['Hello!']);
+  assert.equal(h.fetches.length, 2, 'the provider is asked once');
+  assert.ok(!h.logs.some(l => l.startsWith('error')));
+});
+
+test('the name of a document is not sent to the provider, its caption is', async () => {
+  // whatsapp-web.js hands on the file name as the body of a document sent without a caption.
+  const h = await enable();
+  const media = { mimetype: 'application/pdf', filename: 'Contract Budi Santoso.pdf' };
+  assert.deepEqual(await h.fire(msg({ type: 'document', body: 'Contract Budi Santoso.pdf', media })), PASSED);
+  assert.equal(h.fetches.length, 0);
+  assert.deepEqual(await h.fire(msg({ type: 'document', body: 'is this one right?', media })), CLAIMED);
+  assert.equal(JSON.parse(h.fetches[0].init?.body as string).messages.at(-1).content, 'is this one right?');
+});
+
+test('links, sums and code in an answer arrive as the model wrote them', async () => {
+  const h = await enable();
+  const answer = 'See https://example.com/a__b__c, 2 * 3 * 4 = 24:\n```\n__init__ = a * b * c\n```';
+  h.state.respond = async () => okBody(answer);
+  await h.fire(msg());
+  assert.deepEqual(h.replies.map(r => r.text), [answer]);
 });

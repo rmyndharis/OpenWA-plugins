@@ -1,7 +1,10 @@
 import type { IPlugin, PluginContext, HookContext, HookResult, IncomingMessage } from '../types/openwa';
 import { fetchChatCompletion, type ChatCompletionConfig } from './api-client.ts';
+import { limitHostCalls, sendWhenFree } from './host-calls.ts';
 import { isBroadcastJid } from './jid.ts';
 import { mdToWhatsApp } from './md-to-wa.ts';
+import { errorText } from './send-outcome.ts';
+import { typedText } from './typed-text.ts';
 
 declare const __PLUGIN_VERSION__: string;
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ !== 'undefined' ? __PLUGIN_VERSION__ : '0.0.0-dev';
@@ -82,10 +85,16 @@ const SEEN_PER_SESSION = 500;
 
 const HOUR_MS = 60 * 60_000;
 
-// Provider calls open at once. The host allows 8 concurrent `net.fetch` calls per plugin within a
-// global cap of 16 across all plugins and refuses the next one, and a model call can hold its slot for
-// the whole timeout, so keeping MAX_IN_FLIGHT = 8 matches the per-plugin cap and prevents bursting past it.
+// Answers in progress at once, from the provider call to the sent reply. From 0.39.0 the host allows 8
+// concurrent `net.fetch` calls per plugin, within 16 across all plugins, and a model call can hold its
+// slot for the whole timeout.
 const MAX_IN_FLIGHT = 8;
+
+// The host's refusals that hold for every send of a session, and the one that holds for a chat, for hours:
+// quiet hours, the breaker, a spent daily allowance. An answer written meanwhile is paid for and never sent.
+const SESSION_REFUSED = /^(?:Sends are paused|Daily send allowance of \d)/;
+const CHAT_REFUSED = /^Daily allowance of \d+ new conversation/;
+const PAUSE_MS = 60_000;
 
 // Cut to `max` UTF-16 code units without leaving half of a surrogate pair at the end.
 function truncate(s: string, max: number): string {
@@ -96,12 +105,15 @@ function truncate(s: string, max: number): string {
 export default class AIResponder implements IPlugin {
   // Held for healthCheck(), which the host calls with no context of its own.
   private ctx: PluginContext | null = null;
+  private fetch!: PluginContext['net']['fetch'];
   // Rate limits, counted per clock hour and kept in memory only, so a restart or re-enable starts a fresh
   // window. All of it is dropped when the hour turns, which also keeps the maps bounded.
   private hour = -1;
   private readonly perChat = new Map<string, number>();
   private readonly perSession = new Map<string, number>();
   private readonly warned = new Set<string>();
+  /** sessionId, or `${sessionId}:${chatId}` -> when messages are answered again after such a refusal. */
+  private readonly pausedUntil = new Map<string, number>();
   private inFlight = 0;
   /** sessionId -> recently claimed message ids, oldest first. */
   private readonly seen = new Map<string, Set<string>>();
@@ -109,6 +121,8 @@ export default class AIResponder implements IPlugin {
   async onEnable(ctx: PluginContext): Promise<void> {
     this.ctx = ctx;
     const cfg = parseConfig(ctx.config); // fail fast: a bad base config aborts enable
+    // Waits for a slot when other plugins hold them all: the message is claimed, so nobody else answers it.
+    this.fetch = limitHostCalls(ctx.net.fetch.bind(ctx.net), MAX_IN_FLIGHT);
     ctx.registerHook('message:received', (hook: HookContext) => this.onMessage(ctx, hook), HOOK_PRIORITY);
     ctx.logger.log(`ai-responder v${PLUGIN_VERSION} enabled with model ${cfg.model}`);
   }
@@ -133,12 +147,14 @@ export default class AIResponder implements IPlugin {
     const pass = { continue: true };
     if (hook.source !== 'Engine' || !hook.sessionId) return pass;
     const m = (hook.data ?? {}) as Partial<IncomingMessage>;
-    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never triggers two model calls.
-    if (m.fromMe || m.isForwarded || m.hdCopyOf || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return pass;
+    const body = typedText(m as IncomingMessage);
+    // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
+    // both engines from 0.41.3); it must not draw a second model call.
+    if (m.fromMe || m.isForwarded || m.hdCopyOf || !body.trim() || !m.chatId || !m.id) return pass;
     // A contact card carries its vCard in the body, a poll its question, and from 0.23.5 a Baileys order
     // its note and a product card its title: text nobody typed at this bot, and a vCard would send a
-    // contact's details to the provider. 'unknown' stays admitted, since business button and list
-    // replies land there on whatsapp-web.js, and 'text' is not allowlisted, since media captions arrive
+    // contact's details to the provider. 'unknown' stays admitted, since a tapped button or list reply
+    // arrives that way before host 0.23.7, and 'text' is not allowlisted, since media captions arrive
     // under their own media type.
     if (m.type === 'contact' || m.type === 'poll' || m.type === 'order' || m.type === 'product') return pass;
     // On whatsapp-web.js a shared location's body is its base64 map thumbnail (Baileys leaves it empty), so
@@ -169,21 +185,33 @@ export default class AIResponder implements IPlugin {
     if (!seen) this.seen.set(sessionId, (seen = new Set()));
     // A redelivery of a message this plugin already claimed is still its own: claim it again, do nothing.
     if (seen.has(m.id)) return { continue: false };
-    if (!this.withinLimits(ctx, cfg, sessionId, m.chatId)) return pass;
-    seen.add(m.id);
+    const { chatId, id } = m;
+    if (this.isPaused(sessionId) || this.isPaused(`${sessionId}:${chatId}`)) return pass;
+    if (!this.withinLimits(ctx, cfg, sessionId, chatId)) return pass;
+    seen.add(id);
     if (seen.size > SEEN_PER_SESSION) seen.delete(seen.values().next().value as string);
 
-    const { chatId, id, body } = m;
     this.inFlight++;
     void this.answer(ctx, cfg, sessionId, chatId, id, body)
-      .catch(e => ctx.logger.error('ai-responder: reply failed', e))
+      .catch(e => {
+        const reason = errorText(e);
+        ctx.logger.error('ai-responder: reply failed', reason);
+        if (SESSION_REFUSED.test(reason)) this.pausedUntil.set(sessionId, Date.now() + PAUSE_MS);
+        else if (CHAT_REFUSED.test(reason)) this.pausedUntil.set(`${sessionId}:${chatId}`, Date.now() + PAUSE_MS);
+      })
       .finally(() => this.inFlight--);
     // Claimed before the outcome is known. A provider failure is logged and ends in silence rather than
     // in another plugin answering a message that was meant for this one.
     return { continue: false };
   }
 
-  // Per-chat and per-session hourly limits, and the cap on open provider calls. Every claimed message
+  private isPaused(key: string): boolean {
+    const wait = (this.pausedUntil.get(key) ?? 0) - Date.now();
+    // A longer wait can only come from a clock that was set back since.
+    return wait > 0 && wait <= PAUSE_MS;
+  }
+
+  // Per-chat and per-session hourly limits, and the cap on answers in progress. Every claimed message
   // counts, answered or not: the provider call is what costs, and a timed-out call may still be billed. A
   // message over a limit is not claimed.
   private withinLimits(ctx: PluginContext, cfg: ResponderConfig, sessionId: string, chatId: string): boolean {
@@ -193,11 +221,12 @@ export default class AIResponder implements IPlugin {
       this.perChat.clear();
       this.perSession.clear();
       this.warned.clear();
+      this.pausedUntil.clear();
     }
     if (this.inFlight >= MAX_IN_FLIGHT) {
       if (!this.warned.has('busy')) {
         this.warned.add('busy');
-        ctx.logger.warn(`ai-responder: ${MAX_IN_FLIGHT} provider calls already open, leaving new messages unanswered`);
+        ctx.logger.warn(`ai-responder: ${MAX_IN_FLIGHT} answers still in progress, leaving new messages unanswered`);
       }
       return false;
     }
@@ -233,9 +262,9 @@ export default class AIResponder implements IPlugin {
     messageId: string,
     body: string,
   ): Promise<void> {
-    const text = await fetchChatCompletion(ctx.net.fetch.bind(ctx.net), cfg, truncate(body.trim(), cfg.maxInputChars));
-    const formatted = mdToWhatsApp(text.trim()).trim();
+    const text = await fetchChatCompletion(this.fetch, cfg, truncate(body.trim(), cfg.maxInputChars));
+    const formatted = mdToWhatsApp(text.trim(), true).trim();
     if (!formatted) throw new Error('AI API returned an empty reply after formatting');
-    await ctx.messages.reply(sessionId, chatId, messageId, formatted);
+    await sendWhenFree(() => ctx.messages.reply(sessionId, chatId, messageId, formatted));
   }
 }

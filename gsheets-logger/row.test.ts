@@ -29,6 +29,35 @@ test('sent maps to an out row', () => {
   assert.equal(row[7], ''); // no contact -> empty senderName
 });
 
+test('in a group, from holds the member who wrote the message', () => {
+  // Both engines put the group in `from` and the member in `author`; Baileys often knows the member by `@lid` only.
+  const group = { id: 'M1', to: '62800@c.us', chatId: '120363@g.us', body: 'I agree', type: 'text', isGroup: true };
+  const cells = (event: 'message:received' | 'message:sent', data: object) => {
+    const row = buildRow({ event, sessionId: 's1', timestamp: T, source: 'Engine', data });
+    return [row[4], row[5]];
+  };
+  for (const author of ['62811@c.us', '1234567890@lid']) {
+    assert.deepEqual(cells('message:received', { ...group, from: '120363@g.us', author, fromMe: false }), ['120363@g.us', author]);
+  }
+  assert.deepEqual(cells('message:received', { ...group, from: '120363@g.us', fromMe: false }), ['120363@g.us', '120363@g.us']);
+  // A message of the account itself already names it.
+  const own = { ...group, from: '62800@c.us', to: '120363@g.us', author: '62800:5@c.us', fromMe: true };
+  assert.deepEqual(cells('message:sent', own), ['120363@g.us', '62800@c.us']);
+});
+
+test('half a surrogate pair or a NUL in a crafted message does not reach the append', () => {
+  const row = buildRow({
+    event: 'message:received', sessionId: 's1', timestamp: T, source: 'Engine',
+    data: {
+      id: 'M1\ud83d', from: '62811@c.us', to: '62800@c.us', chatId: '62811@c.us', type: 'text', fromMe: false, isGroup: false,
+      body: 'a\ud83d b\ude00 c\u0000d \u{1F600}', contact: { pushName: '\u0000=1+1' },
+    },
+  });
+  assert.equal(row[10], 'a\ufffd b\ufffd c\ufffdd \u{1F600}');
+  assert.equal(row[7], '\ufffd=1+1'); // replaced, not cut out: that would bare the formula behind it
+  assert.equal(row[11], 'M1\ufffd');
+});
+
 test('failed maps error and input fields, no message id', () => {
   const row = buildRow({
     event: 'message:failed', sessionId: 's1', timestamp: T, source: 'MessageService',

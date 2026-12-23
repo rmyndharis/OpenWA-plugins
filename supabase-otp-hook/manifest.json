@@ -1,7 +1,7 @@
 {
   "id": "supabase-otp-hook",
   "name": "Supabase Auth OTP",
-  "version": "0.3.26",
+  "version": "0.3.27",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Deliver Supabase Auth phone OTPs over WhatsApp.",
@@ -21,7 +21,7 @@
   ],
   "status": "beta",
   "minOpenWAVersion": "0.8.16",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "sdkVersion": "1",
   "permissions": [
     "webhook:ingress",
@@ -70,7 +70,7 @@
         "type": "textarea",
         "default": "{appName} | Your verification code is {otp}",
         "title": "Message template",
-        "description": "WhatsApp message body. {appName} and {otp} are replaced with the app name and one-time code. Keep it short; WhatsApp may require an approved template for business-initiated messages."
+        "description": "WhatsApp message body. {appName} and {otp} are replaced with the app name and one-time code. Keep it short. WhatsApp can restrict a number that sends many first messages to people who have never written to it."
       },
       "fallbackSessionId": {
         "type": "string",
@@ -96,7 +96,7 @@
         },
         "messageTemplate": {
           "title": "Plantilla de mensaje",
-          "description": "Cuerpo del mensaje de WhatsApp. {appName} y {otp} se sustituyen por el nombre de la app y el código de un solo uso. Mantenlo breve; WhatsApp puede exigir una plantilla aprobada para los mensajes iniciados por la empresa."
+          "description": "Cuerpo del mensaje de WhatsApp. {appName} y {otp} se sustituyen por el nombre de la app y el código de un solo uso. Mantenlo breve. WhatsApp puede restringir un número que envía muchos primeros mensajes a personas que nunca le han escrito."
         },
         "fallbackSessionId": {
           "title": "Sesión de WhatsApp de respaldo",
@@ -118,7 +118,7 @@
         },
         "messageTemplate": {
           "title": "Modèle de message",
-          "description": "Corps du message WhatsApp. {appName} et {otp} sont remplacés par le nom de l'application et le code à usage unique. Gardez-le court ; WhatsApp peut exiger un modèle approuvé pour les messages initiés par l'entreprise."
+          "description": "Corps du message WhatsApp. {appName} et {otp} sont remplacés par le nom de l'application et le code à usage unique. Gardez-le court ; WhatsApp peut restreindre un numéro qui envoie beaucoup de premiers messages à des personnes qui ne lui ont jamais écrit."
         },
         "fallbackSessionId": {
           "title": "Session WhatsApp de secours",
@@ -140,7 +140,7 @@
         },
         "messageTemplate": {
           "title": "Modello di messaggio",
-          "description": "Corpo del messaggio WhatsApp. {appName} e {otp} vengono sostituiti con il nome dell'app e il codice monouso. Mantienilo breve; WhatsApp potrebbe richiedere un modello approvato per i messaggi avviati dall'azienda."
+          "description": "Corpo del messaggio WhatsApp. {appName} e {otp} vengono sostituiti con il nome dell'app e il codice monouso. Mantienilo breve. WhatsApp può limitare un numero che invia molti primi messaggi a persone che non gli hanno mai scritto."
         },
         "fallbackSessionId": {
           "title": "Sessione WhatsApp di riserva",
@@ -162,7 +162,7 @@
         },
         "messageTemplate": {
           "title": "قالب الرسالة",
-          "description": "نص رسالة WhatsApp. يُستبدَل {appName} و{otp} باسم التطبيق والرمز لمرة واحدة. اجعله قصيراً؛ فقد يتطلب WhatsApp قالباً معتمداً للرسائل التي يبادر بها النشاط التجاري."
+          "description": "نص رسالة WhatsApp. يُستبدَل {appName} و{otp} باسم التطبيق والرمز لمرة واحدة. اجعله قصيراً. وقد يقيّد WhatsApp رقماً يرسل رسائل أولى كثيرة إلى أشخاص لم يراسلوه من قبل."
         },
         "fallbackSessionId": {
           "title": "جلسة WhatsApp الاحتياطية",
@@ -184,7 +184,7 @@
         },
         "messageTemplate": {
           "title": "תבנית הודעה",
-          "description": "גוף הודעת ה-WhatsApp. {appName} ו-{otp} מוחלפים בשם האפליקציה ובקוד החד-פעמי. יש לשמור על נוסח קצר; ייתכן שתידרש ב-WhatsApp תבנית מאושרת להודעות ביוזמת העסק."
+          "description": "גוף הודעת ה-WhatsApp. {appName} ו-{otp} מוחלפים בשם האפליקציה ובקוד החד-פעמי. יש לשמור על נוסח קצר. WhatsApp עלולה להגביל מספר ששולח הודעות ראשונות רבות לאנשים שמעולם לא כתבו לו."
         },
         "fallbackSessionId": {
           "title": "סשן WhatsApp גיבוי",
@@ -206,7 +206,7 @@
         },
         "messageTemplate": {
           "title": "సందేశ టెంప్లేట్",
-          "description": "WhatsApp సందేశ బాడీ. {appName}, {otp} లను యాప్ పేరు, వన్-టైమ్ కోడ్‌తో భర్తీ చేస్తారు. దీన్ని చిన్నగా ఉంచండి; వ్యాపారం ప్రారంభించే సందేశాలకు WhatsApp ఆమోదించిన టెంప్లేట్‌ను కోరవచ్చు."
+          "description": "WhatsApp సందేశ బాడీ. {appName}, {otp} లను యాప్ పేరు, వన్-టైమ్ కోడ్‌తో భర్తీ చేస్తారు. దీన్ని చిన్నగా ఉంచండి. తనకు ఎప్పుడూ సందేశం పంపని వ్యక్తులకు ఎక్కువ సంఖ్యలో మొదటి సందేశాలు పంపే నంబర్‌ను WhatsApp పరిమితం చేయవచ్చు."
         },
         "fallbackSessionId": {
           "title": "ఫాల్‌బ్యాక్ WhatsApp సెషన్",
@@ -228,7 +228,7 @@
         },
         "messageTemplate": {
           "title": "消息模板",
-          "description": "WhatsApp 消息正文。{appName} 和 {otp} 会分别替换为应用名称和一次性验证码。请保持简短；对于企业主动发起的消息，WhatsApp 可能要求使用已获批准的模板。"
+          "description": "WhatsApp 消息正文。{appName} 和 {otp} 会分别替换为应用名称和一次性验证码。请保持简短。如果一个号码向许多从未给它发过消息的人发送首条消息，WhatsApp 可能会限制该号码。"
         },
         "fallbackSessionId": {
           "title": "备用 WhatsApp 会话",
@@ -250,7 +250,7 @@
         },
         "messageTemplate": {
           "title": "訊息範本",
-          "description": "WhatsApp 訊息內文。{appName} 及 {otp} 會分別替換為應用程式名稱及一次性驗證碼。請保持簡短；對於由企業主動發起的訊息，WhatsApp 可能要求使用已獲批核的範本。"
+          "description": "WhatsApp 訊息內文。{appName} 及 {otp} 會分別替換為應用程式名稱及一次性驗證碼。請保持簡短。如果一個號碼向許多從未傳訊息給它的人發送首則訊息，WhatsApp 可能會限制該號碼。"
         },
         "fallbackSessionId": {
           "title": "備用 WhatsApp 工作階段",
@@ -272,7 +272,7 @@
         },
         "messageTemplate": {
           "title": "संदेश टेम्पलेट",
-          "description": "WhatsApp संदेश का मुख्य भाग। {appName} और {otp} को ऐप के नाम और वन-टाइम कोड से बदल दिया जाता है। इसे छोटा रखें; बिज़नेस की ओर से शुरू किए गए संदेशों के लिए WhatsApp को स्वीकृत टेम्पलेट की ज़रूरत हो सकती है।"
+          "description": "WhatsApp संदेश का मुख्य भाग। {appName} और {otp} को ऐप के नाम और वन-टाइम कोड से बदल दिया जाता है। इसे छोटा रखें। जिस नंबर से ऐसे बहुत-से लोगों को पहला संदेश जाता है जिन्होंने उसे कभी संदेश नहीं भेजा, उस पर WhatsApp पाबंदी लगा सकता है।"
         },
         "fallbackSessionId": {
           "title": "फ़ॉलबैक WhatsApp सेशन",
@@ -294,7 +294,7 @@
         },
         "messageTemplate": {
           "title": "Nachrichtenvorlage",
-          "description": "Text der WhatsApp-Nachricht. {appName} und {otp} werden durch den Anwendungsnamen und den Einmalcode ersetzt. Halten Sie ihn kurz; WhatsApp kann für vom Unternehmen initiierte Nachrichten eine genehmigte Vorlage verlangen."
+          "description": "Text der WhatsApp-Nachricht. {appName} und {otp} werden durch den Anwendungsnamen und den Einmalcode ersetzt. Halten Sie ihn kurz. WhatsApp kann eine Nummer einschränken, die viele erste Nachrichten an Personen sendet, die ihr nie geschrieben haben."
         },
         "fallbackSessionId": {
           "title": "WhatsApp-Ersatzsitzung",
@@ -316,7 +316,7 @@
         },
         "messageTemplate": {
           "title": "Mesaj şablonu",
-          "description": "WhatsApp mesaj gövdesi. {appName} ve {otp}, uygulama adı ve tek kullanımlık kodla değiştirilir. Kısa tutun; WhatsApp, işletme tarafından başlatılan mesajlar için onaylı bir şablon gerektirebilir."
+          "description": "WhatsApp mesaj gövdesi. {appName} ve {otp}, uygulama adı ve tek kullanımlık kodla değiştirilir. Kısa tutun. WhatsApp, kendilerinden hiç mesaj almadığı kişilere çok sayıda ilk mesaj gönderen bir numarayı kısıtlayabilir."
         },
         "fallbackSessionId": {
           "title": "Yedek WhatsApp oturumu",
@@ -338,7 +338,7 @@
         },
         "messageTemplate": {
           "title": "Modelo de mensagem",
-          "description": "Corpo da mensagem do WhatsApp. {appName} e {otp} são substituídos pelo nome do aplicativo e pelo código de uso único. Mantenha-o curto; o WhatsApp pode exigir um modelo aprovado para mensagens iniciadas pela empresa."
+          "description": "Corpo da mensagem do WhatsApp. {appName} e {otp} são substituídos pelo nome do aplicativo e pelo código de uso único. Mantenha-o curto. O WhatsApp pode restringir um número que envia muitas primeiras mensagens a pessoas que nunca escreveram para ele."
         },
         "fallbackSessionId": {
           "title": "Sessão alternativa do WhatsApp",
@@ -360,7 +360,7 @@
         },
         "messageTemplate": {
           "title": "메시지 템플릿",
-          "description": "WhatsApp 메시지 본문입니다. {appName}과 {otp}는 각각 앱 이름과 일회용 코드로 바뀝니다. 짧게 작성하십시오. WhatsApp은 비즈니스가 먼저 보내는 메시지에 승인된 템플릿을 요구할 수 있습니다."
+          "description": "WhatsApp 메시지 본문입니다. {appName}과 {otp}는 각각 앱 이름과 일회용 코드로 바뀝니다. 짧게 작성하십시오. 이 번호로 메시지를 보낸 적이 없는 사람들에게 첫 메시지를 많이 보내면 WhatsApp이 번호를 제한할 수 있습니다."
         },
         "fallbackSessionId": {
           "title": "대체 WhatsApp 세션",
@@ -382,7 +382,7 @@
         },
         "messageTemplate": {
           "title": "Templat pesan",
-          "description": "Isi pesan WhatsApp. {appName} dan {otp} diganti dengan nama aplikasi dan kode sekali pakai. Usahakan tetap singkat; WhatsApp mungkin mewajibkan templat yang disetujui untuk pesan yang dimulai oleh bisnis."
+          "description": "Isi pesan WhatsApp. {appName} dan {otp} diganti dengan nama aplikasi dan kode sekali pakai. Usahakan tetap singkat. WhatsApp dapat membatasi nomor yang mengirim banyak pesan pertama ke orang yang belum pernah menulis ke nomor itu."
         },
         "fallbackSessionId": {
           "title": "Sesi WhatsApp cadangan",

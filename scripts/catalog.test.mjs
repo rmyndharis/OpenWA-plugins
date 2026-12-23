@@ -189,6 +189,7 @@ test('every catalog download URL pins the artifact digest', () => {
 
 const OK = {
   id: 'demo',
+  name: 'Demo',
   repository: 'https://github.com/rmyndharis/OpenWA-plugins',
   homepage: 'https://github.com/rmyndharis/OpenWA-plugins/tree/main/demo',
   sessionScoped: true,
@@ -302,7 +303,7 @@ test('manifest shapes and ingress rules match OpenWA host validation', () => {
   assert.throws(() => validateManifest('demo', { ...OK, net: 'bad' }), /"net" must be an object/);
   assert.throws(() => validateManifest('demo', { ...OK, net: { allow: 'example.com' } }), /"net\.allow" must be an array/);
   assert.throws(
-    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], sdkVersion: '2', ingress: [{ route: 'hook' }] }),
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], sdkVersion: '2', ingress: [{ route: 'hook', signature: { scheme: 'none' } }] }),
     /sdkVersion.*major must be "1"/,
   );
   assert.throws(
@@ -310,7 +311,7 @@ test('manifest shapes and ingress rules match OpenWA host validation', () => {
     /single URL path segment/,
   );
   assert.throws(
-    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r' }, { route: 'r' }] }),
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r', signature: { scheme: 'none' } }, { route: 'r' }] }),
     /duplicated/,
   );
   assert.throws(
@@ -318,7 +319,85 @@ test('manifest shapes and ingress rules match OpenWA host validation', () => {
     /signature\.scheme/,
   );
   assert.throws(
-    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r', response: { ack: { status: 100 } } }] }),
+    () => validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'r', signature: { scheme: 'none' }, response: { ack: { status: 100 } } }] }),
     /ack\.status/,
   );
+});
+
+test('a manifest that would make the gateway refuse the whole catalog is refused', () => {
+  // The gateway checks every entry of plugins.json before it lists one, so a single field of another type
+  // empties the Catalog tab of every installation.
+  for (const [field, value] of [
+    ['name', undefined],
+    ['name', ''],
+    ['name', 5],
+    ['type', ['extension']],
+    ['status', { stage: 'beta' }],
+    ['description', ['one', 'two']],
+    ['author', { name: 'Someone' }],
+    ['license', { type: 'MIT', url: 'https://opensource.org/license/mit' }],
+    ['keywords', 'otp, sms'],
+    ['keywords', ['otp', 2024]],
+    ['minOpenWAVersion', ['0.7.0']],
+    ['testedOpenWAVersion', 0.41],
+  ]) {
+    assert.throws(
+      () => validateManifest('demo', { ...OK, [field]: value }),
+      new RegExp(`"${field}" (is required|must be a)`),
+      `${field}: ${JSON.stringify(value)} must be refused`,
+    );
+  }
+  assert.doesNotThrow(() =>
+    validateManifest('demo', { ...OK, license: 'MIT', keywords: ['otp'], description: null, testedOpenWAVersion: '0.41.2' }),
+  );
+});
+
+test('a translated name or description that is not text is refused', () => {
+  // The gateway hands this block on unread, and the dashboard renders both for the language in use.
+  for (const text of [{ name: { text: 'Prueba' } }, { description: ['uno'] }]) {
+    assert.throws(() => validateManifest('demo', { ...OK, i18n: { es: text } }), /"i18n\.es\.(name|description)" must be a string/);
+  }
+  assert.doesNotThrow(() => validateManifest('demo', { ...OK, i18n: { es: { name: 'Prueba', description: 'uno' } } }));
+});
+
+test('a tag or a settings text the dashboard cannot draw is refused', () => {
+  const key = { type: 'string', title: 'Key', description: 'The key.' };
+  const settings = (field) => ({ configSchema: { type: 'object', properties: { key: field } } });
+  const translated = (field) => ({ i18n: { es: { name: 'Prueba', description: 'uno', config: { key: field } } } });
+  for (const [part, message] of [
+    [{ provides: 'tag' }, /"provides" must be an array of strings/],
+    [{ provides: ['tag', { name: 'tag' }] }, /"provides" must be an array of strings/],
+    [settings({ ...key, title: { en: 'Key' } }), /"configSchema\.key\.title" must be a string/],
+    [settings({ ...key, description: ['The', 'key.'] }), /"configSchema\.key\.description" must be a string/],
+    [settings(null), /"configSchema\.key" must be an object/],
+    [settings({ type: 'object', properties: { key: { ...key, title: 5 } } }), /"configSchema\.key\.key\.title" must be a string/],
+    [
+      settings({ type: 'array', items: { type: 'object', properties: { key: { ...key, title: 5 } } } }),
+      /"configSchema\.key\[\]\.key\.title" must be a string/,
+    ],
+    [translated({ title: { text: 'Clave' } }), /"i18n\.es\.key\.title" must be a string/],
+    [translated({ title: 'Clave', description: 5 }), /"i18n\.es\.key\.description" must be a string/],
+  ]) {
+    assert.throws(() => validateManifest('demo', { ...OK, ...part }), message);
+  }
+  assert.doesNotThrow(() =>
+    validateManifest('demo', { ...OK, provides: ['tag'], ...settings(key), ...translated({ title: 'Clave', description: 'La clave.' }) }),
+  );
+});
+
+test('an ingress route the gateway refuses at install is refused', () => {
+  const withRoute = (route) => () =>
+    validateManifest('demo', { ...OK, permissions: ['webhook:ingress'], ingress: [{ route: 'hook', ...route }] });
+  const withHeaders = (headers) => withRoute({ signature: { scheme: 'none' }, response: { ack: { headers } } });
+
+  assert.throws(withRoute({}), /signature must be an object with a scheme/);
+  assert.throws(withRoute({ signature: 'hmac-sha256' }), /signature must be an object with a scheme/);
+  assert.throws(withRoute({ signature: { header: 'x-signature' } }), /signature\.scheme "undefined" is not supported/);
+  assert.throws(withRoute({ route: 'hook\ud800', signature: { scheme: 'none' } }), /single URL path segment/);
+
+  for (const headers of [{ 'bad name': 'x' }, { '': 'x' }, { 'x-count': 1 }, { 'x-split': 'a\r\nb' }, { 'x-wide': 'a\u0100' }]) {
+    assert.throws(withHeaders(headers), /ack\.headers/, `${JSON.stringify(headers)} must be refused`);
+  }
+  assert.doesNotThrow(withHeaders({ 'Content-Type': 'text/plain', 'x-latin': 'caf\u00e9\t1' }));
+  assert.doesNotThrow(withRoute({ route: 'hook-\u{1f600}', signature: { scheme: 'none' } }));
 });

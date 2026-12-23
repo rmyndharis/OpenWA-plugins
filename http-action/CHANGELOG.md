@@ -5,6 +5,38 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.31] - 2026-12-24
+
+### Fixed
+
+- Send the reply to a `POST` later when OpenWA refused it, for example in quiet hours or while the session was not connected. The contact heard nothing, and sending the command again made the write twice.
+- Tell the contact that the result is not confirmed when OpenWA stopped while the backend worked on a `POST`. The contact heard nothing.
+- Answer every command of a backlog. OpenWA lets a plugin have 32 calls open, so after an outage most contacts heard nothing.
+- Reply without the quote when the command was deleted meanwhile. The reply was lost.
+- Stop inviting another try after a `POST` answered 502, 504, 520 or 524: a proxy got no answer from the backend, and the write may have happened.
+- Invite another try after a `POST` that never left OpenWA, as when the host name cannot be resolved. The contact was sent to the operator.
+- Ignore the file name of a document sent without a caption. whatsapp-web.js delivers it as the text, so a file named like a command ran the action.
+- Run no action for a message of WhatsApp's own assistant.
+- Cut phone numbers, and the path and query of a request, from logged errors.
+- Refuse to start with a token that contains a line break, or with an invalid API key header name. No request got through with either, and such a token was written to the log with every command.
+- Send a name or text with letters outside Latin-1 in a header. The request failed.
+- Match a trigger whose first letter a Turkish keyboard capitalised, such as `İptal` for `iptal`.
+- Keep an argument in curly quotes, as iPhones type them, together. It was split, and the backend got the wrong values.
+- Accept dots in plain text in a path, such as `shoes...`.
+- Keep all digits of a whole number above 2^53 in the backend's answer (Node.js 22 and later).
+- Read a JSON answer that starts with a byte order mark.
+- The `baseUrl` text in all 15 languages: without it the plugin does not start.
+- README: which copies of a photo are skipped on which OpenWA version, which messages arrive as `unknown`, that OpenWA 0.32.0 cannot be used, that it follows no redirect, and that values in `request.query` are not masked.
+
+### Changed
+
+- Send header values as UTF-8. A backend that reads headers as Latin-1 now sees accented letters differently.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
+### Added
+
+- README: what quiet hours and sending caps do to a reply, and how to exempt a session.
+
 ## [0.2.30] - 2026-12-21
 
 ### Fixed

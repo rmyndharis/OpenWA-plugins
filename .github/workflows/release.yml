@@ -42,7 +42,7 @@ jobs:
       - name: Resolve plugin id + version from tag
         run: |
           TAG="$GITHUB_REF_NAME"
-          if ! printf '%s' "$TAG" | grep -Eq '^[a-z0-9][a-z0-9._-]*-v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*-v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "Tag '$TAG' must be '<plugin-id>-vMAJOR.MINOR.PATCH'"; exit 1
           fi
           ID="${TAG%-v*}"
@@ -112,14 +112,19 @@ jobs:
             echo "SHA-256: \`$(cut -d' ' -f1 "$PLUGIN_ID.zip.sha256")\`"
           } >> notes.md
 
-      # A release is immutable once created (there is no --clobber), so a second run for the same tag has
+      # A release is immutable once published (there is no --clobber), so a second run for the same tag has
       # nothing to publish. It succeeds only when the published zip is byte-identical to this build; any
       # other difference means the tag and the release disagree, which must stay loud.
+      #
+      # `gh release create` uploads into a draft and publishes it last, so a run killed in between leaves a
+      # draft that `gh release view` finds and nobody can download from. It is removed and made anew.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json tagName > /dev/null 2>&1; then
+          FOUND=$(gh release view "$GITHUB_REF_NAME" --json isDraft,databaseId \
+            --jq 'if .isDraft then .databaseId else "published" end' 2> /dev/null || true)
+          if [ "$FOUND" = published ]; then
             gh release download "$GITHUB_REF_NAME" --pattern "$PLUGIN_ID.zip" --dir published
             PUBLISHED=$(sha256sum "published/$PLUGIN_ID.zip" | cut -d' ' -f1)
             ACTUAL=$(sha256sum "$PLUGIN_ID.zip" | cut -d' ' -f1)
@@ -128,6 +133,8 @@ jobs:
               exit 0
             fi
             echo "Release $GITHUB_REF_NAME exists but holds $PUBLISHED, while this build is $ACTUAL"; exit 1
+          elif [ -n "$FOUND" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$FOUND"
           fi
           gh release create "$GITHUB_REF_NAME" \
             "$PLUGIN_ID.zip" "$PLUGIN_ID.zip.sha256" \

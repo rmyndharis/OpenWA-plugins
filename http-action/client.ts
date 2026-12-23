@@ -45,6 +45,12 @@ export class HttpResponseBodyError extends Error {
   }
 }
 
+/** A whole number above 2^53 loses its last digits as a JS number, so an order or tracking number keeps its source text. */
+function keepBigIntegers(_key: string, value: unknown, context?: { source?: string }): unknown {
+  const source = context?.source ?? '';
+  return Number.isInteger(value) && !Number.isSafeInteger(value) && /^-?\d+$/.test(source) ? source : value;
+}
+
 /** Replace any existing header matching `name` case-insensitively before setting the canonical key. */
 function setHeaderCaseInsensitive(headers: Record<string, string>, name: string, value: string): void {
   const lower = name.toLowerCase();
@@ -66,9 +72,10 @@ export class HttpActionClient {
     if (res.body.length > MAX_RESPONSE_BYTES) {
       throw new HttpResponseBodyError('http-action: upstream response too large (RESPONSE_TOO_LARGE)', res.status);
     }
+    const body = res.body.replace(/^\uFEFF/, ''); // a byte order mark is no JSON, but many backends send one
     let data: unknown;
     try {
-      data = res.body.length ? JSON.parse(res.body) : undefined;
+      data = body.length ? JSON.parse(body, keepBigIntegers) : undefined;
     } catch {
       if (res.ok) {
         throw new HttpResponseBodyError('http-action: upstream returned invalid JSON (UPSTREAM_INVALID_JSON)', res.status);

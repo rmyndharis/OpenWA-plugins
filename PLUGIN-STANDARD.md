@@ -5,7 +5,7 @@ management/automation stays easy. Verified against OpenWA's plugin runtime (sand
 the same baseline as [`types/openwa.d.ts`](./types/openwa.d.ts) — re-check both together, since this
 document describes host behaviour that has moved repeatedly (per-session config in 0.7, boot re-enable
 in 0.10.5, the storage quota and `message:deleted` in 0.11.0, the `storage:use` gate in 0.17.0, hook
-result checks and sandboxed hook ordering in 0.23.6). The current baseline is OpenWA v0.41.2, including host-version floor enforcement and HTTPS origin grants for configured outbound endpoints (both 0.24.0), the secret rule for host overrides, `null` secret removal and the capped boot restore (0.26.0), outbound-only `message:ack`, edit-triggered `message:persisted`, query-aware empty-body ingress dedup and config push after `onEnable` (0.27.0), the 184 UTF-8 byte storage key limit, queued ingress dispatch timeout budget, `dedupBodyMismatchAsNew`, query-borne ingress `verified: false`, Baileys group `message:ack` progression and whatsapp-web.js system notice filtering (0.28.0/0.29.0), `isForwarded` / `forwardingScore` on `IncomingMessage` (0.29.1), the Baileys inbound media stream fix (0.30.0), `ChatSummary.phone` with an empty name for an unnamed privacy-id chat, effective handover on `ctx.mappings` reads, the session `linkPreview` default, the lone-surrogate storage key refusal, ingress manifest checks at install and update, worker bounds on log lines and unanswered capability calls, the code-less 409 that says a send may or may not have gone out (0.30.1 to 0.31.0), and, from 0.32.0 to 0.32.1, fail-closed pre-egress hooks, pinned egress routing, async `message:sent` echo suppression, webhook capability deadline clamping with retry send dedup, `AbortSignal` cancellation, 30 s idle worker ping/pong, single-part ZIP install uploads, strict `configUi` inline-only CSP, pre-result worker `dispatchId` clearing, and `PluginNetRequestInit.sessionId` plus host `netScopeId` scoping for off-dispatch fetches. In 0.33.0: `message:persisted` and `message:deleted` are paced for sandboxed plugins (at most 16 dispatches at a time, in order per stored row, results no longer read by the hook chain, refused past 10,000 queued or 64 MiB), an ingress webhook dispatch timeout now rejects the handler's in-flight capability calls, and sends are stored under the engine's resolved chat id (other-digit numbers, `@lid`). In 0.34.0: Baileys adds `album` (`{ id, index? }`) and `hdCopyOf` (the standard-quality message id copied by an HD dual-upload) on `IncomingMessage`, and `send-album` runs `message:sending` per photo (`type: 'image'`) and emits `message:failed` with `type: 'album'` if the engine fails before any photo starts. In 0.34.1: a media URL a plugin sends through `ctx.conversations.send` (`mediaUrl`) follows up to five redirects, each hop checked by the SSRF guard (a longer chain, an `https` to `http` hop or a redirect carrying credentials is refused with a fixed 400), where every earlier host refused any redirect; `ctx.net.fetch` still refuses every redirect. In 0.35.0: a phone id whose digits can be no number with its country code (a leading 0 or 10, fewer than 5 or more than 20 digits) is refused before it reaches WhatsApp Web, with nothing sent, and a Baileys send to one no longer waits on a LID lookup first; ids handed to whatsapp-web.js are trimmed and lower-cased, and its `checkNumberExists` asks about a number's digits only. In 0.36.0: `message:sending`, `message:persisted` and `message:failed` carry a send's chat id as it is filed (trimmed, lower-cased, without a `:` or `.0` suffix) rather than as the request wrote it; a phone id with a `.` or `_` besides the `.0` suffix names no number; `ctx.engine.checkNumberExists` answers `false` for a group, channel or privacy id; uninstalling a plugin deletes its conversation mappings; and a plugin that stops running on a session where no instance of it is bound has its takeovers there handed back to the bots, where they stay when it returns. In 0.37.0, which moves Baileys to 7.1.1 and leaves the plugin runtime, loader and ingress unchanged: a Baileys send whose recipient lookup WhatsApp never answers fails within a minute with a 503 saying nothing was sent, and one a reconnect or stop cut short before anything was written says it was not sent instead of that it may or may not have been sent; a Baileys media file that fails its MAC check, is cut short or is redirected off WhatsApp's media hosts arrives with the `omitted` marker; `ctx.engine.getChats` no longer lists some chats deleted on the phone or through the API; and `webhook:*` hooks can see the new `chat.update` event. In 0.38.0 (Baileys 7.2.0): `IncomingMessage` adds optional `adReferral` on Baileys Click-to-WhatsApp ads; `manifest.id` is capped at 120 characters and `net.allow` matching is case-insensitive; `PluginStorageService` runs per-plugin queued async `fs.promises` writes with teardown drain and optional PostgreSQL HA (`plugin_registry`, `plugin_kv`), while `PluginWorkerHost` queues `storage.*` calls FIFO up to 64 total (`maxInFlightCaps * 2`) and evicts queued storage calls when a webhook dispatch times out; webhook send dedup keys by payload hash and coalesces concurrent waiters; enabled wildcard (`*`) integration instances withhold base `plugin.config` from concrete instances (and from multiple wildcard instances) and retract both secret and non-secret base keys when removed or narrowed; and Baileys image sends reject SVGs and images over 50M pixels with `400` before writing to the socket. In 0.39.0 to 0.39.2: `PLUGIN_REGISTRY_RESYNC_INTERVAL_MS` (default `15000` ms) adds periodic PostgreSQL registry resync diffing alongside row-locked (`SELECT ... FOR UPDATE`) base and `sessionConfig` writes, JSONB key-order-independent config comparison, and `whenHydrated()` boot ordering; NUL (`U+0000`) characters are rejected in `manifest.json`, archive entry paths, and PostgreSQL registry writes; `CapabilityDispatcher.assertAuthorized` validates permissions synchronously before digesting and runtime argument validation rejects non-string `storage.list` `prefix`, malformed `net.fetch` init (`validatePluginNetInit`), malformed `conversation.send` envelopes (`validateConversationSendEnvelope`), and non-plain `mappingKey` objects; `ctx.net.fetch` enforces a per-plugin cap of `8` concurrent calls within the global `16` cap; `ctx.storage.set` pre-checks binary values and boxed primitives and accounts compact JSON bytes; `PluginWorkerHost` enforces expanded IPC payload bounds (50,000 nodes, depth 32, 4 MiB general, 128 MiB for `net.fetch`/`conversation.send`, and unlimited IPC bytes with the 50,000-node and depth-32 bounds on `ctx.storage.set`), `webhook-result` validation, streaming send-dedup digest bounds (10,000 nodes, depth 32), `worker-hooks.ts` `data` omission when unchanged, monotonic `performance.now()` webhook deadlines, fail-fast `dispatchHook` and waiter drain on worker exit, and caught/logged `onConfigChange` rejections; `PluginSearchProvider` caps raw hits scanned and whitelists documented `SearchResults`/`SearchHit` fields; and `DeliveryPreflight` checks expanded JSON bounds before `JSON.stringify`. In 0.40.0: `ctx.storage.set` widens its sandbox IPC expanded value limit from 50,000 to 100,000 values (keeping depth 32 and `PLUGIN_STORAGE_MAX_BYTES`, while all other capability verbs remain at 50,000), and `webhook-result` ignores off-shape `status`, `headers`, or `body` fields instead of failing an already-handled ingress delivery with 502. In 0.41.0 to 0.41.2: concrete-scoped enabled `PluginInstance` rows on `sessionScoped: false` plugins admit `net.allowConfigHosts` for active sessions; `AutomationRulesService` suppresses built-in auto-replies on chats in `'human'` or `'closed'` handover without consuming cooldown, `inheritedHandover` enforces `human > closed > bot` across `@c.us`/`@s.whatsapp.net` aliases even without `lidMappingStore`, and `IntegrationRetentionService` prunes stale mappings older than `INGRESS_RETENTION_DAYS` (default 90 days) for deleted sessions and removed/unbound instances; ingress timestamp headers require canonical `/^\d+$/` safe integers, busy conversation lanes defer with exponential backoff and jitter (250 ms up to 16 s base / 32 s with jitter), `UQ_integration_delivery_failures_open_delivery` deduplicates open unclaimed DLQ rows across concurrent replicas (`IngressReconcilerService` filters `claimedAt` in `ensureDeadLetterRow()` from 0.41.2), and `PluginInstanceService.regenerateSecret()` is serialized on the per-plugin mutation chain (0.41.2); `WorkerThreadChannel` strips `NODE_OPTIONS` with empty `execArgv`, `PluginWorkerHost` guards dead/terminated workers before `v8.deserialize()` on paced dispatches, and `PluginStorageService` schema-qualifies PostgreSQL `plugin_registry`/`plugin_kv` queries with schema-scoped advisory locks; `PluginSearchProvider` strips host-internal `callerScoped` and clamps `total` to `inScopeCount` on anomalous empty pages; and Baileys unwraps `audioStickerMessage` envelopes to `type: 'sticker'`, downloads keyless `@newsletter` channel media over HTTPS with `fileSha256` verification, and moves `inboundLimiter` inside media download so non-media `message:received` hooks are not head-of-line blocked.
+result checks and sandboxed hook ordering in 0.23.6). The current baseline is OpenWA v0.41.5, including host-version floor enforcement and HTTPS origin grants for configured outbound endpoints (both 0.24.0), the secret rule for host overrides, `null` secret removal and the capped boot restore (0.26.0), outbound-only `message:ack`, edit-triggered `message:persisted`, query-aware empty-body ingress dedup and config push after `onEnable` (0.27.0), query-borne ingress `verified: false` (0.27.1), the 184 UTF-8 byte storage key limit, queued ingress dispatch timeout budget, `dedupBodyMismatchAsNew`, Baileys group `message:ack` progression and whatsapp-web.js system notice filtering (0.28.0/0.29.0), `isForwarded` / `forwardingScore` on `IncomingMessage` (0.29.1), the Baileys inbound media stream fix (0.30.0), `ChatSummary.phone` with an empty name for an unnamed privacy-id chat, effective handover on `ctx.mappings` reads, the session `linkPreview` default, the lone-surrogate storage key refusal, ingress manifest checks at install and update, worker bounds on log lines and unanswered capability calls, the code-less 409 that says a send may or may not have gone out (0.30.1 to 0.31.0), and, from 0.32.0 to 0.32.1, fail-closed pre-egress hooks, pinned egress routing, async `message:sent` echo suppression, webhook capability deadline clamping with retry send dedup, `AbortSignal` cancellation, 30 s idle worker ping/pong, single-part ZIP install uploads, strict `configUi` inline-only CSP, pre-result worker `dispatchId` clearing, and `PluginNetRequestInit.sessionId` plus host `netScopeId` scoping for off-dispatch fetches. In 0.33.0: `message:persisted` and `message:deleted` are paced for sandboxed plugins (at most 16 dispatches at a time, in order per stored row, results no longer read by the hook chain, refused past 10,000 queued or 64 MiB), an ingress webhook dispatch timeout now rejects the handler's in-flight capability calls, and sends are stored under the engine's resolved chat id (other-digit numbers, `@lid`). In 0.34.0: Baileys adds `album` (`{ id, index? }`) and `hdCopyOf` (the id of the message an HD dual-upload copies) on `IncomingMessage`, and `send-album` runs `message:sending` per photo (`type: 'image'`) and emits `message:failed` with `type: 'album'` if the engine fails before any photo starts. In 0.34.1: a media URL a plugin sends through `ctx.conversations.send` (`mediaUrl`) follows up to five redirects, each hop checked by the SSRF guard (a longer chain, an `https` to `http` hop or a redirect carrying credentials is refused with a fixed 400), where every earlier host refused any redirect; `ctx.net.fetch` still refuses every redirect. In 0.35.0: a phone id whose digits can be no number with its country code (a leading 0 or 10, fewer than 5 or more than 20 digits) is refused before it reaches WhatsApp Web, with nothing sent, and a Baileys send to one no longer waits on a LID lookup first; ids handed to whatsapp-web.js are trimmed and lower-cased, and its `checkNumberExists` asks about a number's digits only. In 0.36.0: `message:sending`, `message:persisted` and `message:failed` carry a send's chat id as it is filed (trimmed, lower-cased, without a `:` or `.0` suffix) rather than as the request wrote it; a phone id with a `.` or `_` besides the `.0` suffix names no number; `ctx.engine.checkNumberExists` answers `false` for a group, channel or privacy id; uninstalling a plugin deletes its conversation mappings; and a plugin that stops running on a session where no instance of it is bound has its takeovers there handed back to the bots, where they stay when it returns. In 0.37.0, which moves Baileys to 7.1.1 and leaves the plugin runtime, loader and ingress unchanged: a Baileys send whose recipient lookup WhatsApp never answers fails within a minute with a 503 saying nothing was sent, and one a reconnect or stop cut short before anything was written says it was not sent instead of that it may or may not have been sent; a Baileys media file that fails its MAC check, is cut short or is redirected off WhatsApp's media hosts arrives with the `omitted` marker; `ctx.engine.getChats` no longer lists some chats deleted on the phone or through the API; and `webhook:*` hooks can see the new `chat.update` event. In 0.38.0 (Baileys 7.2.0): `IncomingMessage` adds optional `adReferral` on Baileys Click-to-WhatsApp ads; `manifest.id` is capped at 120 characters and `net.allow` matching is case-insensitive; `PluginStorageService` runs per-plugin queued async `fs.promises` writes with teardown drain and optional PostgreSQL HA (`plugin_registry`, `plugin_kv`), while `PluginWorkerHost` queues `storage.*` calls FIFO up to 64 total (`maxInFlightCaps * 2`) and evicts queued storage calls when a webhook dispatch times out; webhook send dedup keys by payload hash and coalesces concurrent waiters; enabled wildcard (`*`) integration instances withhold base `plugin.config` from concrete instances (and from multiple wildcard instances) and retract both secret and non-secret base keys when removed or narrowed; and Baileys image sends reject SVGs and images over 50M pixels with `400` before writing to the socket. In 0.39.0 to 0.39.2: `PLUGIN_REGISTRY_RESYNC_INTERVAL_MS` (default `15000` ms) adds periodic PostgreSQL registry resync diffing alongside row-locked (`SELECT ... FOR UPDATE`) base and `sessionConfig` writes, JSONB key-order-independent config comparison, and `whenHydrated()` boot ordering; NUL (`U+0000`) characters are rejected in `manifest.json`, archive entry paths, and PostgreSQL registry writes; `CapabilityDispatcher.assertAuthorized` validates permissions synchronously before digesting and runtime argument validation rejects non-string `storage.list` `prefix`, malformed `net.fetch` init (`validatePluginNetInit`), malformed `conversation.send` envelopes (`validateConversationSendEnvelope`), and non-plain `mappingKey` objects; `ctx.net.fetch` enforces a per-plugin cap of `8` concurrent calls within the global `16` cap; `ctx.storage.set` pre-checks binary values and boxed primitives and accounts compact JSON bytes; `PluginWorkerHost` enforces expanded IPC payload bounds (50,000 nodes, depth 32, 4 MiB general, 128 MiB for `net.fetch`/`conversation.send`, and unlimited IPC bytes with the 50,000-node and depth-32 bounds on `ctx.storage.set`), `webhook-result` validation, streaming send-dedup digest bounds (10,000 nodes, depth 32), `worker-hooks.ts` `data` omission when unchanged, monotonic `performance.now()` webhook deadlines, fail-fast `dispatchHook` and waiter drain on worker exit, and caught/logged `onConfigChange` rejections; `PluginSearchProvider` caps raw hits scanned and whitelists documented `SearchResults`/`SearchHit` fields; and `DeliveryPreflight` checks expanded JSON bounds before `JSON.stringify`. In 0.40.0: `ctx.storage.set` widens its sandbox IPC expanded value limit from 50,000 to 100,000 values (keeping depth 32 and `PLUGIN_STORAGE_MAX_BYTES`, while all other capability verbs remain at 50,000), and `webhook-result` ignores off-shape `status`, `headers`, or `body` fields instead of failing an already-handled ingress delivery with 502. In 0.41.0 to 0.41.2: concrete-scoped enabled `PluginInstance` rows on `sessionScoped: false` plugins admit `net.allowConfigHosts` for active sessions; `AutomationRulesService` suppresses built-in auto-replies on chats in `'human'` or `'closed'` handover without consuming cooldown, `inheritedHandover` enforces `human > closed > bot` across `@c.us`/`@s.whatsapp.net` aliases even without `lidMappingStore`, and `IntegrationRetentionService` prunes stale mappings older than `INGRESS_RETENTION_DAYS` (default 90 days) for deleted sessions and removed/unbound instances; ingress timestamp headers require canonical `/^\d+$/` safe integers, busy conversation lanes defer with exponential backoff and jitter (250 ms up to 16 s base / 32 s with jitter), `UQ_integration_delivery_failures_open_delivery` deduplicates open unclaimed DLQ rows across concurrent replicas (`IngressReconcilerService` filters `claimedAt` in `ensureDeadLetterRow()` from 0.41.2), and `PluginInstanceService.regenerateSecret()` is serialized on the per-plugin mutation chain (0.41.2); `WorkerThreadChannel` strips `NODE_OPTIONS` with empty `execArgv`, `PluginWorkerHost` guards dead/terminated workers before `v8.deserialize()` on paced dispatches, and `PluginStorageService` schema-qualifies PostgreSQL `plugin_registry`/`plugin_kv` queries with schema-scoped advisory locks; `PluginSearchProvider` strips host-internal `callerScoped` and clamps `total` to `inScopeCount` on anomalous empty pages; and Baileys unwraps `audioStickerMessage` envelopes to `type: 'sticker'`, downloads keyless `@newsletter` channel media over HTTPS with `fileSha256` verification, and moves `inboundLimiter` inside media download so non-media `message:received` hooks are not head-of-line blocked. In 0.41.3, which leaves the plugin runtime as it was: quiet hours (`SEND_QUIET_HOURS` or a session's `config.quietHours`) refuse a plugin's own send with a text only, before anything is sent and without `message:sending` or `message:failed` (item 14 of the runtime contract); `hdCopyOf` is set on both engines and on every kind of copy, and the copy of a status is dropped (item 17); Baileys delivers spoiler, group mention, question, question reply and bot messages, animated stickers, channel posts that were scheduled or show their admin and the newest polls as what they hold instead of as `unknown`, and key traffic, a chat's sharing setting, an option added to a poll, the notice that a status was shared, a group call and, on whatsapp-web.js, a message WhatsApp Web hides as unreadable no longer arrive as empty `unknown` messages; on Baileys a group call is reported by `call.received` alone, `from` is the caller's phone number when WhatsApp has reported it, and an outcome repeats the `from` of its `call.received`; conversation mappings of a deleted session or plugin instance are kept for `INGRESS_RETENTION_DAYS` from the deletion; an automation rule answers a photo with an HD copy once, and forwarding a message Baileys holds no readable content of answers 400 instead of 500; and a force-kill, a reconnect or an engine failure waits up to 3 s for the messages the engine had already handed over. In 0.41.4: `ctx.storage.get` and `ctx.storage.list` reject a read that failed (item 6); a document sent by URL takes its name from the URL on Baileys too (item 18); a whatsapp-web.js send whose session disconnected before its second attempt says that the message may or may not have been sent (item 14); an answer to someone who wrote first no longer counts as a new conversation for `SEND_PACING_COLD_DAILY_CAP` when a plugin sends it before the message it answers is stored; and an ingress route with the `standard-webhooks` scheme accepts every signature of a list joined with a comma and a space, as Supabase Auth sends it while its hook secret is rotated. In 0.41.5, which leaves the plugin runtime as it was: whatsapp-web.js types as Baileys does a business message withheld from linked devices, such as a one-time passcode (`masked` with an empty body; it was dropped), a round video note (`video`), an instant photo or video (`image`, `video`) and, when it has a text, the answer to a native-flow prompt or the greeting of a Click-to-WhatsApp ad (`text`), which were `unknown`; the answer to a business's request to call is no longer delivered on either engine; and on whatsapp-web.js `businessOwnerJid` ends in `@c.us` and `mentionedIds` of the chat history holds ids instead of objects.
 
 ## Principles
 
@@ -69,7 +69,7 @@ OpenWA-plugins/
   "keywords": ["…"],
   "status": "stable",           // "stable" | "beta" | "development"
   "minOpenWAVersion": "0.7.0",  // enforced at install and boot load since OpenWA v0.24.0
-  "testedOpenWAVersion": "0.41.2" // newest host checked; describe the verification scope in the README
+  "testedOpenWAVersion": "0.41.5" // newest host checked; describe the verification scope in the README
 }
 ```
 
@@ -79,19 +79,23 @@ plugin:
 - declares `sessionScoped` explicitly (`true` or `false`);
 - declares `testedOpenWAVersion` when `status` is `"stable"`;
 - ships a `CHANGELOG.md` carrying a released `## [x.y.z] - YYYY-MM-DD` heading;
-- has a `manifest.json` `version` equal to that heading's version.
+- has a `manifest.json` `version` equal to that heading's version;
+- has a manifest the gateway accepts: the required fields, text in every field the dashboard shows as text
+  (a single one of another type can make the gateway refuse the whole catalog or break its Plugins page),
+  and ingress routes that pass its install check (a gateway refuses a `none` scheme without
+  `ALLOW_UNSIGNED_INGRESS=true`).
 
 `catalog.mjs` only *warns* about i18n — a missing block, or a missing locale — but the test suite does
 not: `npm test` fails when a `stable` plugin is missing any supported locale, and when any plugin ships
 a locale that leaves a `configSchema` field without a translated `title`, or without a translated
 `description` where the English field has one, and when a field has no English `title` at all (the
 dashboard then shows its raw key). Treat
-i18n as gated; the warning is where you notice a gap, not where it is stopped. The shared locale list in `scripts/locales.mjs` matches OpenWA v0.41.2, including `id`; stable plugins must cover every non-English locale.
+i18n as gated; the warning is where you notice a gap, not where it is stopped. The shared locale list in `scripts/locales.mjs` matches OpenWA v0.41.5, including `id`; stable plugins must cover every non-English locale.
 
 ### `configSchema` field vocabulary (v0.7)
 
 A JSON-Schema-ish object the host renders into an authenticated form (writes go through
-`PUT /plugins/:id/config`). `{ "type": "object", "properties": { <key>: <field> } }`, where each
+`PUT /api/plugins/:id/config`). `{ "type": "object", "properties": { <key>: <field> } }`, where each
 field is:
 
 | Key | Applies to | Effect |
@@ -100,7 +104,7 @@ field is:
 | `title` / `description` | all | label + helper text |
 | `default` | all | seeded into the form; also the blank value for a new array row |
 | `required` | all | marks the label (advisory — not hard-enforced by the host) |
-| `secret` | scalar | masked on read (shown as `***`); an unchanged `***` write, or an empty string, keeps the stored value, and from 0.26.0 an explicit `null` removes it. Works at **any depth** (nested object / array row). In a list of rows a masked row is matched to its stored row by its other fields; from 0.31.0 a save that reorders rows or edits a row's other fields in place saves that row without its secret, so the operator enters it again. |
+| `secret` | scalar | masked on read (shown as `***`); an unchanged `***` write, or an empty string, keeps the stored value, and from 0.26.0 an explicit `null` removes it. Works at **any depth** (nested object / array row). In a list of rows a masked row is matched to its stored row by its other fields, so a save that moves, adds or removes rows keeps the secret of every row that was not edited. A row that matches none, because it was edited or is new with its secret left empty, gets the secret stored at its place in the list. That is another row's when a new row took the place of an old one or when edited rows changed places. It gets none, instead, when the save changes the number of rows, from 0.31.0 when it moves a row that was not edited, and from 0.41.4 when two edited rows changed places and together still have more fields in common with each other's stored row than with their own. An operator who edits a row and also moves, adds or removes one in the same save therefore enters the secret of the edited row again, and gives a new row its own. |
 | `enum` | scalar | renders as a `<select>` of the listed values |
 | `min` / `max` | number / string·textarea / array | value bound · min/maxLength · row count (HTML attribute, advisory) |
 | `pattern` | string / textarea | HTML validation regex |
@@ -160,8 +164,9 @@ the base `*` config. Two patterns honor overrides correctly:
 If your plugin **cannot** support per-session config — typically because it holds a single shared sink
 (e.g. one buffer, one queue) that can't attribute work to a session at flush time — that is an
 acceptable design choice, but it **must be documented** in the plugin's README **Compatibility** section
-under a `### Per-session config` heading, with the reason and any workaround (e.g. "run one instance per
-session"). See the per-plugin README convention below.
+under a `### Per-session config` heading, with the reason and any workaround (e.g. "run one gateway per
+destination", or "one instance per session" for a plugin with an ingress route, the only kind the gateway
+gives instances). See the per-plugin README convention below.
 
 **Reserved ids** (cannot be used): `whatsapp-web.js`, `baileys`, `auto-reply`, `translation`.
 **Package limits** (enforced by OpenWA at install): ≤ 5 MB compressed, ≤ 200 files, ≤ 20 MB uncompressed.
@@ -219,13 +224,23 @@ different bot answering something unrelated.
 
 All of these follow from the priority table above; none is a bug in the plugins involved.
 
+**`chat-flow` (75) with an empty `trigger` starves the responders after it of typed messages.** With no
+trigger word, the default, any typed text or caption opens the menu, and an open menu claims those that
+follow. Only the third wrong answer in a row goes through unclaimed and closes it, and the next text opens it
+again. A sticker, a voice note, a file without a caption, a shared card and a forwarded message are not
+claimed. Set a trigger word to use `faq-bot`, `typebot-connector`, `after-hours` or `ai-responder` on the same
+session.
+
 **`faq-bot` (80) partially starves `after-hours` (95).** With `fallbackReply` set, `faq-bot` answers and
-claims any message no rule matched — but only the first one in each `fallbackCooldownSec` window
+claims a typed message no rule matched, but only the first one in each `fallbackCooldownSec` window
 (default `600`). Later messages in that window are not claimed and reach `after-hours`, which sends the
 away message subject to its own `cooldownSec`. A contact messaging out of hours therefore gets the
 faq-bot fallback first and the after-hours notice afterwards: two different answers to one conversation.
-Leave `fallbackReply` empty when both are enabled, so `after-hours` is the only voice outside business
-hours. (At `fallbackCooldownSec: 0` the fallback claims every message and `after-hours` never sends.)
+Leave `fallbackReply` empty when both are enabled, so that outside business hours `after-hours` alone
+answers what no rule matches. (`fallbackCooldownSec: 0` does not do that: `after-hours` still answers what
+the fallback leaves alone. That is a sticker, a voice note, a file without a caption, a location, a poll, a
+shared contact, order or product, a forwarded message, a text that arrives more than five minutes after it was
+written and, for a minute after a fallback could not be sent, every further text of that chat.)
 
 **`typebot-connector` (85) fully starves `after-hours` (95).** It claims every message in its scope, and
 its scope is every engine-sourced, non-`fromMe` message with a chat id: one-to-one chats always, group
@@ -258,15 +273,18 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
 2. **Hook handlers are bounded to ~5 s.** Never await slow work (HTTP calls, media processing) inside a
    hook: return `{ continue: true }` synchronously and float the promise
    (`void handle().catch(log)`). An ingress handler is bounded the same way, but floating the whole send
-   there hides a failure nobody else sees: the provider was acked before the handler ran, so a send that
-   rejects instantly is a lost message with no retry anywhere. Race it against a short deadline and throw
-   when the send loses (see supabase-otp-hook), which retries and dead-letters that delivery while a
-   merely slow send still finishes in the background.
+   there hides a failure nobody else sees: the provider gets its ack whatever the handler does, so a send
+   that rejects instantly is a lost message with no retry anywhere. Race it against a short deadline and
+   throw when the send fails within it (see supabase-otp-hook), which retries and dead-letters that
+   delivery while a merely slow send still finishes in the background. By default the handler gets a failing
+   delivery three times with `QUEUE_ENABLED=true`, 5 s and 10 s apart, and five times without the queue, the
+   first at once and the others about a minute apart (hosts below 0.11.0: once).
 3. **Hosts declared via config (`net.allowConfigHosts`) must be required, non-empty config** — the net
    gate reads the RAW `ctx.config`, so a **code-side** default host is invisible to the gate and every
-   fetch silently no-ops. Fail fast in `readConfig` when the host field is empty. A **manifest**
-   `configSchema` `default` does reach the gate: the host seeds top-level declared defaults into the
-   stored and runtime config at load, so a manifest default and a code default that disagree now
+   fetch rejects with "Plugin <id> may not fetch <url> ...". That text holds the whole URL, so a key in
+   its query ends up wherever the error is logged. Fail fast in `readConfig` when the host field is empty.
+   A **manifest** `configSchema` `default` does reach the gate: the host seeds top-level declared defaults
+   into the stored and runtime config at load, so a manifest default and a code default that disagree now
    resolve to the manifest's, silently. (Top-level only — defaults nested under `properties`/`items`
    are not seeded. A required field with no declared default deliberately stays absent, because that
    needs real operator input; the host never enforces `required` itself.)
@@ -289,13 +307,16 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
      `onConfigChange` immediately after `onEnable` finishes.
    - **In-memory state does NOT survive** (each enable spawns a fresh worker). A cooldown or throttle
      kept only in a `Map` silently re-arms on every restart — persist it or document the reset.
+     `cooldown.ts` is the shared in-memory one: it keeps the 5,000 keys used last, and a clock that was set
+     back ends a cooldown instead of stretching it.
    - **An ERROR status does NOT exclude a plugin from restore** — the boot filter keys on the operator's
      standing enable decision, not on status, and status is reset on every load anyway. What is *not*
      automatic is recovery mid-run: nothing respawns a worker that crashed after boot, so that plugin
      stays down until the next restart or an explicit re-enable.
    - `onDisable` now runs on graceful shutdown (SIGTERM), and `onUnload` on uninstall/in-place update.
-5. **Cross-host redirects cannot be blocked plugin-side** (`PluginNetRequestInit` exposes no redirect
-   option) — redirect-based SSRF defense is the host's job; do not treat it as a plugin release gate.
+5. **`ctx.net.fetch` follows no redirect.** A backend that answers 301 or 302 fails the call, so the
+   operator has to enter the final URL. `PluginNetRequestInit` has no option for it: redirect-based SSRF
+   defense is the host's job, not a plugin release gate.
    Background timers and retry pumps outside an active dispatch should pass `sessionId` on
    `PluginNetRequestInit` (`0.32.1+`) so host `allowConfigHosts` resolves for that concrete session.
 6. **`ctx.storage` charges per KEY, not just per byte, and bounds key length.** Each key is one JSON
@@ -311,6 +332,10 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    From 0.39.2, `ctx.storage.set` values are also bound by the sandbox IPC argument limit: at most 50,000 expanded values on 0.39.2 (widened to 100,000 expanded values from 0.40.0) and nesting depth 32, where every primitive, array, or object counts as one value, object keys are free, and a shared reference counts on each visit (refusing with `capability arguments rejected: ...`). Store bulk tabular data such as buffered rows as JSON-encoded strings rather than nested arrays of cells so each row counts as one value and stays compatible with 0.39.2 hosts too.
    Always handle a rejected `set` — a swallowed quota error is silent data loss, and a
    `healthCheck` that ignores it reports green while dropping messages.
+   A failed read looks like an empty one up to 0.41.3: `get` answers `null` and `list` answers `[]` when the
+   file or the database could not be read; from 0.41.4 both reject. So before you write back a map that was
+   read, do not take `null` for "empty" on a key that is known to exist, and catch a rejected read in a timer
+   or in a call nobody awaits.
 7. **`{ continue: false }` is a veto on exactly two events.** On `message:sending` it blocks the send
    (the API caller gets HTTP 400) and on `webhook:before` it cancels that delivery. On every
    notification event (`message:received`, `message:sent`, `session:*`, …) it only stops the remaining
@@ -330,22 +355,33 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    **globally** shared across all plugins and workers (per-plugin overflow throws `too many concurrent net.fetch calls for plugin <id> (max 8); retry shortly`); 50 MiB storage (184 UTF-8 bytes max per storage key on `set` from 0.28.0, and from 0.39.2 binary/boxed-primitive pre-check with compact JSON accounting and strict string `prefix` validation on `storage.list`); 10 MiB
    fetch response body; 198 log lines / 10 s at 8 KiB per line (from 0.31.0 the worker drops the rest itself, and
    counts every level, debug included); plus from 0.39.2 manifest/archive/registry NUL-byte rejection, synchronous `assertVerbPermission` and argument validation on `net.fetch` and `conversation.send`, IPC expanded bounds (50,000 values / depth 32 / 4 MiB general, 128 MiB media, and unlimited IPC bytes with depth 32 and 100,000 values on `ctx.storage.set` from 0.40.0, 50,000 on 0.39.2, counting each value with keys free and shared references counted per visit), off-shape `webhook-result` field filtering from 0.40.0 (validated with 502 on 0.39.2), caught/logged `onConfigChange` rejections, `PluginSearchProvider` hit caps and field whitelisting, `DeliveryPreflight` expanded JSON bounds check, and from 0.41.0 empty worker `execArgv` with `NODE_OPTIONS` stripped, dead/terminated worker guards before `v8.deserialize()` on paced dispatches, strict `/^\d+$/` safe-integer ingress timestamp validation, concrete-scoped `PluginInstance` `allowConfigHosts` on `sessionScoped: false` plugins, and `PluginSearchProvider` `callerScoped` stripping plus anomalous empty-page `total` clamping.
+   `host-calls.ts` keeps a plugin within its share of the open calls: `limitHostCalls` holds a call back until
+   fewer than a given number are running and repeats one the host refused as one too many. A plugin that
+   answers many people at once sends through its `sendWhenFree`, 16 sends at a time in the order they came.
 10. **The worker is crash containment, not a security boundary** (core says so itself). Plugin code can
    `require('fs')`/`('net')`/`('child_process')`; what the worker actually buys you is a 256 MB heap
    ceiling and a crash that doesn't take the gateway down. Review submitted plugins accordingly.
+   The ceiling is low for media: one inbound file is up to 67 MiB of base64, so a few messages kept while a
+   backend is slow end the worker. Bound what is kept: `withHeldMedia` (`held-media.ts`) lets the messages in
+   progress hold 100 MiB of base64, about 75 MiB of files, and passes on a message whose file finds no room
+   without that file, marked `omitted`.
 11. **A non-empty `body` does not mean a human typed it.** A poll carries its question, a shared event
    its name, a tapped business button its label, and a shared contact card its vCard. whatsapp-web.js
    has always populated these; Baileys matched it in host 0.23.2, so it is now true on both engines.
    Since 0.23.5 Baileys also fills it for an `order` (its note, else its title) and a shared `product`
    card (its text, else the product title), which earlier hosts delivered as `unknown` with no body.
+   A document received without a caption has its file name as `body` on whatsapp-web.js and an empty one on
+   Baileys; `typedText` (`typed-text.ts`) reads the body of a message without that file name.
    A plugin that treats `body` as a command, a menu key, or prose to forward **must also gate on
    `type`**, denying `contact`, `poll`, `order` and `product` (hosts below 0.23.5 never emit the last
    two, so denying them there is a no-op). Two rules on that gate, both easy to get backwards:
-   - **Never deny `type === 'unknown'`.** Business button and list replies land there on
-     whatsapp-web.js, and on Baileys up to 0.23.5; from 0.23.6 Baileys delivers them as `text` with the
-     tapped label in `body`. A tapped menu button is the most desirable input a menu bot can receive.
-     Known residual: a Baileys whole-catalog share is `unknown` with the catalog title in `body`, and by
-     type it cannot be told apart from a whatsapp-web.js button reply.
+   - **Do not deny `type === 'unknown'`.** A tapped menu button is the most desirable input a menu bot can
+     receive, and a host can deliver it so. Business button and list replies arrive as `text` with the tapped
+     label in `body`, from 0.23.6 on Baileys and from 0.23.7 on whatsapp-web.js; older hosts deliver them as
+     `unknown`, and whatsapp-web.js does so with the answer to a native-flow prompt up to 0.41.4. Type alone
+     cannot tell them from what nobody typed and arrives as `unknown` with a `body` too: a shared event (its
+     name), on Baileys a whole-catalog share (the catalog title), on whatsapp-web.js a business's own prompt
+     with buttons. Let both through.
    - **Never allowlist `type === 'text'`.** Media captions arrive in `body` under their own media
      type (`image`, `video`, `document`), and reaching a matcher is intended behavior.
 
@@ -353,8 +389,12 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    image sent without a caption. A message delivered already deleted arrives as `type: 'revoked'` with an
    empty `body` (from 0.26.0 whatever text the engine handed over is dropped), which the same guard
    covers; a handler that acts on every inbound message without reading `body` or `type` acts on it too
-   (after-hours replies, typebot-connector starts or advances a flow, chatwoot-adapter relays a
-   placeholder message).
+   (chatwoot-adapter does so on purpose and relays a placeholder message).
+
+   Compare what a person typed through the shared helpers: `foldCase` (`fold-case.ts`) lowers the case and
+   writes the dotted and the dotless Turkish i as i, and `latinDigits` (`latin-digits.ts`) writes the digits of
+   any script as 0-9. An answer in Markdown goes out through `mdToWhatsApp` (`md-to-wa.ts`), which leaves code,
+   links and sums such as 10*20*30 as they were written.
 12. **A hook's `data` must keep the event's shape.** From 0.23.6 the host adopts a `message:received`
    or `message:sent` result only when it is a plain object with string `id` and `chatId`, and a
    `webhook:before` result only when its `payload` is a plain object. Anything else, `null` included,
@@ -367,15 +407,26 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    not the time the hook runs.
 14. **A thrown send is not proof that nothing was sent.** From 0.31.0 a send whose first attempt had already
    run answers a 409 without a code whose text says the message "may or may not have been sent" (a
-   whatsapp-web.js page reload, or a Baileys connection replaced, while the message was being written), and a
-   send verb that times out on the host (120 s) can still land. Only the message text reaches the plugin.
-   Re-sending or releasing a cooldown after every failure can deliver twice, so `after-hours` and `faq-bot` keep
-   their cooldown for that text (`send-outcome.ts`, kept identical by `scripts/shared-copies.test.mjs`), and
-   `chatwoot-adapter` resends a quoted reply unquoted only when the quoted message is no longer available, while
-   the adapters that retry through the host's ingress queue keep the duplicate-over-loss posture their READMEs
-   document. A whatsapp-web.js page reload that refuses a request
-   before it reaches the page answers 409 with the code `ENGINE_PAGE_RELOADING`, which arrives as text only
-   ("Retry every few seconds: this can last a few minutes.") and is safe to repeat.
+   whatsapp-web.js page reload, or a Baileys connection replaced, while the message was being written; from
+   0.41.4 also a whatsapp-web.js session that disconnected before the second attempt, which up to 0.41.3 says
+   only that the session is not connected), and a send verb that times out on the host (120 s) can still land. Only
+   the message text reaches the plugin.
+   Re-sending or releasing a cooldown after every failure can deliver twice. `sendOutcomeUnknown`
+   (`send-outcome.ts`, kept identical by `scripts/shared-copies.test.mjs`) is false only for the host's own
+   texts that say nothing was sent (two of them can, on whatsapp-web.js, also follow a first attempt that
+   went out; the comment there names them): `after-hours` and `faq-bot` give a cooldown back for those alone,
+   and `chatwoot-adapter` resends a quoted reply unquoted only when the quoted message is no longer
+   available. What to do with a send of unknown outcome is the plugin's choice, and its README names it:
+   `rocketchat-adapter` and `typebot-connector` count it as sent, while `chatwoot-adapter` lets the host's
+   ingress queue repeat it, because a reply sent twice does less harm there than one lost in silence. A
+   whatsapp-web.js page reload that refuses a request before it reaches the page answers 409 with the code
+   `ENGINE_PAGE_RELOADING`, which arrives as text only ("Retry every few seconds: this can last a few
+   minutes.") and is safe to repeat.
+   Quiet hours (from 0.41.3) and send pacing (`SEND_PACING_ENABLED`, from 0.14.0) refuse a plugin's send too,
+   again with a text only: "Sends are paused during quiet hours (22:00-7:00 UTC)", "Daily send allowance of N
+   reached ...". Nothing was sent, neither `message:sending` nor `message:failed` fires, and a repeat is safe
+   once the time is over. The attempts of an ingress delivery (see 2) are spent long before a night is, so a
+   handler that rethrows this refusal leaves a dead letter.
 15. **An empty message id means "id unreadable".** When the engine cannot read a message id (whatsapp-web.js
    after WhatsApp Web renames the field) the hook payload carries `id: ''`. `messages.reply` rejects an empty
    quoted id ("argument 2 must be a non-empty string"), and an id-keyed dedup marker or retry key collapses every
@@ -386,14 +437,18 @@ correct plugins and were each learned the hard way. Re-verify against OpenWA cor
    default is `true`) a message of a chat that has a disappearing-messages timer is never persisted and never
    reaches `message:received`, on either engine. A plugin that has to see every inbound message (a logger, a
    relay, a transcriber) needs the host left at the default.
-17. **HD photos and videos can arrive twice on Baileys (`hdCopyOf`).** From OpenWA 0.34.0, a WhatsApp HD
-   dual-upload arrives as the standard-quality message first, followed by a second `IncomingMessage` with its
-   own `id` carrying `hdCopyOf` (the id of the standard-quality message it copies), including any caption in
-   `body`. Deduplicating on `msg.id` alone does not suppress the copy. Relays, bots, and command handlers that
+17. **A photo or a video can arrive twice (`hdCopyOf`).** A phone can send a second copy beside the first: in
+   HD, in another encoding, or in the original quality. It arrives as a second `IncomingMessage` with its own
+   `id`, any caption repeated in `body`, and `hdCopyOf`, the id of the message it copies. Baileys marks the HD
+   copy from OpenWA 0.34.0; from 0.41.3 both engines mark every copy, and on an older host the others arrive
+   unmarked. Deduplicating on `msg.id` alone does not suppress the copy. Relays, bots, and command handlers that
    want each picture or video once must skip messages where `msg.hdCopyOf` is set; event loggers may keep
    recording both rows. On `send-album`, `message:sending` runs once per photo (`type: 'image'`) before any
    photo leaves the gateway, and `message:failed` fires once with `type: 'album'` and `input: { chatId, items }`
    if the engine fails before any photo starts (or `type: 'image'` for a photo failing after the header went out).
+18. **`ctx.conversations.send` needs a `sessionId`, and its `file` takes no name.** The type has `sessionId`
+   optional, but a send without one rejects. A `file` is called after the last part of the URL's path, on
+   Baileys from 0.41.4 (up to 0.41.3 that engine sends every one as `file`).
 
 **Permissions** — the seven values the host enforces, and what each unlocks. `scripts/catalog.mjs`
 rejects a manifest declaring anything outside this set, so adopting a new one is a deliberate edit
@@ -402,7 +457,7 @@ there rather than a silent publish into `plugins.json`:
 | Permission | Unlocks |
 |---|---|
 | `messages:send` | `ctx.messages.sendText` / `.reply` |
-| `engine:read` | `ctx.engine.*` (group info, contacts, chats, number check, chat history, `canonicalChatId`) |
+| `engine:read` | `ctx.engine.*` (group info, contacts, chats, number check, `canonicalChatId`, and on whatsapp-web.js chat history) |
 | `net:fetch` | `ctx.net.fetch`, further scoped by manifest `net.allow` / `net.allowConfigHosts` |
 | `conversation:send` | `ctx.conversations.send` **and** `ctx.handover.set` **and** `ctx.mappings.*` |
 | `webhook:ingress` | `ctx.registerWebhook`; **required** whenever the manifest declares `ingress`, or the whole plugin fails to load |
@@ -429,8 +484,13 @@ the floor). Bump it when a plugin *requires* a
 newer capability: `canonicalChatId` → 0.8.7, Integration SDK v1 (`sdkVersion: "1"` — a STRING; the
 host's ingress validation runs `sdkVersion.split('.')`, so a JSON number throws at load) → 0.8.x,
 `getChatHistory` → 0.8.6 (0.8.5 exposed it in-process, but the sandbox bridge every marketplace
-plugin needs landed in 0.8.6). Keep `testedOpenWAVersion` honest: it is the newest host the plugin was
-actually smoke-tested against.
+plugin needs landed in 0.8.6; whatsapp-web.js only, a Baileys session rejects every call). Keep
+`testedOpenWAVersion` honest: it is the newest host the plugin was actually smoke-tested against.
+
+A manifest names only the lowest release, so the README has to say when one above it does not work. That is so
+for 0.32.0 and a plugin that goes on working after its hook handler returned, as item 2 above asks: on that
+release a capability call made just as the handler returns can be refused, and every later fetch to a configured
+host is. Write "not 0.32.0; use 0.32.1" beside the floor.
 
 ## Personal data
 
@@ -446,8 +506,12 @@ review still applies the rules.
    on whatsapp-web.js a message id embeds the chat's phone number), no phone numbers, no display names and
    no credentials. Counts, session ids, the plugin's own identifiers (an action id, a Chatwoot conversation
    id) and configuration values that are not secret are fine. Where an event must point at a chat, log a
-   masked form (supabase-otp-hook's `maskChatId`). An error raised by the host or a backend is logged as it
-   comes; do not add personal data to it.
+   masked form (supabase-otp-hook's `maskChatId`). The host names the chat or the quoted message in many of
+   its errors, so pass the text of every caught error, a backend's too, through `errorText`
+   (`send-outcome.ts`) before you log it, put it in a health message or throw it again: it cuts the number in
+   every WhatsApp id to its last four digits. It recognises neither a bare phone number nor message text,
+   so an error about a failed backend call holds the status and at most the start of the backend's answer, never
+   what the plugin sent. Do not add personal data to an error text.
 2. **Everything stored has a stated lifetime.** A plugin that declares `storage:use` ends its README's
    Security section with a `### Stored data` subsection: each key or key family it writes, what it holds,
    how long it is kept and what removes it. Personal data gets an expiry or a bound the plugin enforces. An
@@ -555,13 +619,15 @@ alongside uploads.
 | `npm run catalog:live` | Fetch every `download` URL in `plugins.json` and verify the bytes against its `#sha256=` pin, catching unpushed tags and stale digests that `catalog:check` cannot see. |
 | `npm test` | Run the full suite (`scripts/run-tests.mjs` walks the whole repository for `*.test.ts` / `*.test.mjs`, so a test file outside a plugin directory is picked up too) with `node --test` + `tsx`. |
 | `npm run test:coverage` | Same, with Node's built-in coverage report. |
-| `npm run typecheck` | `tsc --noEmit` over every `*/**/*.ts` (plugin dirs are not hardcoded). |
+| `npm run typecheck` | `tsc --noEmit` over every `*/**/*.ts` (plugin dirs are not hardcoded) and the vendored `types/openwa.d.ts`. |
 | `node scripts/download-badges.mjs [out-dir]` | Sum per-plugin .zip downloads across all GitHub Releases and write shields.io endpoint JSON files (run by the `download-badges` workflow; also runnable locally to preview the numbers). |
 
 ## Release process
 
-Tag a release as **`<plugin-id>-vX.Y.Z`** (the version must match the manifest + changelog). The
-`release` GitHub Action builds the plugin, attaches `<id>.zip` + `<id>.zip.sha256` to a GitHub Release,
-and uses the matching CHANGELOG section as the release notes. Users install by downloading that asset
+Tag a release as **`<plugin-id>-vX.Y.Z`** (the version must match the manifest + changelog), and push the
+tags one at a time: GitHub starts no workflow for a push with more than three tags. The `release` GitHub
+Action builds the plugin, attaches `<id>.zip` + `<id>.zip.sha256` to a GitHub Release, and uses the matching
+CHANGELOG section as the release notes. A run that was cut short can be run again: it replaces the draft the
+first one left behind. Users install by downloading that asset
 and uploading it in the dashboard. The dashboard can also install straight from this catalog — the
 Plugins page offers Upload and Catalog as two modes of the same install flow.

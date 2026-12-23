@@ -6,6 +6,62 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-24
+
+### Fixed
+
+- Send later what OpenWA does not send now, for example during quiet hours, beyond a send limit, while the session is stopped or because the plugin restarts. The question was lost, and the contact's next message was recorded as its answer. The connector tries again for up to a day.
+- Ignore a line that came before the bot's next question was out, for example the second of two lines typed in a row. It was recorded as the answer to that question, or started the flow again when the flow had just ended.
+- Go on after a Wait block that pauses the flow, and after a Set variable or HTTP request block that is set to run in the browser. The flow never got past such a block: every message started it again.
+- Wait at every Wait block, for 10 seconds at most. One that does not pause the flow, which is the default, was passed over.
+- Ask the contact to send an answer again when Typebot cannot be reached. The answer was lost without a word, and only a file was asked for again.
+- Keep the contact's place in the flow when a proxy in front of Typebot answers `404` while Typebot restarts. The flow started again from the first question.
+- Take the text of an option at a several-choice step as that option, also when it begins with a number: "3 Jan" picked the third option of the list.
+- Accept an option's number as the list shows it ("2." or "2. Support"), its text in upper or lower case, and numbers in Arabic, Persian or Hindi digits, also at rating, number, date, time and phone number steps.
+- Treat a document sent without a caption on the whatsapp-web.js engine as a file only. Its file name was recorded as the typed answer.
+- Recognise the skip word of an optional file step with a Turkish dotted or dotless i in upper and lower case.
+- Take an album as one answer. Its second photo answered the next step, and each further one drew a prompt. A step that takes several files, and a text step that takes attachments, now get all of them at once.
+- Handle a message that arrives twice only once, also when it ended the flow or was answered with a prompt.
+- Count a message that was answered with a prompt as activity. The contact's next answer started the flow again once the idle time had passed since the question.
+- Send a reply in a group without the quote when the contact has deleted the message it would quote. The whole answer was lost.
+- Answer everybody when more than 32 people write at the same moment. Some got no answer, or lost a question and had their next message recorded as its answer.
+- Give Typebot 30 seconds for a turn instead of 15. After that the contact is told that it took too long, and the next message starts the flow again. Before, it was recorded as the answer to a question nobody had seen.
+- Keep the flow when Typebot does not accept the kind or the size of a file, and tell the contact so. The flow started again from the first question.
+- Upload files to Typebot 2.27 to 3.1, which has the upload route under another address. Every file restarted the flow there.
+- Take photos, voice notes and documents with a space in their name at a file step of Typebot 3.2 to 3.16, and keep two files of the same name apart.
+- Take a reply written during an outage as the answer to its step, also when somebody else's live message is handled first after the reconnect.
+- Go on with the flow when WhatsApp names a contact by the phone number in one message and by a privacy id (`@lid`) in the next. It started again from the first question.
+- Keep a conversation for as long as `sessionTimeoutMinutes` says when that is more than seven days. It was removed after seven.
+- Send the pictures of a picture choice, each with its number, and list the descriptions of the options. An option without a title was an empty line in the list, and no answer could pick it.
+- Ask for the numbers a rating step takes, 0 to 10 unless the step says otherwise, and name the labels of both ends. The scale was said to begin at 1, or was not named.
+- Send the link of a redirect where the flow has it, and every redirect of a turn. Only the first was sent, after the next question.
+- Show the links, lists and variable values in the bubbles of a Typebot older than 2.26. They were left out.
+- Leave stars and underscores that are no formatting as they are, for example in a sum, in a dial code like `*123#` or in the address of a link, which then opened nothing. Drop underline tags, and write an address that links to itself once.
+- Send a line that begins with `+` or a single `#` as its author typed it. `+ shipping 5` arrived as `- shipping 5`, which WhatsApp shows as a bullet, and `# of guests` as `of guests`.
+- Send a bold or italic word without its formatting where a star or underscore before it on the line would take its mark. `Dial *123# for` with a bold `help` arrived as `Dial 123# for *help`.
+- Format a bold text that holds a star, for example `5 * 3 = 15`. The contact read the stars around it.
+- Keep the stars of a masked number or address in a bold text, for example `0812****5678`, and send the text without its bold: WhatsApp cannot show both. The contact read `08125678`.
+- Keep the text between two footnote stars, two masked numbers or two blanks to fill in, as in `Save 50%*, free delivery*` or `Name: ____, city: ____`, from arriving bold or italic. It is sent with a few stars or underscores more or fewer there.
+- Read a formatted text with variables as one text. Typebot up to 3.11 marks each part of it by itself, and a bold `{{first}} {{last}}` arrived as `Ann* Lee*`.
+- Write a link whose title has brackets, for example `Menu [PDF]`, as the title and the address like any other link. The contact read its Markdown.
+- Show a character next to bold or italic text as itself. Typebot writes it as a code in some places, so that "価格：100円" with a bold label arrived as "価格：&#x31;00円".
+- Format a text that is bold and italic at once and begins or ends in a space. The contact read its underscores.
+- Leave text in backticks as it is, which WhatsApp shows as code. The backticks were dropped.
+- Put the marks of bold, italic and struck-out text on each of its lines. WhatsApp reads them within one line only, and the contact saw the stars of a bold text of two lines.
+- Start no flow in the chat with WhatsApp's own assistant, which answers whatever it gets.
+- Ignore a message of an unknown kind with nothing in it. Up to OpenWA 0.41.2 a changed setting or a group call arrives as one, and it started the flow.
+- Keep running when a flow repeats a very long text of opening brackets that a contact has sent. It could keep the plugin busy for so long that OpenWA stopped it, for every chat, until it was enabled again.
+- Keep running when several large files arrive together. They could fill the plugin's memory, which stopped the bot for every chat until the plugin was enabled again. A file that finds no room is asked for again.
+
+### Changed
+
+- Use the `engine:read` permission to look up the phone number behind a privacy id. The record of a conversation is stored under that number.
+- Wait at a step for several files until none has followed for 3 seconds.
+- Remove an abandoned conversation seven days after its last turn, or after the idle time if that is longer, instead of soon after the idle time.
+- Cut the phone number in a logged error to its last four digits.
+- Correct three settings: the API token does not open a bot that is not published, media replies in groups are not quoted, and the media/upload host is also needed for a Typebot with several domains when the host URL is not the first of them.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.3.20] - 2026-12-21
 
 ### Fixed

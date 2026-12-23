@@ -8,6 +8,36 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.3.29] - 2026-12-24
+
+### Fixed
+
+- Recognize a group admin who writes under a WhatsApp privacy id while the group lists their phone number; on Baileys from OpenWA 0.26.0 such an admin was ignored unless saved as a contact.
+- Keep two members with the same display name apart.
+- Apply `/tr setlang`, `auto`, `ignore` and `unignore` to the entry a member's messages use, and refuse a phone number nobody in the group has.
+- Stop treating a group's creator as an admin after they left and were added back as a plain member.
+- Say so when `/tr revoke` names somebody who holds no control, instead of confirming it.
+- Run `/tr` commands at once while translations wait for a slow backend, and drop a translation after a minute of waiting.
+- Lose no message, command or language when many groups talk at the same moment; the ones above the gateway's limits of open calls were dropped.
+- Keep what a message taught when the gateway refuses the reply, for example during quiet hours.
+- Post a refused introduction later, once, and run the command that drew it.
+- Stop two numbers in one group from translating each other's posts.
+- Leave messages without a recognizable language alone; they came back as noise and counted as English.
+- Translate a mention with the member's display name instead of the number.
+- Accept `zh-Hans`, `zh-Hant` and `pt-BR` in `/tr setlang`.
+- Accept a phone number typed with spaces, a `commandPrefix` saved with a space around it, and commands typed on a Turkish keyboard.
+- Send no text of an ignored member to LibreTranslate when WhatsApp names them by their other id and OpenWA cannot look that up at the moment.
+- Stop translating the file name of a document sent without a caption.
+- Handle a message WhatsApp delivers twice only once.
+
+### Changed
+
+- Name members by display name and last four digits in `/tr status` and confirmations.
+- Say in `/tr help` whether translation is on, and ask LibreTranslate for its state in `/tr status`.
+- Cut phone numbers in log lines to their last four digits.
+- Document commands from the linked number, two numbers in one group, and that OpenWA 0.32.0 cannot be used.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [1.3.28] - 2026-12-21
 
 ### Fixed

@@ -8,6 +8,24 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-24
+
+### Fixed
+
+- After a reconnect with more than 32 chats waiting, some got no away message; replies now wait their turn.
+- An away message that may already have arrived is no longer sent again before the cooldown is over; the cooldown is given back only when the gateway says that nothing was sent.
+- Events nobody wrote on a Baileys session (a changed chat setting, a call log entry) no longer draw the away message.
+- A server clock that is set back no longer holds the away message for that long.
+- WhatsApp's own assistant is no longer answered.
+
+### Changed
+
+- A message that OpenWA cannot read on a Baileys session no longer draws the away message either: a group invite, sticker pack, payment request or comment, and up to OpenWA 0.41.2 also a spoiler text, a question or a newer kind of poll.
+- Phone numbers in a logged send error are cut to their last four digits.
+- The `cooldownSec` text says that the cooldown is kept in memory and restarts with the gateway.
+- The README says what quiet hours (OpenWA 0.41.3 and later) and gateway automation rules mean for the away message.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.2.26] - 2026-12-21
 
 ### Changed

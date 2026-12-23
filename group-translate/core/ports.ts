@@ -1,8 +1,8 @@
 // Framework-agnostic contracts for the translation core. NO NestJS/TypeORM/engine imports.
 
 export interface DetectResult {
-  lang: string; // ISO 639-1
-  confidence: number; // 0..1
+  lang: string; // ISO 639-1, with a script or region where the backend lists one (zh-Hans, pt-BR)
+  confidence?: number; // 0..100; 0 = no language recognised. Absent when the backend sends none.
 }
 
 export interface Translation {
@@ -47,6 +47,8 @@ export interface InboundMessage {
   /** True when the sender forwarded this message rather than writing it (OpenWA 0.29.1+). */
   isForwarded?: boolean;
   mentionedIds: string[];
+  /** True when the message quotes another one. */
+  quotes?: boolean;
   pushName?: string;
   /** Reached the plugin more than 5 minutes after it was sent; neither translated nor run. */
   late?: boolean;
@@ -76,7 +78,8 @@ export interface Translator {
   detect(text: string): Promise<DetectResult>;
   translate(text: string, source: string, target: string): Promise<string>;
   languages(): Promise<string[]>;
-  isHealthy(): boolean;
+  /** Whether the backend answers a request made now. */
+  isHealthy(): Promise<boolean>;
 }
 
 export interface ConfigStore {
@@ -88,6 +91,8 @@ export interface ChatGateway {
   sendText(sessionId: string, chatId: string, text: string): Promise<void>;
   sendCombinedReply(sessionId: string, chatId: string, quotedMessageId: string, text: string): Promise<void>;
   getGroupAdmins(sessionId: string, chatId: string): Promise<string[]>;
+  /** Ids of everyone in the group, or null when the host could not read it. */
+  getGroupMembers(sessionId: string, chatId: string): Promise<string[] | null>;
   /**
    * The `<phone>@c.us` form of a wid the host delivered in another dialect — in practice a `@lid`
    * message author, which carries a different user number than the `@c.us` ids the group participant

@@ -9,9 +9,19 @@ import {
   Translator,
   TranslationLogger,
   CommandTarget,
+  DetectResult,
 } from './ports';
 import { parseCommand } from './command.parser';
-import { buildHelpText, formatCombinedReply, formatStatus } from './reply.formatter';
+import {
+  buildHelpText,
+  displayName,
+  formatCombinedReply,
+  formatStatus,
+  isOwnPost,
+  personLabel,
+} from './reply.formatter';
+import { limitHostCalls } from '../host-calls.ts';
+import { errorText, sendOutcomeUnknown } from '../send-outcome.ts';
 
 export interface CoordinatorOptions {
   prefix: string;
@@ -24,9 +34,26 @@ export interface CoordinatorOptions {
   announceInGroups: boolean;
 }
 
-// One token that is nothing but picture characters — pictographic base, skin-tone modifier, variation
-// selector, or the zero-width joiner that binds a composite emoji together.
-const EMOJI_RUN = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}️‍]+$/u;
+// One token that is nothing but picture characters: pictographic base, skin-tone modifier, variation selector, the
+// zero-width joiner that binds a composite emoji together, the two letters of a flag, the tag characters behind the
+// flag of a region, or a keycap. A digit counts only as part of a keycap.
+const EMOJI_RUN =
+  /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{E0020}-\u{E007F}]|[0-9#*]\u{FE0F}?\u{20E3})+$/u;
+
+// WhatsApp writes a mention as `@` and the digits of the member's id; only its own clients show a name there.
+const MENTION = /(?<![\w./])@\d{6,}\b/g;
+
+/** The words of a message: what language it is in, and whether there is anything to translate, is for them to say. */
+const withoutMentions = (body: string): string => body.replace(MENTION, ' ').trim();
+
+// LibreTranslate renamed three codes in 2025 and still takes the old ones. A group can hold both: a member learned
+// before a backend update beside one learned after it, or a code an admin typed.
+const RENAMED_LANGUAGES: Record<string, string> = { zh: 'zh-hans', zt: 'zh-hant', pb: 'pt-br' };
+
+function sameLanguage(a: string, b: string): boolean {
+  const key = (lang: string) => RENAMED_LANGUAGES[lang.toLowerCase()] ?? lang.toLowerCase();
+  return key(a) === key(b);
+}
 
 /**
  * True when a message carries nothing worth translating: whitespace, links, emoji, or a mix.
@@ -51,9 +78,15 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const NOOP_LOGGER: TranslationLogger = { debug: () => {}, info: () => {}, warn: () => {} };
 
-/** Cap on the memoized author -> canonical-wid table. One entry per distinct author whose command
- *  needed resolving, so this only fills up in a deployment with many groups and many commanders. */
-const MAX_CANONICAL_WIDS = 500;
+/** Cap on the memoized `@lid` -> phone id table: more than the members of one group (1024), whose stored ids are
+ *  all compared for one message when they arrive in the other form. */
+const MAX_CANONICAL_WIDS = 5000;
+
+/** How long an id the host could not map is not asked about again. A command asks again at once. */
+const UNKNOWN_WID_MS = 60_000;
+
+/** The same after a lookup that got no answer, which the next one may get. */
+const NO_ANSWER_MS = 5_000;
 
 /** Minimum gap between two `/tr help` answers in the same group. */
 const HELP_COOLDOWN_MS = 60_000;
@@ -62,6 +95,24 @@ const HELP_COOLDOWN_MS = 60_000;
  *  has asked, evicted oldest-first rather than growing without limit. */
 const MAX_HELP_ENTRIES = 500;
 const MAX_TRANSLATE_CONCURRENCY = 4;
+
+/** Messages at the backend at once, over all groups: one admitted is answered soon, however many wait. */
+const MAX_MESSAGES_AT_BACKEND = 6;
+
+/** A translation that has waited longer than this for the backend is dropped: the group has moved on. */
+const MAX_WAIT_MS = 60_000;
+
+/** Runs `fn` after everything queued under `key` before it, and forgets the key once its queue is empty. */
+export function inTurn<T>(queues: Map<string, Promise<unknown>>, key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(fn);
+  // A settled tail, so one rejection cannot wedge the queue.
+  const tail = run.catch(() => {});
+  queues.set(key, tail);
+  void tail.then(() => {
+    if (queues.get(key) === tail) queues.delete(key);
+  });
+  return run;
+}
 
 async function mapSettled<T, R>(
   items: readonly T[],
@@ -96,13 +147,19 @@ function widEquals(a: string, b: string): boolean {
   return userPart(a) === userPart(b);
 }
 
+const isLid = (wid: string): boolean => wid.endsWith('@lid');
+
 export class TranslationCoordinator {
-  /** `${sessionId}:${wid}` -> canonical `@c.us` wid, or null when the host could not resolve it. */
-  private readonly canonicalWids = new Map<string, string | null>();
+  /** `${sessionId}:${wid}` -> canonical `@c.us` wid, or null when the host could not resolve it at `at`, or gave no
+   *  answer then (`failed`). */
+  private readonly canonicalWids = new Map<string, { wid: string | null; at: number; failed: boolean }>();
   /** `${sessionId}:${chatId}` -> epoch ms of the last `/tr help` answer posted there. In memory and per
    *  coordinator, like the LibreTranslate circuit breaker: a rebuild or a disable/enable clears it,
    *  which at worst allows one extra answer. */
   private readonly helpAt = new Map<string, number>();
+  /** Groups whose waiting translations are being dropped, so that one burst makes one warning. */
+  private readonly behind = new Set<string>();
+  private readonly atBackend = limitHostCalls((work: () => Promise<string | null>) => work(), MAX_MESSAGES_AT_BACKEND);
 
   constructor(
     private readonly translator: Translator,
@@ -133,72 +190,119 @@ export class TranslationCoordinator {
       this.logger.debug('message delivered late; not translated or run', { action: 'translation_skipped_late' });
       return { swallow: this.isCommand(msg) };
     }
-    // Concurrent messages for the same group must not interleave load→mutate→save (lost updates /
-    // duplicate announcements). Chain each behind the previous for the same key; store a settled tail
-    // so one rejection can't wedge the chain, and evict the entry once the chain drains.
+    const arrivedAt = Date.now();
     const key = `${sessionId}:${msg.chatId}`;
-    const prev = this.locks.get(key) ?? Promise.resolve();
-    const run = prev.then(() => this.handleMessageLocked(sessionId, msg));
-    const tail = run.catch(() => {});
-    this.locks.set(key, tail);
-    try {
-      return await run;
-    } finally {
-      if (this.locks.get(key) === tail) this.locks.delete(key);
+    // Concurrent messages for the same group must not interleave load→mutate→save (lost updates /
+    // duplicate announcements), so each such step takes its turn. The backend is asked outside of these turns:
+    // a command is run at once, however many translations wait.
+    const { swallow, translate } = await inTurn(this.locks, key, () => this.receive(sessionId, msg));
+    if (translate) {
+      // Translations wait for each other in a queue of their own, which keeps the replies in the order of the messages.
+      const queue = `${key}:translations`;
+      if (!this.locks.has(queue)) this.behind.delete(key);
+      await inTurn(this.locks, queue, () => this.translateMessage(sessionId, msg, arrivedAt));
     }
+    return { swallow };
   }
 
-  private async handleMessageLocked(sessionId: string, msg: InboundMessage): Promise<{ swallow: boolean }> {
+  /** The introduction and the commands. `translate` is true for a message that is to be translated. */
+  private async receive(sessionId: string, msg: InboundMessage): Promise<{ swallow: boolean; translate: boolean }> {
     const state = await this.store.load(sessionId, msg.chatId);
 
     // Opt-in, and off by default. This is the only place the plugin speaks without being addressed,
     // and it fires per GROUP, so simply enabling the plugin used to post an introduction into every
     // group the account was in. `/tr help` gives anyone the same text on request.
-    if (this.opts.announceInGroups && !state.announced) {
-      state.announced = true;
-      await this.store.save(state);
-      try {
-        await this.gateway.sendText(sessionId, msg.chatId, buildHelpText(this.opts.prefix));
-      } catch (err) {
-        state.announced = false;
-        await this.store.save(state).catch(() => {});
-        throw err;
-      }
-    }
+    if (this.opts.announceInGroups && !state.announced) await this.introduce(state);
 
     const command = msg.isForwarded ? null : parseCommand(msg.body, this.opts.prefix);
     if (command) {
       await this.handleCommand(sessionId, msg, state, command);
-      return { swallow: true };
+      return { swallow: true, translate: false };
     }
 
-    if (!state.active) return { swallow: false };
-    await this.translateMessage(sessionId, msg, state);
-    return { swallow: false };
+    const words = withoutMentions(msg.body);
+    const translatable =
+      words.length >= this.opts.minLength &&
+      words.length <= this.opts.maxLength &&
+      !isUrlOrEmojiOnly(words) &&
+      !isOwnPost(words, msg.quotes === true, this.knownLanguages(state));
+    return { swallow: false, translate: state.active && translatable };
   }
 
-  private async translateMessage(sessionId: string, msg: InboundMessage, state: GroupState): Promise<void> {
-    const text = msg.body.trim();
-    if (text.length < this.opts.minLength || text.length > this.opts.maxLength || isUrlOrEmojiOnly(text)) {
-      return;
-    }
-
-    const senderKey = this.resolveSenderKey(state, msg);
-    const sender = msg.isForwarded
-      ? (UNSAFE_KEYS.has(senderKey) ? undefined : state.participants[senderKey])
-      : this.ensureParticipant(state, senderKey);
-    let stateChanged = false;
-    // Record the pushName, but never overwrite a different existing value (a misrouted message
-    // could otherwise poison the identity anchor).
-    if (sender && msg.pushName && (sender.pushName === undefined || sender.pushName === msg.pushName)) {
-      if (sender.pushName !== msg.pushName) stateChanged = true;
-      sender.pushName = msg.pushName;
-    }
-    if (sender && !sender.enabled) return;
-
-    let detected: string;
+  /** Post the introduction. A failure to post it must not cost the group the message that drew it. */
+  private async introduce(state: GroupState): Promise<void> {
+    const { sessionId, chatId } = state;
+    state.announced = true;
+    await this.store.save(state);
     try {
-      detected = (await this.translator.detect(text)).lang;
+      await this.gateway.sendText(sessionId, chatId, buildHelpText(this.opts.prefix, state.active));
+    } catch (err) {
+      this.logger.warn('introduction not posted', {
+        action: 'translation_introduction_failed',
+        error: errorText(err),
+      });
+      // Posted on the next message instead, unless it may have gone out after all.
+      if (!sendOutcomeUnknown(err)) {
+        state.announced = false;
+        await this.store.save(state).catch(() => {});
+        return;
+      }
+    }
+    this.helpDue(`${sessionId}:${chatId}`); // it is the help text, so a `/tr help` right behind it is answered
+  }
+
+  private async translateMessage(sessionId: string, msg: InboundMessage, arrivedAt: number): Promise<void> {
+    const reply = await this.atBackend(() => this.translate(sessionId, msg, arrivedAt));
+    if (!reply) return;
+    // `/tr off` or `/tr ignore` may have run while the backend was working.
+    const wanted = await this.locked(sessionId, msg, () => this.lookUp(sessionId, msg)).catch(() => true);
+    if (wanted) await this.gateway.sendCombinedReply(sessionId, msg.chatId, msg.id, reply);
+  }
+
+  private locked<T>(sessionId: string, msg: InboundMessage, fn: () => Promise<T>): Promise<T> {
+    return inTurn(this.locks, `${sessionId}:${msg.chatId}`, fn);
+  }
+
+  /** The group's state and the sender in it as they are now, or null when the message is not to be translated. */
+  private async lookUp(
+    sessionId: string,
+    msg: InboundMessage,
+  ): Promise<{ state: GroupState; senderKey: string; sender: ParticipantState | undefined } | null> {
+    const state = await this.store.load(sessionId, msg.chatId);
+    if (!state.active) return null;
+    const senderKey = await this.resolveSenderKey(sessionId, state, msg);
+    const sender = Object.hasOwn(state.participants, senderKey) ? state.participants[senderKey] : undefined;
+    return sender?.enabled === false || this.mayBeIgnored(state, msg.author) ? null : { state, senderKey, sender };
+  }
+
+  /** Whether nobody can say now that the author is not an ignored member: the host did not answer who is behind an id. */
+  private mayBeIgnored({ sessionId, participants }: GroupState, author: string): boolean {
+    return Object.keys(participants).some(
+      id =>
+        !participants[id].enabled &&
+        isLid(id) !== isLid(author) &&
+        this.canonicalWids.get(`${sessionId}:${isLid(id) ? id : author}`)?.failed,
+    );
+  }
+
+  /** The combined translations of a message, or null when there is nothing to post. */
+  private async translate(sessionId: string, msg: InboundMessage, arrivedAt: number): Promise<string | null> {
+    const key = `${sessionId}:${msg.chatId}`;
+    if (Date.now() - arrivedAt > MAX_WAIT_MS) {
+      if (!this.behind.has(key)) {
+        this.behind.add(key);
+        this.logger.warn('translations dropped after a minute of waiting; the backend is slower than the group', {
+          action: 'translation_dropped_waiting',
+        });
+      }
+      return null;
+    }
+    // The backend gets no text of an ignored member.
+    if (!(await this.locked(sessionId, msg, () => this.lookUp(sessionId, msg)))) return null;
+
+    let detected: DetectResult;
+    try {
+      detected = await this.translator.detect(withoutMentions(msg.body));
     } catch (err) {
       // Every backend failure lands here: an unreachable instance, a host that refused the fetch
       // because libretranslateUrl names something the allowlist does not admit, the SSRF guard blocking
@@ -206,49 +310,21 @@ export class TranslationCoordinator {
       // all, so a group that had simply stopped being translated left no trace of why.
       this.logger.warn('detect failed; message left untranslated', {
         action: 'translation_detect_failed',
-        error: String(err),
+        error: errorText(err),
       });
-      return;
-    }
-    // Forwarded text was written by someone else, so do not attribute its language to the sender.
-    if (sender && !msg.isForwarded) {
-      this.applyLearning(sender, detected);
-      stateChanged = true;
+      return null;
     }
 
-    // Pick the effective source language. Detection misfires on short/colloquial text, often
-    // returning a near-neighbour language (e.g. es misread as gl/ca), so for self-written messages
-    // trust the detected code only when it names a language the group actually uses; otherwise fall
-    // back to the sender's known language. Combined with excluding the sender's own language from
-    // the targets below, this stops a self-written message ever being "translated" into its own
-    // language (the duplicate/echo bug). A forwarded message is not in the forwarder's language, so
-    // it keeps its detected source and includes the forwarder's language in the target set.
-    const knownLangs = this.knownLanguages(state);
-    const senderLang = sender?.lang ?? null;
-    const source = !msg.isForwarded && !knownLangs.includes(detected) ? (senderLang ?? detected) : detected;
-
-    let targets = this.targetLanguages(state, source, msg.isForwarded ? null : senderLang);
-    if (targets.length === 0) {
-      // Backstop: a real message detected in a known language must never be silently dropped due
-      // to a sender/source mismatch (e.g. a misrouted @lid author keyed to the wrong participant).
-      // Translate into every known language except the source, guaranteeing delivery.
-      const backstop = knownLangs.filter(l => l !== source);
-      if (backstop.length === 0) {
-        this.logger.debug('no targets; group speaks only the source language', {
-          action: 'translation_no_targets',
-          source,
-        });
-        if (stateChanged) await this.store.save(state);
-        return;
-      }
-      this.logger.warn('target backstop engaged (possible misroute or cross-language write)', {
-        action: 'translation_backstop',
-        source,
-        senderLang,
-        targets: backstop,
-      });
-      targets = backstop;
+    // Digits, signs, a laugh: LibreTranslate answers `en` with a confidence of 0 when it recognises no language.
+    if (detected.confidence === 0) {
+      this.logger.debug('no language recognised; message left as it is', { action: 'translation_no_language' });
+      return null;
     }
+
+    const plan = await this.locked(sessionId, msg, () => this.learnAndPlan(sessionId, msg, detected.lang));
+    if (!plan) return null;
+    const { text, ...decision } = plan;
+    const { source, targets } = decision;
 
     const settled = await mapSettled(targets, MAX_TRANSLATE_CONCURRENCY, t =>
       this.translator.translate(text, source, t),
@@ -265,47 +341,134 @@ export class TranslationCoordinator {
           action: 'translation_translate_failed',
           source,
           target: targets[i],
-          error: String(r.reason),
+          error: errorText(r.reason),
         });
       }
     });
 
     this.logger.debug('translate decision', {
       action: 'translation_decision',
-      detected,
-      source,
-      senderLang,
-      knownLangs,
-      targets,
+      detected: detected.lang,
+      ...decision,
       sent: translations.length,
     });
 
-    if (translations.length > 0) {
-      await this.gateway.sendCombinedReply(sessionId, msg.chatId, msg.id, formatCombinedReply(translations));
+    return translations.length > 0 ? formatCombinedReply(translations) : null;
+  }
+
+  /**
+   * Learn the sender's language from a message, and decide what is translated from and into which languages. The state
+   * is read again for it: a command may have changed it while the backend was asked. Saved before anything is sent, so
+   * that a reply the host refuses costs only the reply.
+   */
+  private async learnAndPlan(
+    sessionId: string,
+    msg: InboundMessage,
+    detected: string,
+  ): Promise<{
+    text: string;
+    source: string;
+    senderLang: string | null;
+    knownLangs: string[];
+    targets: string[];
+  } | null> {
+    const found = await this.lookUp(sessionId, msg);
+    if (!found) return null;
+    const { state, senderKey } = found;
+    // Forwarded text was written by someone else, so do not attribute its language to the sender.
+    const sender = msg.isForwarded ? found.sender : this.ensureParticipant(state, senderKey);
+    let stateChanged = false;
+    // Record the pushName, but never overwrite a different existing value (a misrouted message
+    // could otherwise poison the identity anchor).
+    if (sender && msg.pushName && sender.pushName === undefined) {
+      sender.pushName = msg.pushName;
+      stateChanged = true;
     }
-    if (stateChanged) await this.store.save(state);
+    if (sender && !msg.isForwarded) {
+      this.applyLearning(sender, detected);
+      stateChanged = true;
+    }
+    if (stateChanged) await this.remember(state);
+
+    // Pick the effective source language. Detection misfires on short/colloquial text, often
+    // returning a near-neighbour language (e.g. es misread as gl/ca), so for self-written messages
+    // trust the detected code only when it names a language the group actually uses; otherwise fall
+    // back to the sender's known language. Combined with excluding the sender's own language from
+    // the targets below, this stops a self-written message ever being "translated" into its own
+    // language (the duplicate/echo bug). A forwarded message is not in the forwarder's language, so
+    // it keeps its detected source and includes the forwarder's language in the target set.
+    const knownLangs = this.knownLanguages(state);
+    const senderLang = sender?.lang ?? null;
+    const known = knownLangs.some(l => sameLanguage(l, detected));
+    const source = !msg.isForwarded && !known ? (senderLang ?? detected) : detected;
+
+    // The sender never needs their own message translated back (this also guards against a detection misfire leaving
+    // the source language in the target set).
+    const foreign = knownLangs.filter(l => !sameLanguage(l, source));
+    let targets = foreign.filter(l => msg.isForwarded || !senderLang || !sameLanguage(l, senderLang));
+    if (targets.length === 0) {
+      // Backstop: a real message detected in a known language must never be silently dropped due
+      // to a sender/source mismatch (e.g. a misrouted @lid author keyed to the wrong participant).
+      // Translate into every known language except the source, guaranteeing delivery.
+      targets = foreign;
+      if (targets.length === 0) {
+        this.logger.debug('no targets; group speaks only the source language', {
+          action: 'translation_no_targets',
+          source,
+        });
+        return null;
+      }
+      this.logger.warn('target backstop engaged (possible misroute or cross-language write)', {
+        action: 'translation_backstop',
+        source,
+        senderLang,
+        targets,
+      });
+    }
+    return { text: await this.withNames(state, msg), source, senderLang, knownLangs, targets };
+  }
+
+  /** The message with a name in place of each mention, so that neither the backend nor the group gets the number. */
+  private async withNames(state: GroupState, msg: InboundMessage): Promise<string> {
+    const names = new Map<string, string>();
+    const tokens = [...new Set(msg.body.match(MENTION))];
+    // Members the text does not name. OpenWA before 0.26.0 may give their phone number while the text holds the digits
+    // of their `@lid`. The others were mentioned without a word about it, as bots do to reach a whole group.
+    const unnamed = msg.mentionedIds.filter(id => !tokens.some(token => widEquals(id, token.slice(1))));
+    for (const token of tokens) {
+      const digits = token.slice(1);
+      const wid =
+        msg.mentionedIds.find(id => widEquals(id, digits)) ??
+        (await this.findPerson(state.sessionId, unnamed, `${digits}@lid`));
+      // Without a mention, "@150000" is a price or a phone number, and stays.
+      if (wid) names.set(token, `@${displayName(await this.nameOf(state, wid)) || 'member'}`);
+    }
+    return msg.body.trim().replace(MENTION, token => names.get(token) ?? token);
+  }
+
+  /** The display name stored for the person behind `wid`, whichever form of their id it is stored under. */
+  private async nameOf(state: GroupState, wid: string): Promise<string | undefined> {
+    const key = await this.findPerson(state.sessionId, Object.keys(state.participants), wid);
+    return key === undefined ? undefined : state.participants[key].pushName;
+  }
+
+  /** Save what a message taught. The translation does not depend on it, and the next message teaches it again. */
+  private async remember(state: GroupState): Promise<void> {
+    await this.store.save(state).catch((err: unknown) =>
+      this.logger.warn('what a message taught was not saved', {
+        action: 'translation_state_save_failed',
+        error: errorText(err),
+      }),
+    );
   }
 
   /** Distinct languages currently spoken by enabled participants. */
   private knownLanguages(state: GroupState): string[] {
-    const langs = new Set<string>();
-    for (const p of Object.values(state.participants)) {
-      if (p.enabled && p.lang) langs.add(p.lang);
+    const langs: string[] = [];
+    for (const { enabled, lang } of Object.values(state.participants)) {
+      if (enabled && lang && !langs.some(l => sameLanguage(l, lang))) langs.push(lang);
     }
-    return [...langs];
-  }
-
-  /**
-   * Distinct languages of enabled participants, excluding the message source language AND the
-   * sender's own language — a sender never needs their own message translated back to themselves
-   * (this also guards against a detection misfire leaving the source language in the target set).
-   */
-  private targetLanguages(state: GroupState, source: string, senderLang: string | null): string[] {
-    const langs = new Set<string>();
-    for (const p of Object.values(state.participants)) {
-      if (p.enabled && p.lang && p.lang !== source && p.lang !== senderLang) langs.add(p.lang);
-    }
-    return [...langs];
+    return langs;
   }
 
   /** 2-message debounce: a learned language only switches after a new language is seen twice in a row. */
@@ -313,11 +476,11 @@ export class TranslationCoordinator {
     p.samples++;
     p.seenAt = new Date().toISOString();
     if (p.source === 'pinned') return;
-    if (p.lang === detected) {
+    if (p.lang && sameLanguage(p.lang, detected)) {
       p.pendingLang = undefined;
       return;
     }
-    if (p.pendingLang === detected) {
+    if (p.pendingLang && sameLanguage(p.pendingLang, detected)) {
       p.lang = detected;
       p.pendingLang = undefined;
     } else {
@@ -328,20 +491,29 @@ export class TranslationCoordinator {
   }
 
   /**
-   * Resolve which participant a message belongs to. whatsapp-web.js can misroute a group message's
-   * `@lid` author after a reconnect; when the message's pushName uniquely identifies a DIFFERENT
-   * known participant (and the author doesn't already own that pushName), trust the pushName.
-   * Ambiguous (shared pushName) or no-match cases fall back to the raw author.
+   * Resolve which participant a message belongs to: the author's id decides, whichever form it was stored in.
+   *
+   * The display name is free text and helps out in two cases only, both when exactly one other entry carries it.
+   * whatsapp-web.js can misroute a group message's `@lid` author after a reconnect, so a known author who suddenly
+   * writes under another member's name is taken for that member. And an author without an entry, whose id the host
+   * cannot relate to the entry's, is taken for that member when one id is a `@lid` and the other a phone number: from
+   * OpenWA 0.26.0 the same person can arrive in the other form, and may have asked not to be translated.
    */
-  private resolveSenderKey(state: GroupState, msg: InboundMessage): string {
+  private async resolveSenderKey(sessionId: string, state: GroupState, msg: InboundMessage): Promise<string> {
     const { author, pushName } = msg;
+    const keys = await this.storedKeys(sessionId, state, author);
+    if (keys.some(key => key !== author)) {
+      this.joinEntries(state, keys, author);
+      await this.remember(state);
+    }
     if (!pushName) return author;
-    // No conflict if the author already owns this pushName.
-    if (state.participants[author]?.pushName === pushName) return author;
+
+    const own = keys.length > 0 ? state.participants[author] : undefined;
+    if (own && (own.pushName === undefined || own.pushName === pushName)) return author;
     const matches = Object.keys(state.participants).filter(
       key => key !== author && state.participants[key].pushName === pushName,
     );
-    if (matches.length === 1) {
+    if (matches.length === 1 && (own || (await this.maybeSamePerson(sessionId, matches[0], author)))) {
       this.logger.info('sender reconciled by pushName', {
         action: 'translation_sender_reconciled',
       });
@@ -354,6 +526,33 @@ export class TranslationCoordinator {
       });
     }
     return author;
+  }
+
+  /** Keys of the entries stored for the person behind `wid`, in whichever form of their id. */
+  private async storedKeys(sessionId: string, state: GroupState, wid: string): Promise<string[]> {
+    const keys: string[] = [];
+    for (const key of Object.keys(state.participants)) {
+      if (await this.samePerson(sessionId, key, wid)) keys.push(key);
+    }
+    return keys;
+  }
+
+  /**
+   * Make one entry, under `key`, of all those stored for one person. A command named them by number while their
+   * messages carry the `@lid`, or the other way round: ignored in one is ignored, a pinned language beats a learned
+   * one, and the later of two choices holds.
+   */
+  private joinEntries(state: GroupState, keys: string[], key: string): void {
+    const entries = keys.map(k => state.participants[k]);
+    const rank = (p: ParticipantState) => (p.source === 'pinned' ? 2 : p.lang ? 1 : 0);
+    const when = (p: ParticipantState) => (p.source === 'pinned' ? p.updatedAt : (p.seenAt ?? p.updatedAt));
+    const [kept] = [...entries].sort((a, b) => rank(b) - rank(a) || (when(a) < when(b) ? 1 : -1));
+    for (const k of keys) delete state.participants[k];
+    state.participants[key] = {
+      ...kept,
+      enabled: entries.every(p => p.enabled),
+      pushName: kept.pushName ?? entries.find(p => p.pushName)?.pushName,
+    };
   }
 
   private ensureParticipant(state: GroupState, wid: string): ParticipantState {
@@ -380,15 +579,20 @@ export class TranslationCoordinator {
       // amplification the denial reply below is opt-in (denyReply) in order to withhold. Answer once
       // per group per window. The command stays discoverable, which is all it is for, and repeating it
       // adds nothing the first answer did not already say.
-      if (this.helpDue(`${sessionId}:${msg.chatId}`)) {
-        await this.gateway.sendText(sessionId, msg.chatId, buildHelpText(this.opts.prefix));
+      const key = `${sessionId}:${msg.chatId}`;
+      if (!this.helpDue(key)) return;
+      try {
+        await this.gateway.sendText(sessionId, msg.chatId, buildHelpText(this.opts.prefix, state.active));
+      } catch (err) {
+        if (!sendOutcomeUnknown(err)) this.helpAt.delete(key);
+        throw err;
       }
       return;
     }
 
     // Every state-changing command is authorized, with no self-serve exemption. `setlang`/`auto`
     // targeting yourself used to skip this block entirely, which contradicted all three shipped
-    // descriptions of the plugin (README "every other command is admin-only" and its per-command
+    // descriptions of the plugin (README "every other command needs a group admin" and its per-command
     // table, and the manifest's "Admin-gated" that plugins.json publishes) and, because
     // parseCommand defaults an absent target to `me`, made the plain `<prefix> setlang es` form open
     // to anyone. The confirmation it sent is unconditional, so any member could draw a bot post into
@@ -402,13 +606,16 @@ export class TranslationCoordinator {
     const admins = await this.gateway.getGroupAdmins(sessionId, msg.chatId).catch((error: unknown) => {
       this.logger.warn('group admin lookup failed; no sender is recognized as an admin', {
         action: 'translation_admin_lookup_failed',
-        error: String(error),
+        error: errorText(error),
       });
       return [];
     });
+    // Reading the group has just told the gateway which number is behind which `@lid`, so an id it could not map a
+    // moment ago is asked about again.
+    for (const [key, { wid }] of this.canonicalWids) if (wid === null) this.canonicalWids.delete(key);
     const adminOnly = cmd.name === 'grant' || cmd.name === 'revoke';
-    const { isAdmin, isController } = await this.authorize(sessionId, msg, state, admins, adminOnly);
-    if ((adminOnly && !isAdmin) || (!adminOnly && !isController)) {
+    const allowed = adminOnly ? admins : [...admins, ...state.delegatedControllers];
+    if ((await this.findPerson(sessionId, allowed, msg.author)) === undefined) {
       // Reply on denial only when the operator opted in (denyReply). Default is silent, so an
       // unauthorized user spamming a restricted command can't amplify replies out of the group.
       if (this.opts.denyReply) {
@@ -423,7 +630,18 @@ export class TranslationCoordinator {
       return;
     }
 
-    const targetWid = this.resolveTarget(msg, cmd.target);
+    let targetWid = this.resolveTarget(msg, cmd.target);
+    // `revoke` also reaches someone who has left the group: it only looks for them among the controllers.
+    if (targetWid && cmd.target && cmd.name !== 'revoke') {
+      targetWid = await this.memberKey(state, targetWid, cmd.target.kind === 'number');
+      if (!targetWid) {
+        return this.replyError(
+          sessionId,
+          msg,
+          "⚠️ I can't find that number in this group. Write it with the country code, or @mention the person instead.",
+        );
+      }
+    }
 
     switch (cmd.name) {
       case 'status':
@@ -431,7 +649,11 @@ export class TranslationCoordinator {
         // access-control state (who is ignored, who holds delegated control, the language learned for
         // each member), and answering any member on every attempt both published that roster and gave
         // back the amplification `/tr help` is bounded against above.
-        await this.gateway.sendText(sessionId, msg.chatId, formatStatus(state, this.translator.isHealthy()));
+        await this.gateway.sendText(
+          sessionId,
+          msg.chatId,
+          formatStatus(state, await this.translator.isHealthy(), await this.controllerLabels(state)),
+        );
         return;
       case 'on':
         state.active = true;
@@ -444,17 +666,19 @@ export class TranslationCoordinator {
       case 'setlang': {
         if (!targetWid || !cmd.lang)
           return this.replyError(sessionId, msg, 'Usage: ' + this.opts.prefix + ' setlang <code> [me|@user|number]');
+        const { lang } = cmd;
         const langs = await this.safeLanguages();
-        if (langs && !langs.includes(cmd.lang)) {
-          return this.replyError(sessionId, msg, `Unsupported language "${cmd.lang}". Supported: ${langs.join(', ')}`);
+        const listed = langs?.find(l => sameLanguage(l, lang));
+        if (langs && !listed) {
+          return this.replyError(sessionId, msg, `Unsupported language "${lang}". Supported: ${langs.join(', ')}`);
         }
         const p = this.ensureParticipant(state, targetWid);
-        p.lang = cmd.lang;
+        p.lang = listed ?? lang;
         p.source = 'pinned';
         p.pendingLang = undefined;
         p.updatedAt = new Date().toISOString();
         p.seenAt = p.updatedAt;
-        await this.confirm(sessionId, msg, `✅ Set ${targetWid} to ${cmd.lang}.`, state);
+        await this.confirm(sessionId, msg, `✅ Set ${await this.labelOf(state, targetWid)} to ${p.lang}.`, state);
         return;
       }
       case 'auto': {
@@ -463,7 +687,7 @@ export class TranslationCoordinator {
         p.source = 'learned';
         p.pendingLang = undefined;
         p.seenAt = new Date().toISOString();
-        await this.confirm(sessionId, msg, `✅ ${targetWid} set to auto-detect.`, state);
+        await this.confirm(sessionId, msg, `✅ ${await this.labelOf(state, targetWid)} set to auto-detect.`, state);
         return;
       }
       case 'ignore':
@@ -475,7 +699,7 @@ export class TranslationCoordinator {
         await this.confirm(
           sessionId,
           msg,
-          `✅ ${cmd.name === 'ignore' ? 'Ignoring' : 'Including'} ${targetWid}.`,
+          `✅ ${cmd.name === 'ignore' ? 'Ignoring' : 'Including'} ${await this.labelOf(state, targetWid)}.`,
           state,
         );
         return;
@@ -483,28 +707,25 @@ export class TranslationCoordinator {
       case 'grant':
       case 'revoke': {
         if (!targetWid) return this.replyError(sessionId, msg, this.targetHelp());
-        const canonicalTarget = await this.canonicalWid(sessionId, targetWid);
-        const aliases =
-          canonicalTarget && !widEquals(canonicalTarget, targetWid)
-            ? [targetWid, canonicalTarget]
-            : [targetWid];
+        const held = state.delegatedControllers;
         if (cmd.name === 'grant') {
-          const already = state.delegatedControllers.some(c => aliases.some(a => widEquals(c, a)));
-          if (!already) state.delegatedControllers = [...state.delegatedControllers, targetWid];
+          if ((await this.findPerson(sessionId, held, targetWid)) === undefined) held.push(targetWid);
         } else {
           const kept: string[] = [];
-          for (const c of state.delegatedControllers) {
-            if (aliases.some(a => widEquals(c, a))) continue;
-            const canonC = await this.canonicalWid(sessionId, c);
-            if (canonC && aliases.some(a => widEquals(canonC, a))) continue;
-            kept.push(c);
+          for (const c of held) if (!(await this.samePerson(sessionId, c, targetWid))) kept.push(c);
+          if (kept.length === held.length) {
+            return this.replyError(
+              sessionId,
+              msg,
+              `⚠️ ${await this.labelOf(state, targetWid)} holds no control here. \`${this.opts.prefix} status\` lists who does; revoke them by @mention.`,
+            );
           }
           state.delegatedControllers = kept;
         }
         await this.confirm(
           sessionId,
           msg,
-          `✅ ${cmd.name === 'grant' ? 'Granted' : 'Revoked'} control for ${targetWid}.`,
+          `✅ ${cmd.name === 'grant' ? 'Granted' : 'Revoked'} control for ${await this.labelOf(state, targetWid)}.`,
           state,
         );
         return;
@@ -515,12 +736,37 @@ export class TranslationCoordinator {
   private resolveTarget(msg: InboundMessage, target?: CommandTarget): string | null {
     if (!target || target.kind === 'me') return msg.author;
     if (target.kind === 'mention') return msg.mentionedIds[0] ?? null;
-    // NOTE: a `<number>` target assumes phone-number JID keying (`<number>@c.us`). Under
-    // WhatsApp's newer LID scheme participants may be keyed by an opaque `@lid` id instead,
-    // so this constructed wid can fail to match the stored participant. The `@mention` and
-    // `me` forms resolve to the actual wid and are robust to LID; prefer them. See spec §16.
+    // The member may be stored, and listed in the group, under a `@lid` instead: see memberKey.
     if (!target.number) return null;
     return `${target.number}@c.us`;
+  }
+
+  /**
+   * The key a command's change is stored under: the entry the person has already, else their id. A number has to
+   * belong to somebody in the group, or the change would be confirmed for a member nobody is; null when it does not.
+   */
+  private async memberKey(state: GroupState, wid: string, isNumber: boolean): Promise<string | null> {
+    const { sessionId, chatId } = state;
+    const keys = await this.storedKeys(sessionId, state, wid);
+    if (keys.length > 0) {
+      const key = keys.find(isLid) ?? keys[0];
+      if (keys.length > 1) this.joinEntries(state, keys, key);
+      return key;
+    }
+    if (!isNumber) return wid;
+    const members = await this.gateway.getGroupMembers(sessionId, chatId).catch(() => null);
+    if (!members) return wid; // the group cannot be read now, so nobody can say
+    return (await this.findPerson(sessionId, members, wid)) ?? null;
+  }
+
+  private async labelOf(state: GroupState, wid: string): Promise<string> {
+    return personLabel(wid, await this.nameOf(state, wid));
+  }
+
+  private async controllerLabels(state: GroupState): Promise<string[]> {
+    const labels: string[] = [];
+    for (const wid of state.delegatedControllers) labels.push(await this.labelOf(state, wid));
+    return labels;
   }
 
   private async safeLanguages(): Promise<string[] | null> {
@@ -545,53 +791,35 @@ export class TranslationCoordinator {
   }
 
   /**
-   * Decide whether the author may run a state-changing command.
+   * Whether two ids name one person.
    *
    * WhatsApp hands the author of a group message a `@lid` privacy id, while the group participant list
    * comes back keyed `@c.us`. Those are different user numbers, so no amount of string normalization
-   * relates them (see widEquals): a promoted admin simply failed every comparison, and only the group
-   * `owner` — which WhatsApp reports in the author's own dialect — was ever recognized. A group created
-   * by the bot's own number therefore had NO usable administrator at all, because the owner's messages
-   * are fromMe and never reach this code.
-   *
-   * So when the direct comparison finds nothing, ask the host to resolve the author to its canonical
-   * `@c.us` identity and compare again. That second identity is what matches the participant list, and
-   * it is equally what a `/tr grant` stored for a delegated controller who was named by phone number.
-   *
-   * The resolution costs one engine round-trip, so it is spent only on a decision that is otherwise a
-   * denial, and the result is memoized: a lid↔phone binding does not change.
+   * relates them (see widEquals): a promoted admin simply failed every comparison, and a member ignored by
+   * phone number went on being translated. So when the direct comparison finds nothing and one of the two is a
+   * `@lid`, ask the host for its canonical `@c.us` identity and compare again. Two ids of the same kind with
+   * different digits are two people, and cost no lookup.
    */
-  private async authorize(
-    sessionId: string,
-    msg: InboundMessage,
-    state: GroupState,
-    admins: string[],
-    requireAdmin = false,
-  ): Promise<{ isAdmin: boolean; isController: boolean }> {
-    const decide = (identities: string[]) => {
-      const isAdmin = admins.some(a => identities.some(id => widEquals(a, id)));
-      return {
-        isAdmin,
-        isController: isAdmin || state.delegatedControllers.some(c => identities.some(id => widEquals(c, id))),
-      };
-    };
+  private async samePerson(sessionId: string, a: string, b: string): Promise<boolean> {
+    if (widEquals(a, b)) return true;
+    if (isLid(a) === isLid(b)) return false;
+    const canonical = await this.canonicalWid(sessionId, isLid(a) ? a : b);
+    return canonical !== null && widEquals(canonical, isLid(a) ? b : a);
+  }
 
-    const direct = decide([msg.author]);
-    // Short-circuit only when the direct check already satisfies the required privilege level.
-    // A delegated @lid controller who is also a group admin (listed under @c.us) still needs
-    // canonical resolution when running an admin-only command (/tr grant, /tr revoke).
-    if (direct.isAdmin || (!requireAdmin && direct.isController)) return direct;
+  /** Whether two ids of different kinds could name one person, because the host cannot say who is behind the `@lid`. */
+  private async maybeSamePerson(sessionId: string, a: string, b: string): Promise<boolean> {
+    return isLid(a) !== isLid(b) && (await this.canonicalWid(sessionId, isLid(a) ? a : b)) === null;
+  }
 
-    const canonical = await this.canonicalWid(sessionId, msg.author);
-    if (!canonical || widEquals(canonical, msg.author)) return direct;
-
-    const resolved = decide([msg.author, canonical]);
-    if (resolved.isController) {
-      this.logger.debug('author authorized via its canonical identity', {
-        action: 'translation_author_canonicalized',
-      });
+  /** The one of `ids` that names the person behind `wid`. The lookups are spent only when none matches as it is. */
+  private async findPerson(sessionId: string, ids: string[], wid: string): Promise<string | undefined> {
+    const direct = ids.find(id => widEquals(id, wid));
+    if (direct !== undefined) return direct;
+    for (const id of ids) {
+      if (await this.samePerson(sessionId, id, wid)) return id;
     }
-    return resolved;
+    return undefined;
   }
 
   /** True when a `/tr help` answer is due in `key` (`${sessionId}:${chatId}`), recording the send.
@@ -609,27 +837,25 @@ export class TranslationCoordinator {
     return true;
   }
 
-  /** Memoized {@link ChatGateway.resolveCanonicalWid}. A null (unresolvable) answer is cached too —
-   *  retrying it on every command would spend a round-trip per denial on a wid the host cannot map.
-   *  A lookup that got no answer is not "unresolvable": it reads as null now and is asked again next time. */
+  /** Memoized {@link ChatGateway.resolveCanonicalWid}: a lid<->phone binding does not change. An id the host could
+   *  not map reads as null for a minute only, because the gateway learns new pairs as it runs, and one it gave no
+   *  answer for just long enough that one message does not ask for each member again. */
   private async canonicalWid(sessionId: string, wid: string): Promise<string | null> {
     const key = `${sessionId}:${wid}`;
     const hit = this.canonicalWids.get(key);
-    if (hit !== undefined) return hit;
+    if (hit && (hit.wid !== null || Math.abs(Date.now() - hit.at) < (hit.failed ? NO_ANSWER_MS : UNKNOWN_WID_MS)))
+      return hit.wid;
 
-    let resolved: string | null;
-    try {
-      resolved = await this.gateway.resolveCanonicalWid(sessionId, wid);
-    } catch {
-      return null;
-    }
-    // Bounded: one entry per distinct author the plugin has had to resolve. Evict oldest-first (Map
-    // preserves insertion order) rather than growing without limit in a busy multi-group deployment.
+    const answer = await this.gateway.resolveCanonicalWid(sessionId, wid).catch(() => undefined);
+    const resolved = answer ?? null;
+    // Bounded: evict oldest-first (Map preserves insertion order) rather than growing without limit in a busy
+    // multi-group deployment.
+    this.canonicalWids.delete(key);
     if (this.canonicalWids.size >= MAX_CANONICAL_WIDS) {
       const oldest = this.canonicalWids.keys().next().value;
       if (oldest !== undefined) this.canonicalWids.delete(oldest);
     }
-    this.canonicalWids.set(key, resolved);
+    this.canonicalWids.set(key, { wid: resolved, at: Date.now(), failed: answer === undefined });
     return resolved;
   }
 }

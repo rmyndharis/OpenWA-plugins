@@ -300,7 +300,7 @@ test('a reply that was refused gives the cooldown slot back: a redelivery inside
   const { d, sendCalls } = makeDeps({ body: JSON.stringify({ status: 'ok' }) });
   const send = d.conversations.send;
   let attempts = 0;
-  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected'); return send(env); } };
+  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected. The WhatsApp client is not ready.'); return send(env); } };
   await assert.rejects(handleMessage(d, 's1', msg('cek X', 'm1')), /not connected/);
   await handleMessage(d, 's1', msg('cek X', 'm1')); // same instant: still inside the 3 s window
   assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), ['Status: ok']);
@@ -310,7 +310,7 @@ test('a request that could not be built: its refused error reply gives the coold
   const { d, sendCalls } = makeDeps();
   const send = d.conversations.send;
   let attempts = 0;
-  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected'); return send(env); } };
+  d.conversations = { send: async (env) => { if (++attempts === 1) throw new Error('Session is not connected. The WhatsApp client is not ready.'); return send(env); } };
   // `..` in a path argument is refused while the request is built, before anything is fetched.
   await assert.rejects(handleMessage(d, 's1', msg('cek ..', 'm1')), /not connected/);
   await handleMessage(d, 's1', msg('cek ..', 'm1'));
@@ -945,12 +945,332 @@ test('POST rejected pre-flight by host concurrency or allowlist clears intent an
   const realSend = d2.conversations.send;
   d2.conversations = {
     send: async (env) => {
-      if (attempts === 1) throw new Error('send failed');
+      if (attempts === 1) throw new Error('Session is not connected. The WhatsApp client is not ready.');
       return realSend(env);
     },
   };
-  await assert.rejects(handleMessage(d2, 's1', at('buat X', secsAgo(1), 'm-retry')), /send failed/);
+  await assert.rejects(handleMessage(d2, 's1', at('buat X', secsAgo(1), 'm-retry')), /not connected/);
   await handleMessage(d2, 's1', at('buat X', secsAgo(1), 'm-retry'));
   assert.equal(attempts, 2);
   assert.equal((sends2[0].env as { text: string }).text, 'Ticket T-99');
+});
+
+// ── Replies the gateway refused, and runs it cut off ────────────────────────────────────────────────
+// WhatsApp does not deliver a command again because the reply to it failed. The contact hears nothing, sends
+// the command again, and the backend writes twice.
+
+const QUIET = 'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)';
+const OFFLINE = 'Session is not connected. The WhatsApp client is not ready.';
+const UNKNOWN = 'The result of this command could not be confirmed. Please contact the operator before trying again.';
+const TEN_MINUTES = 10 * 60_000;
+type Sent = { sessionId: string; chatId: string; text: string; replyTo?: string };
+
+// The whole plugin on a fake gateway. `refuse` gives the gateway's error text for a send, or nothing when WhatsApp took it.
+async function runPlugin(refuse: (env: Sent) => string | undefined | Promise<string>, storage = fakeStore()) {
+  const hooks = new Map<string, HookHandler>();
+  const tried: Sent[] = [];
+  const sent: Sent[] = [];
+  const posts: string[] = [];
+  const plugin = new HttpAction();
+  await plugin.onEnable({
+    config: {
+      baseUrl: 'https://api.example.com', cooldownSeconds: 0,
+      actions: JSON.stringify([{
+        id: 'create', match: { type: 'prefix', value: 'buat ' },
+        request: { method: 'POST', path: '/tickets', bodyTemplate: '{"d":"{{args.0}}"}' },
+        replyTemplate: 'Ticket {{response.id}}',
+      }]),
+    },
+    logger: { log() {}, debug() {}, warn() {}, error() {} },
+    storage,
+    net: {
+      fetch: async (url: string) => {
+        posts.push(url);
+        return { ok: true, status: 200, statusText: 'OK', headers: {}, body: `{"id":"T-${posts.length}"}` };
+      },
+    },
+    conversations: {
+      send: async (env: Sent) => {
+        tried.push(env);
+        const why = await refuse(env);
+        if (why) throw new Error(why);
+        sent.push(env);
+      },
+    },
+    registerHook: (event: string, handler: HookHandler) => void hooks.set(event, handler),
+  } as never);
+  const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((res) => setImmediate(res)); };
+  const fire = async (event: string, data: unknown) => {
+    await hooks.get(event)?.({ event, source: 'Engine', sessionId: 's1', timestamp: new Date(), data } as never);
+    await settle();
+  };
+  return { plugin, storage, tried, sent, posts, settle, command: (m: IncomingMessage) => fire('message:received', m), ready: () => fire('session:ready', {}) };
+}
+
+test('a POST reply refused in quiet hours goes out once when they are over', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let quiet = true;
+  const p = await runPlugin(() => (quiet ? QUIET : undefined));
+  const tick = async () => { t.mock.timers.tick(TEN_MINUTES); await p.settle(); };
+  await p.command(msg('buat X'));
+  await tick();
+  assert.equal(p.sent.length, 0, 'nothing while the gateway refuses');
+  quiet = false;
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.sessionId, s.chatId, s.text, s.replyTo]), [['s1', 'c1', 'Ticket T-1', 'm1']]);
+  await tick();
+  await p.command(msg('buat X')); // the same message, delivered again
+  assert.equal(p.sent.length, 1, 'told once');
+  assert.equal(p.posts.length, 1, 'written once');
+  await p.plugin.onDisable();
+});
+
+test('a refused late notice goes out later as well', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let quiet = true;
+  const p = await runPlugin(() => (quiet ? QUIET : undefined));
+  await p.command(at('buat X', secsAgo(600)));
+  quiet = false;
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  assert.deepEqual(p.sent.map((s) => s.text), [LATE]);
+  assert.deepEqual(p.posts, []);
+  await p.plugin.onDisable();
+});
+
+test('a POST the gateway stopped in the middle of is reported as unconfirmed, once', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const storage = fakeStore();
+  const record = (id: string, ageMs: number) =>
+    storage.set(`dedupb:s${shardOf(`s1:${id}`)}`, { [`s1:${id}`]: { t: NOW - ageMs, fingerprint: 'f', chatId: `chat-${id}` } });
+  await record('cut', 60_000);
+  await record('running', -TEN_MINUTES + 60_000); // starts just before the tick below
+  await record('expired', DEDUP_TTL_MS);
+  const p = await runPlugin(() => undefined, storage);
+  await p.ready();
+  assert.equal(p.sent.length, 0, 'a request sent a minute ago may still be running');
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  assert.deepEqual(p.sent.map((s) => [s.chatId, s.text, s.replyTo]), [['chat-cut', UNKNOWN, 'cut']]);
+  await p.command({ ...msg('buat X', 'cut'), chatId: 'chat-cut' });
+  assert.equal(p.sent.length, 1, 'told once');
+  assert.deepEqual(p.posts, [], 'the write is not repeated');
+  await p.plugin.onDisable();
+});
+
+test('a saved reply waits for a disconnected session and goes out as soon as it is ready', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let offline = true;
+  const p = await runPlugin(() => (offline ? OFFLINE : undefined));
+  await p.command(msg('buat X'));
+  for (let i = 0; i < 6; i++) { t.mock.timers.tick(TEN_MINUTES); await p.settle(); }
+  assert.ok(p.tried.length <= 2, `the gateway stores a failed message for every try, and saw ${p.tried.length}`);
+  offline = false;
+  await p.ready();
+  assert.deepEqual(p.sent.map((s) => s.text), ['Ticket T-1']);
+  await p.plugin.onDisable();
+});
+
+test('a saved reply that the replaced connection refuses after the session is ready again goes out on the new one', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let why: string | undefined | Promise<string> = QUIET;
+  const p = await runPlugin(() => why);
+  await p.command(msg('buat X'));
+  let refuse!: (text: string) => void;
+  why = new Promise((resolve) => { refuse = resolve; });
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  why = undefined;
+  await p.ready();
+  refuse(OFFLINE);
+  await p.settle();
+  assert.deepEqual(p.sent.map((s) => s.text), ['Ticket T-1']);
+  await p.plugin.onDisable();
+});
+
+test('saved replies go out in the order of their commands', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let quiet = true;
+  const storage = fakeStore();
+  const { list } = storage;
+  storage.list = async (prefix) => (await list(prefix)).sort(); // the host lists by key, not by age
+  const p = await runPlugin(() => (quiet ? QUIET : undefined), storage);
+  for (let i = 1; i <= 6; i++) {
+    await p.command(msg('buat X', `m${i}`));
+    t.mock.timers.tick(1);
+  }
+  quiet = false;
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  assert.deepEqual(p.sent.map((s) => s.replyTo), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  await p.plugin.onDisable();
+});
+
+test('a saved reply that may have gone out, or has nobody to go to, is not sent again', async (t) => {
+  for (const [i, final] of [
+    'Send did not complete: the message may or may not have been sent',
+    'WhatsApp reports recipient 6281234567890@s.whatsapp.net is not registered',
+    'Recipient 6281234567890@s.whatsapp.net is not a valid WhatsApp id',
+    '6281234567890@s.whatsapp.net names no WhatsApp account: write the number starting with its country code',
+  ].entries()) {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+    let why = QUIET;
+    const p = await runPlugin(() => why);
+    await p.command(msg('buat X'));
+    why = final;
+    for (let round = 0; round < 3; round++) { t.mock.timers.tick(TEN_MINUTES); await p.settle(); }
+    assert.equal(p.tried.length, 2, `case ${i}: the reply in the night and one more try`);
+    await p.plugin.onDisable();
+    t.mock.timers.reset();
+  }
+});
+
+test('a reply refused for its own chat does not hold up the others', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let quiet = true;
+  const p = await runPlugin((env) => (quiet ? QUIET : env.chatId === 'vetoed' ? 'Message sending blocked by plugin' : undefined));
+  for (let i = 0; i < 8; i++) await p.command({ ...msg('buat X', `m${i}`), chatId: i % 2 ? 'vetoed' : `c${i}` });
+  const before = p.tried.length;
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  assert.equal(p.tried.length - before, 1, 'one try is enough to learn that the session is paused');
+  quiet = false;
+  t.mock.timers.tick(TEN_MINUTES);
+  await p.settle();
+  assert.deepEqual(p.sent.map((s) => s.chatId).sort(), ['c0', 'c2', 'c4', 'c6']);
+  await p.plugin.onDisable();
+});
+
+test('a storage that takes no more writes does not make a saved reply repeat', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  let quiet = true;
+  const p = await runPlugin(() => (quiet ? QUIET : undefined));
+  await p.command(msg('buat X'));
+  quiet = false;
+  p.storage.set = async () => { throw new Error('Plugin storage quota exceeded'); };
+  for (let i = 0; i < 4; i++) { t.mock.timers.tick(TEN_MINUTES); await p.settle(); }
+  assert.deepEqual(p.sent.map((s) => s.text), ['Ticket T-1']);
+  await p.plugin.onDisable();
+});
+
+test('the reply to a command that was deleted meanwhile goes out without the quote', async () => {
+  const gone = (env: { replyTo?: string }) => {
+    if (env.replyTo) throw new Error(`Message ${env.replyTo} not found`);
+  };
+  for (const [body, ts, want] of [['buat X', secsAgo(1), 'Ticket T-1'], ['buat X', secsAgo(600), LATE], ['cek X', secsAgo(1), 'Status: shipped']] as const) {
+    const { d, sendCalls } = postDeps();
+    const send = d.conversations.send;
+    d.conversations = { send: async (env) => { gone(env); return send(env); } };
+    await handleMessage(d, 's1', at(body, ts, 'false_628990000002@c.us_3EB0AAAA'));
+    assert.deepEqual(sendCalls.map((c) => c.env), [{ sessionId: 's1', chatId: 'c1', type: 'text', text: want }]);
+  }
+});
+
+test('a POST a proxy answers for a silent backend is reported as unconfirmed, not as try again', async () => {
+  for (const [status, body, want] of [
+    [502, '<html>Bad Gateway</html>', UNKNOWN], [504, '', UNKNOWN], [520, '{}', UNKNOWN], [524, '{}', UNKNOWN],
+    [502, 'x'.repeat(300 * 1024), UNKNOWN],
+    [500, '{}', 'Try again later.'], [503, '{}', 'Try again later.'], // the backend itself refused the write
+  ] as const) {
+    const { d, sendCalls } = postDeps({ ok: false, status, body });
+    d.cfg.actions[0].errorTemplate = 'Try again later.';
+    d.cfg.actions[1].errorTemplate = 'Try again later.';
+    d.cfg.cooldownSeconds = 0;
+    await handleMessage(d, 's1', msg('buat X', 'm-post'));
+    await handleMessage(d, 's1', msg('cek X', 'm-get'));
+    assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), [want, 'Try again later.'], `HTTP ${status}`);
+  }
+});
+
+test('a POST that certainly never left the gateway invites another try', async () => {
+  const again = 'Service is temporarily unavailable. Please try again later.';
+  for (const [why, want] of [
+    ['Timed out resolving host: api.example.com', again],
+    ['Could not resolve host: api.example.com (EAI_AGAIN)', again],
+    ['Blocked internal address: 10.0.0.5', again],
+    ['Host api.example.com resolves to a blocked internal address: 10.0.0.5', again],
+    ['Blocked URL scheme: http:', again],
+    ['Invalid URL: https://api.example.com/tickets', again],
+    ['Headers.append: "X Customer" is an invalid header name.', again],
+    // these can follow a request that arrived
+    ['fetch failed', UNKNOWN],
+    ['The operation was aborted due to timeout', UNKNOWN],
+    ['Refusing to follow redirect from https://api.example.com/tickets', UNKNOWN],
+  ]) {
+    const { d, sendCalls } = postDeps();
+    d.fetch = async () => { throw new Error(why); };
+    await handleMessage(d, 's1', msg('buat X'));
+    assert.deepEqual(sendCalls.map((c) => (c.env as { text: string }).text), [want], why);
+  }
+});
+
+test('the log names the backend of a failed request, not its path, its query or a full number', async () => {
+  const { d, errors } = postDeps();
+  d.fetch = async () => { throw new Error('Refusing to follow redirect from https://api.example.com/customers/628990000002/orders?api_key=SECRET'); };
+  d.conversations = { send: async () => { throw new Error('WhatsApp reports recipient 628990000002@s.whatsapp.net is not registered'); } };
+  await handleMessage(d, 's1', msg('buat X')).catch(() => {});
+  assert.match(JSON.stringify(errors), /redirect from https:\/\/api\.example\.com\/\.\.\./);
+  assert.doesNotMatch(JSON.stringify(errors), /SECRET|628990000002/);
+});
+
+test('the file name of a document is not a command', async () => {
+  // WhatsApp Web gives a document sent without a caption its file name as the body.
+  const file = { ...msg('buat laporan.pdf', 'm-doc', 'document'), media: { mimetype: 'application/pdf', filename: 'buat laporan.pdf' } } as IncomingMessage;
+  const { d, fetched } = postDeps();
+  d.cfg.cooldownSeconds = 0;
+  await handleMessage(d, 's1', file);
+  assert.deepEqual(fetched, []);
+  const p = await runPlugin(() => undefined);
+  await p.command(file);
+  assert.deepEqual(p.posts, []);
+  await p.command({ ...file, id: 'm-doc2', body: 'buat X' });
+  assert.equal(p.posts.length, 1, 'a caption still is one');
+  await p.plugin.onDisable();
+});
+
+test('a backlog of commands is answered in full within the calls a plugin may have open', async () => {
+  // The gateway refuses the 33rd open call of a plugin and the 9th net.fetch. After an outage a session hands over the
+  // commands of all chats at once.
+  let open = 0;
+  let fetches = 0;
+  const call = async <T>(ms: number, work: () => T): Promise<Awaited<T>> => {
+    if (open >= 32) throw new Error('capability call rejected: too many concurrent capability calls (limit 32)');
+    open++;
+    try {
+      await new Promise((res) => setTimeout(res, ms));
+      return await work();
+    } finally {
+      open--;
+    }
+  };
+  const inner = fakeStore();
+  const storage = {
+    ...inner,
+    get: <T>(k: string) => call(1, () => inner.get<T>(k)),
+    set: (k: string, v: unknown) => call(1, () => inner.set(k, v)),
+    list: (k?: string) => call(1, () => inner.list(k)),
+  };
+  let handler!: HookHandler;
+  const sent: string[] = [];
+  const plugin = new HttpAction();
+  await plugin.onEnable({
+    ...makeCtx(),
+    storage,
+    net: {
+      fetch: async () => {
+        if (fetches >= 8) throw new Error('too many concurrent net.fetch calls for plugin http-action (max 8); retry shortly');
+        fetches++;
+        return call(5, () => ({ ok: true, status: 200, statusText: 'OK', headers: {}, body: '{"status":"3 left"}' })).finally(() => fetches--);
+      },
+    },
+    conversations: { send: (env: Sent) => call(20, () => void sent.push(`${env.chatId} ${env.text}`)) },
+    registerHook: (event: string, h: HookHandler) => { if (event === 'message:received') handler = h; },
+  } as never);
+  const chats = Array.from({ length: 60 }, (_, i) => `chat-${i}`);
+  for (const chatId of chats) {
+    void handler({ event: 'message:received', source: 'Engine', sessionId: 's1', timestamp: new Date(), data: { ...msg('/stock A', `m-${chatId}`), chatId } });
+  }
+  for (let i = 0; i < 300 && sent.length < chats.length; i++) await new Promise((res) => setTimeout(res, 10));
+  assert.deepEqual(sent.sort(), chats.map((c) => `${c} Stock: 3 left`).sort());
+  await plugin.onDisable();
 });

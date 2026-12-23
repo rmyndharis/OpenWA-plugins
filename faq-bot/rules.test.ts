@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Script } from 'node:vm';
 import assert from 'node:assert/strict';
 import { parseRules, matchRule, isSafeRegexPattern, MAX_REGEX_INPUT } from './rules.ts';
 
@@ -108,7 +109,7 @@ test('parseRules rejects 3+ adjacent overlapping unbounded quantifiers (sibling 
   assert.deepEqual(skipped, ['.*.*.*done', '\\w*\\w*\\w*\\w*\\w*!']);
 });
 
-test('parseRules allows two adjacent overlapping quantifiers (O(n^2) is safe under the 1000-char cap)', () => {
+test('parseRules allows two adjacent overlapping quantifiers (O(n^2) is safe under the 150-char cap)', () => {
   const { skipped } = parseRules(
     JSON.stringify([
       { mode: 'regex', pattern: '.*.*done', reply: 'a' }, // two dots
@@ -183,15 +184,13 @@ test('parseRules keeps legitimate patterns (adjacent DISJOINT classes, separated
   assert.equal(rules.length, corpus.length);
 });
 
-test('a regex only sees the first MAX_REGEX_INPUT characters, which is what bounds a blow-up', () => {
-  // The input cap is the control for polynomial backtracking, so it has to be pinned. A pattern the
-  // structural screen accepts can still be quadratic or cubic, and the only thing keeping that under
-  // the host's 5 s hook budget is how much text it is handed. Measured on the worst shape that gets
-  // past the screen, `((a|b)*(a|b)*)(a|b)*$` against alternating input: 1000 characters runs past 8 s,
-  // 300 takes 5.8 s, 250 takes 2.8 s, 150 takes 362 ms.
+test('a regex only sees the first MAX_REGEX_INPUT characters, which keeps ordinary patterns fast', () => {
+  // A pattern the structural screen accepts can still be quadratic or cubic. The time limit would stop it and
+  // switch the rule off, and how much text the regex is handed is what keeps an ordinary one far from there.
   const { rules } = parseRules(JSON.stringify([{ mode: 'regex', pattern: 'needle', reply: 'found' }]));
   assert.ok(matchRule(rules, 'needle at the very start'), 'a match inside the window still works');
-  assert.equal(matchRule(rules, 'x'.repeat(200) + 'needle'), null, 'past the window a regex no longer matches');
+  assert.equal(MAX_REGEX_INPUT, 150, 'the README names this number');
+  assert.equal(matchRule(rules, 'x'.repeat(MAX_REGEX_INPUT) + 'needle'), null, 'past the window a regex no longer matches');
 
   // `contains` and `exact` cannot backtrack, so they are deliberately NOT capped: an operator who
   // needs "mentions X anywhere in a long message" should use `contains`, and it keeps working.
@@ -199,27 +198,53 @@ test('a regex only sees the first MAX_REGEX_INPUT characters, which is what boun
   assert.ok(matchRule(contains, 'x'.repeat(5000) + 'needle'), 'contains still sees the whole body');
 });
 
-test('the cap holds the shapes the structural screen lets through', () => {
-  // These are accepted by isSafeRegexPattern and are genuinely polynomial. They are safe only because
-  // of the cap, so this pins the two together: raising it without re-measuring fails here.
-  //
-  // The input has to be adversarial INSIDE the window. The cap slices from the front, so a failing
-  // tail appended to a long message is simply cut off and the regex matches cheaply. An attacker
-  // sends a message whose first MAX_REGEX_INPUT characters are the bad case, which is what this
-  // builds: alternating text filling the window exactly, ending in a character no branch accepts.
-  const adversarial = 'ab'.repeat(Math.ceil(MAX_REGEX_INPUT / 2)).slice(0, MAX_REGEX_INPUT - 1) + 'Z';
-  assert.equal(adversarial.length, MAX_REGEX_INPUT);
-  for (const pattern of ['((a|b)*(a|b)*)(a|b)*$', '(a|b)*(a|b)*(a|b)*$', '[ab]*[bc]*[cd]*$']) {
-    assert.equal(isSafeRegexPattern(pattern), true, `guard rail: the screen accepts ${pattern}`);
-    const { rules } = parseRules(JSON.stringify([{ mode: 'regex', pattern, reply: 'r' }]));
-    // CPU time, not wall time: at this cap a pattern costs 0.8 to 1 s of CPU, and on a busy machine or
-    // beside the other test files the same work took over 2 s of wall time with nothing wrong. Raising
-    // the cap still fails here, because the cost grows with it (250 characters take about 2.8 s).
-    const started = process.cpuUsage();
-    matchRule(rules, adversarial + 'x'.repeat(5000));
-    const { user, system } = process.cpuUsage(started);
-    assert.ok((user + system) / 1000 < 2000, `${pattern} must stay bounded by the cap`);
-  }
+test('a regex that needs too long is switched off, and the rules after it keep answering', () => {
+  // One to five words, a rule an operator may well write. The structural screen accepts it, and one long word
+  // followed by a character it cannot match keeps it busy for seconds.
+  const pattern = '^\\w+\\s*\\w*\\s*\\w*\\s*\\w*\\s*\\w*$';
+  const longWord = 'a'.repeat(140) + '! harga';
+  assert.equal(isSafeRegexPattern(pattern), true, 'guard rail: the screen accepts the pattern');
+  const json = JSON.stringify([
+    { mode: 'regex', pattern, reply: 'Hello' },
+    { mode: 'contains', pattern: 'harga', reply: 'Rp1' },
+  ]);
+  const slow: string[] = [];
+  const reply = (text: string) => matchRule(parseRules(json).rules, text, (p) => slow.push(p))?.reply;
+  assert.equal(reply('halo kak'), 'Hello', 'guard rail: ordinary messages match it');
+  assert.equal(reply(longWord), 'Rp1');
+  assert.deepEqual(slow, [pattern]);
+  assert.equal(reply(longWord), 'Rp1');
+  assert.deepEqual(slow, [pattern], 'it is off now, so it is neither run nor reported again');
+  assert.equal(reply('halo kak'), undefined);
+  // Any change of the rules brings it back.
+  assert.equal(matchRule(parseRules(json.replace('Rp1', 'Rp2')).rules, 'halo kak')?.reply, 'Hello');
+});
+
+test('a machine that was paused does not switch a regex off', (t) => {
+  // The limit counts wall clock time, so it also runs out while the whole process stands still.
+  const run = Script.prototype.runInContext;
+  let calls = 0;
+  t.mock.method(Script.prototype, 'runInContext', function (this: Script, ...args: Parameters<Script['runInContext']>) {
+    if (++calls === 1) throw new Error('Script execution timed out after 250ms');
+    return run.apply(this, args);
+  });
+  const { rules } = parseRules(JSON.stringify([{ mode: 'regex', pattern: '^/paused', reply: 'Hello' }]));
+  const slow: string[] = [];
+  assert.equal(matchRule(rules, '/paused', (p) => slow.push(p))?.reply, 'Hello');
+  assert.deepEqual(slow, []);
+});
+
+test('one message cannot spend the whole hook on slow rules', (t) => {
+  let calls = 0;
+  t.mock.method(Script.prototype, 'runInContext', () => {
+    calls++;
+    throw new Error('Script execution timed out after 250ms');
+  });
+  const { rules } = parseRules(
+    JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ mode: 'regex', pattern: `^slow${i}`, reply: 'x' }))),
+  );
+  assert.equal(matchRule(rules, 'halo'), null);
+  assert.equal(calls, 8, '8 times 250 ms: well inside the five seconds the host gives a hook');
 });
 
 test('matchRule: contains is case-insensitive substring; no match returns null', () => {
@@ -464,4 +489,24 @@ test('a skipped or group-led first atom does not hide an ambiguous repeated alte
     assert.equal(isSafeRegexPattern(pattern), false, `should reject: ${pattern}`);
   }
   assert.equal(isSafeRegexPattern('^(a{0}b|c)+$'), true);
+});
+
+test('contains and exact ignore case on a Turkish keyboard too, however an accent is typed', () => {
+  const { rules } = parseRules(
+    JSON.stringify([
+      { mode: 'contains', pattern: 'iade', reply: 'return' },
+      { mode: 'exact', pattern: 'KAPALI MI', reply: 'open' },
+      { mode: 'contains', pattern: 'caf\u00e9', reply: 'coffee' },
+    ]),
+  );
+  // The dotted capital I, which `toLowerCase` turns into two characters, and the small i without a dot.
+  assert.equal(matchRule(rules, '\u0130ADE etmek istiyorum')?.reply, 'return');
+  assert.equal(matchRule(rules, 'kapal\u0131 m\u0131')?.reply, 'open');
+  assert.equal(matchRule(rules, 'Cafe\u0301 au lait')?.reply, 'coffee', 'the accent as a character of its own');
+});
+
+test('an exact pattern saved with a space around it still matches', () => {
+  const { rules } = parseRules(JSON.stringify([{ mode: 'exact', pattern: 'menu ', reply: '1) Harga' }]));
+  assert.equal(matchRule(rules, 'Menu')?.reply, '1) Harga');
+  assert.equal(matchRule(rules, 'menu lengkap'), null);
 });

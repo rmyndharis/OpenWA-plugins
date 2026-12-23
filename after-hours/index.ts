@@ -2,7 +2,8 @@ import type { IPlugin, PluginContext, HookContext, IncomingMessage } from '../ty
 import { parseSchedule, assertValidTimezone, isAfterHours, Schedule } from './schedule.ts';
 import { allowCooldown } from './cooldown.ts';
 import { isBroadcastJid } from './jid.ts';
-import { sendOutcomeUnknown } from './send-outcome.ts';
+import { errorText, sendOutcomeUnknown } from './send-outcome.ts';
+import { sendWhenFree } from './host-calls.ts';
 
 export interface AfterHoursConfig {
   timezone: string;
@@ -108,10 +109,13 @@ export default class AfterHours implements IPlugin {
     if (m.fromMe || typeof m.body !== 'string' || !m.chatId || !m.id) return false;
     // From host 0.26.0 a message delivered already deleted reaches the hook as an empty 'revoked'
     // placeholder: there is nothing left to answer. A caption-less image or sticker is empty too and does
-    // still draw the away message, so this is keyed on the type, not on an empty body. From host 0.34.0
-    // (Baileys), an HD dual-upload arrives as a second message carrying `hdCopyOf` and must not draw a
-    // second reply.
+    // still draw the away message, so this is keyed on the type, not on an empty body. A second copy of a
+    // photo or video carries `hdCopyOf` (Baileys from host 0.34.0, both engines from 0.41.3) and must not
+    // draw a second reply.
     if (m.hdCopyOf || m.type === 'revoked' || m.type === 'call' || m.type === 'masked') return false;
+    // On Baileys an event nobody wrote arrives as an 'unknown' without text or media: a call log entry, and up
+    // to host 0.41.2 also a privacy setting of the chat or an option added to a poll.
+    if (m.type === 'unknown' && !m.body.trim() && !m.media) return false;
 
     // Re-parse per event so a per-session config override (resolved by the host for this hook fire) is
     // honored — a snapshot cached at enable would ignore overrides set via the dashboard after enable.
@@ -145,22 +149,23 @@ export default class AfterHours implements IPlugin {
     const sessionId = hook.sessionId;
     const key = `${sessionId}:${m.chatId}`;
     const cooldownMs = Math.max(0, cfg.config.cooldownSec) * 1000;
-    const notBefore = this.retryNotBefore.get(key);
-    if (notBefore !== undefined && Date.now() < notBefore) return false; // still inside a failure backoff
+    const wait = (this.retryNotBefore.get(key) ?? 0) - Date.now();
+    // Still inside a failure backoff. A longer wait can only come from a clock that was set back since.
+    if (wait > 0 && wait <= RETRY_BACKOFF_MS) return false;
     if (!allowCooldown(this.repliedAt, key, Date.now(), cooldownMs)) return false;
 
+    const { chatId, id } = m;
     const attempt = {};
     this.replyAttempts.set(key, attempt);
-    void ctx.messages.reply(sessionId, m.chatId, m.id, cfg.config.awayMessage).then(() => {
+    void sendWhenFree(() => ctx.messages.reply(sessionId, chatId, id, cfg.config.awayMessage)).then(() => {
       if (this.replyAttempts.get(key) !== attempt) return;
       this.replyAttempts.delete(key);
       this.retryNotBefore.delete(key); // delivered — the backoff no longer applies
     }, err => {
       if (this.replyAttempts.get(key) === attempt) {
         this.replyAttempts.delete(key);
-        // Release this attempt's cooldown, then back off to avoid a send failure loop. The cooldown stays when
-        // the send may have gone out (OpenWA 0.31.0 says so in the error): a repeated away message is worse
-        // than a missed one.
+        // Release this attempt's cooldown, then back off to avoid a send failure loop. The cooldown stays
+        // unless the error says that nothing was sent: a repeated away message is worse than a missed one.
         if (!sendOutcomeUnknown(err)) this.repliedAt.delete(key);
         this.retryNotBefore.set(key, Date.now() + RETRY_BACKOFF_MS);
         // Drop elapsed entries first, then the oldest if the cap is still exceeded.
@@ -173,7 +178,7 @@ export default class AfterHours implements IPlugin {
           }
         }
       }
-      ctx.logger.error('after-hours: reply failed', err);
+      ctx.logger.error('after-hours: reply failed', errorText(err));
     });
     return true;
   }

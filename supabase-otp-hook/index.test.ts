@@ -102,7 +102,7 @@ test('healthCheck reports a dropped OTP that reaches no retry and no dead-letter
     registerHook: () => {},
     messages: {
       sendText: async () => {
-        if (sendFails) throw new Error('no active engine');
+        if (sendFails) throw new Error('Session sess has no active engine (unknown or not started)');
         return { messageId: 'm1', timestamp: TS };
       },
       reply: async () => ({ messageId: 'm1', timestamp: TS }),

@@ -101,3 +101,20 @@ test('sweep runs each group under the lock its messages take', async () => {
   assert.deepEqual((await store.load('s', 'a@g.us')).participants, {});
 });
 
+
+test('a message in more groups than the host takes calls at once loads the state of each', async () => {
+  let open = 0;
+  const storage = {
+    get: async (key: string) => {
+      if (open >= 32) throw new Error('capability call rejected: too many concurrent capability calls (limit 32)');
+      open++;
+      await new Promise(resolve => setImmediate(resolve));
+      open--;
+      return { chatId: key };
+    },
+  };
+  const store = new PluginConfigStore(storage as never);
+  const chats = Array.from({ length: 40 }, (_, i) => `g${i}@g.us`);
+  const states = await Promise.all(chats.map(chatId => store.load('s1', chatId)));
+  assert.deepEqual(states.map(state => state.chatId), chats.map(chatId => `group:s1:${chatId}`));
+});

@@ -13,13 +13,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `after-hours` |
-| **Version** | 0.2.26 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.2.27 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
 | **Keywords** | after-hours, business-hours, away, auto-reply, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/after-hours](https://github.com/rmyndharis/OpenWA-plugins/tree/main/after-hours) |
 <!-- END DETAILS -->
@@ -30,7 +30,8 @@
 - **Timezone-aware** — the schedule is interpreted in a configurable IANA `timezone` (e.g. `Asia/Jakarta`),
   computed via `Intl`, independent of the host clock.
 - **Quoted replies, throttled** — the away message is sent as a reply, at most once per chat per
-  `cooldownSec`, so a customer sending several after-hours messages isn't spammed.
+  `cooldownSec`, so a customer sending several after-hours messages isn't spammed. The cooldown is kept in
+  memory: restarting the gateway or enabling the plugin again resets it.
 - **Direct-chat by default** — group chats are ignored unless `respondInGroups` is enabled.
 - **Least privilege** — declares only `messages:send`.
 - **Fail-fast config** — a malformed schedule (bad day/time, an open equal to its close, all-closed) or
@@ -86,12 +87,16 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 | `schedule` | yes | — | JSON object: `mon`..`sun` → `"HH:MM-HH:MM"` or `null` (closed) |
 | `timezone` | no | `UTC` | IANA timezone the schedule is interpreted in |
 | `awayMessage` | yes | — | Reply sent outside business hours |
-| `cooldownSec` | no | `3600` | Min seconds between after-hours replies per chat; 0 = always |
+| `cooldownSec` | no | `3600` | Min seconds between after-hours replies per chat; 0 = always. Kept in memory, so restarting the gateway or enabling the plugin again resets it |
 | `respondInGroups` | no | `false` | Whether to reply in group chats |
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. The hook claims an attempted reply before delivery completes, so a slow send cannot let another responder answer the same message. A failed send is logged and retains its claim; the existing failure backoff controls later attempts. A send the host reports as possibly delivered ("may or may not have been sent", OpenWA 0.31.0) also keeps the cooldown, so the away message is not sent twice on a guess. From OpenWA 0.37.0 on Baileys, a send that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both release the cooldown like any other failed send. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a single HD photo or video does not draw a duplicate away reply. Pending sends are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. The hook claims an attempted reply before delivery completes, so a slow send cannot let another plugin answer the same message. The gateway's own automation rules do not look at that claim: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so one picture does not draw two away replies. Pending sends are best-effort and may be interrupted when the worker stops.
+
+A failed send is logged, keeps its claim, and is not tried again in that chat for 60 seconds. The cooldown is given back only when the gateway's error says that nothing was sent, for example because the session is not connected. After any other error the message may have arrived, so the chat gets no second away message before the cooldown is over. From OpenWA 0.37.0 a Baileys session reports a send that a reconnect or stop cut short before anything was written, and one whose recipient lookup WhatsApp never answers, as not sent.
+
+With quiet hours (`SEND_QUIET_HOURS` or the session's `quietHours`, from OpenWA 0.41.3) the gateway refuses every send inside them, the away message included. Contacts who write in that window get no away message, and none afterwards either unless they write again. Leave the quiet hours unset, or keep them out of the closed hours in which the away message should go out.
 
 Targets OpenWA **≥ 0.7.0**, which is what the manifest declares and what the catalog publishes. The
 runtime features it relies on — sandboxed `Intl` timezone data and `onConfigChange` forwarding, so
@@ -106,6 +111,9 @@ after opening is not told the shop is closed.
 
 A message the host delivers already deleted (an empty `revoked` placeholder, from OpenWA 0.26.0) is not
 answered. A photo or sticker sent without a caption is empty too, and still draws the away message.
+An `unknown` message without text or media is not answered either. On Baileys that is how an event nobody
+wrote arrives (a call log entry, and up to OpenWA 0.41.2 also a changed chat setting), but so do messages
+OpenWA cannot read, such as a group invite, a sticker pack or a payment request.
 
 ### Per-session config
 
@@ -118,14 +126,15 @@ business hours and away messages.
 
 - **WhatsApp `@lid` migration:** the per-chat cooldown is keyed by the chat id as received. If a contact
   migrates between a `@lid` privacy id and a phone-based `@c.us` id, the old entry is orphaned and the
-  new id is treated as a fresh chat (the cooldown simply resets — harmless). A proper fix needs a
-  host-side lid↔phone resolver; tracked upstream.
+  new id is treated as a fresh chat, so the cooldown starts anew. OpenWA can match the two ids from 0.8.7
+  (`ctx.engine.canonicalChatId`), but only for a plugin that may read from the engine, and this one asks
+  for no more than sending.
 
 ## Security
 
 The plugin declares only `messages:send` and makes no outbound network calls. The away message is the
 operator's `awayMessage` config (operator-trusted text); a quoted reply is throttled to once per chat per
-`cooldownSec`, so a customer sending several after-hours messages isn't spammed.
+`cooldownSec` while the plugin runs, so a customer sending several after-hours messages isn't spammed.
 
 ## Changelog
 

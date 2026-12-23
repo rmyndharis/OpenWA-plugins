@@ -1,4 +1,5 @@
 import { test, mock } from 'node:test';
+import { Script } from 'node:vm';
 import assert from 'node:assert/strict';
 import { parseConfig } from './index.ts';
 import { allowCooldown as allowFallback } from './cooldown.ts';
@@ -96,12 +97,15 @@ test('a shared product card never draws the fallback reply', async () => {
   assert.deepEqual(replies, [], 'the fallback must not answer a product card');
 });
 
-test('a business button reply is still answered: type unknown stays admitted', async () => {
-  const replies: string[] = [];
+test('a tapped button or list reply is answered: type unknown stays admitted', async () => {
+  // 'text' on both engines from OpenWA 0.23.7, 'unknown' up to 0.23.6 on whatsapp-web.js and 0.23.5 on Baileys.
   const rules = [{ mode: 'exact', pattern: 'Order status', reply: 'Order 123 is on the way' }];
-  const tapped = await runHook({ rules }, 'Order status', t => replies.push(t), 'unknown');
-  assert.equal(tapped.continue, false, 'a tapped button is real user input and must be answered');
-  assert.deepEqual(replies, ['Order 123 is on the way']);
+  for (const type of ['text', 'unknown']) {
+    const replies: string[] = [];
+    const tapped = await runHook({ rules }, 'Order status', t => replies.push(t), type);
+    assert.equal(tapped.continue, false, `a tapped button is real user input and must be answered as ${type}`);
+    assert.deepEqual(replies, ['Order 123 is on the way']);
+  }
 });
 
 // Responder band (PLUGIN-STANDARD.md "Co-installation"): keyword rules are more specific than a bot that
@@ -141,7 +145,7 @@ test('a failed reply keeps its claim so another responder cannot also send', asy
   const ctx = makeCtx({
     config: { rules },
     registerHook: (_e, h) => { handler = h as (hook: unknown) => Promise<{ continue: boolean }>; },
-    reply: async () => { throw new Error('blocked by plugin'); },
+    reply: async () => { throw new Error('Message sending blocked by plugin'); },
   });
   const { default: FaqBot } = await import('./index.ts');
   await new FaqBot().onEnable(ctx as never);
@@ -264,7 +268,7 @@ test('a failed fallback or rule send backs off briefly instead of retrying on ev
     registerHook: (_e, h) => { handler = h as (h2: unknown) => Promise<{ continue: boolean }>; },
     reply: async () => {
       attempts++;
-      if (failNext) throw new Error('send failed');
+      if (failNext) throw new Error('Message sending blocked by plugin');
       delivered++;
       return { messageId: 'x', timestamp: 0 };
     },
@@ -353,13 +357,13 @@ test('the same repeated text is answered once, but different questions are all a
   assert.equal(sent.length, 4, 'and a different rule is unaffected');
 });
 
-test('a channel or broadcast post never draws an FAQ reply', async () => {
+test('a channel post, a broadcast and WhatsApp\'s own assistant never draw an FAQ reply', async () => {
   // A `@newsletter` post arrives flagged as a non-group chat, so the only chat-scope gate let it
   // through and a followed channel whose post happened to match a keyword drew a reply into a chat
   // the account can never post to.
   const rules = [{ mode: 'contains', pattern: 'promo', reply: 'Here is the promo' }];
   const replies: string[] = [];
-  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast']) {
+  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast', '867051314767696@bot', '13135550002@c.us']) {
     const r = await runHook({ rules, chatId }, 'promo hari ini', (t) => replies.push(t));
     assert.deepEqual(r, { continue: true }, `${chatId} must not be claimed`);
   }
@@ -541,4 +545,161 @@ test('an HD dual-upload copy (hdCopyOf) never matches a rule or fallback', async
   });
   assert.equal(stdMatched.continue, false);
   assert.deepEqual(replies, ['hello']);
+});
+
+// One enabled plugin with its settings, its send and its log in the test's hands. `fire` returns once the reply has
+// settled. `settings` is read per message, with the session that wrote, like the host's `ctx.config`.
+async function bot(
+  settings: (sessionId: string) => Record<string, unknown>,
+  reply: (text: string) => Promise<{ messageId: string; timestamp: number }> = async () => ({ messageId: 'x', timestamp: 0 }),
+) {
+  const { default: FaqBot } = await import('./index.ts');
+  const lines: string[] = [];
+  const keep = (...line: unknown[]) => { lines.push(line.join(' ')); };
+  let handler!: (hook: unknown) => Promise<{ continue: boolean }>;
+  let sessionId = '';
+  const plugin = new FaqBot();
+  const ctx = {
+    get config() { return settings(sessionId); },
+    logger: { log() {}, debug() {}, warn: keep, error: keep },
+    registerHook: (_e: string, h: typeof handler) => { handler = h; },
+    messages: { reply: async (_s: string, _c: string, _q: string, text: string) => reply(text) },
+  } as never;
+  await plugin.onEnable(ctx);
+  const fire = async (data: Record<string, unknown>, session = 's1') => {
+    sessionId = session;
+    const result = await handler({
+      source: 'Engine', sessionId: session, timestamp: new Date(),
+      data: { id: 'm1', chatId: '628990000002@c.us', type: 'text', fromMe: false, isGroup: false, ...data },
+    });
+    sessionId = '';
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return result;
+  };
+  return { fire, lines, plugin, ctx };
+}
+
+test('a failed fallback is sent again only when the error says that nothing was sent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const attemptsFor = async (failure: string) => {
+    let attempts = 0;
+    const { fire } = await bot(
+      () => ({ rules, fallbackReply: 'tidak paham', fallbackCooldownSec: 600 }),
+      async () => { attempts++; throw new Error(failure); },
+    );
+    await fire({ body: 'apa kabar' });
+    t.mock.timers.tick(61_000); // past the 60 s failure backoff, far inside the 600 s cooldown
+    await fire({ body: 'halo?' });
+    return attempts;
+  };
+  // OpenWA v0.41.3, both engines: the message may have reached WhatsApp before each of these.
+  for (const failure of [
+    'the engine returned no message for this send, so it may not have been delivered',
+    'WhatsApp Web rejected the operation: Error: Evaluation failed (build 2.3000)',
+    'Timed Out',
+  ]) {
+    assert.equal(await attemptsFor(failure), 1, failure);
+  }
+  for (const failure of [
+    'Sends are paused during quiet hours (22:00-7:00 UTC)',
+    'Session is not connected. The WhatsApp client is not ready.',
+  ]) {
+    assert.equal(await attemptsFor(failure), 2, failure);
+  }
+});
+
+test('a clock that was set back ends the cooldown and the backoff', async (t) => {
+  for (const failure of [undefined, 'Session is not connected. The WhatsApp client is not ready.']) {
+    for (const body of ['apa kabar', 'hi there']) { // the fallback and a matched rule
+      t.mock.timers.enable({ apis: ['Date'], now: NOW });
+      let attempts = 0;
+      const { fire } = await bot(() => ({ rules, fallbackReply: 'tidak paham' }), async () => {
+        attempts++;
+        if (failure) throw new Error(failure);
+        return { messageId: 'x', timestamp: 0 };
+      });
+      await fire({ body });
+      await fire({ body });
+      assert.equal(attempts, 1, 'inside the cooldown or the backoff');
+      t.mock.timers.setTime(NOW - 2 * HOUR * 1000);
+      await fire({ body });
+      assert.equal(attempts, 2, `two hours back: ${body}, ${failure ?? 'delivered'}`);
+      t.mock.timers.reset();
+    }
+  }
+});
+
+test('a rule refused in the settings of one session is reported once, with the session', async () => {
+  const base = { rules: JSON.stringify([{ mode: 'contains', pattern: 'hi', reply: 'hello' }]) };
+  const own = (pattern: string) => ({
+    rules: JSON.stringify([{ mode: 'regex', pattern, reply: 'x' }, { mode: 'contains', pattern: 'hi', reply: 'hey' }]),
+  });
+  let session2: Record<string, unknown> = own('(a+)+$');
+  const { fire, lines, plugin, ctx } = await bot(sessionId => (sessionId === 's2' ? session2 : base));
+  assert.equal(lines.length, 0, 'the base settings are fine');
+  await fire({ body: 'halo' });
+  await fire({ body: 'halo' }, 's2');
+  await fire({ body: 'halo lagi' }, 's2');
+  assert.equal(lines.length, 1, 'once, not per message');
+  assert.match(lines[0], /skipped 1 rule\(s\).*session s2: \(a\+\)\+\$$/);
+  session2 = own('(b+)+$');
+  await fire({ body: 'halo' }, 's2');
+  assert.match(lines[1], /\(b\+\)\+\$$/, 'a new refusal is reported again');
+
+  // A session without rules of its own shares the refusal of the base settings, which is reported at enable.
+  Object.assign(base, own('(c+)+$'));
+  await plugin.onConfigChange(ctx);
+  assert.equal(lines.length, 3);
+  await fire({ body: 'halo' });
+  assert.equal(lines.length, 3);
+});
+
+test('a regex that is switched off is named in the log, and the next rule answers', async (t) => {
+  t.mock.method(Script.prototype, 'runInContext', () => { throw new Error('Script execution timed out after 250ms'); });
+  const sent: string[] = [];
+  const { fire, lines } = await bot(
+    () => ({ rules: '[{"mode":"regex","pattern":"^/slow","reply":"x"},{"mode":"contains","pattern":"harga","reply":"Rp1"}]' }),
+    async (text) => { sent.push(text); return { messageId: 'x', timestamp: 0 }; },
+  );
+  assert.deepEqual(await fire({ body: 'berapa harga?' }), { continue: false });
+  await fire({ body: 'harga paket?' });
+  assert.deepEqual(sent, ['Rp1', 'Rp1']);
+  assert.equal(lines.length, 1, 'once, not per message');
+  assert.match(lines[0], /took too long.*\^\/slow$/);
+});
+
+test('the name of a document is not a question, its caption is', async () => {
+  // whatsapp-web.js hands on the file name as the body of a document sent without a caption.
+  const sent: string[] = [];
+  const { fire } = await bot(
+    () => ({ rules: '[{"mode":"contains","pattern":"price","reply":"from Rp1"}]', fallbackReply: 'tidak paham', fallbackCooldownSec: 0 }),
+    async (text) => { sent.push(text); return { messageId: 'x', timestamp: 0 }; },
+  );
+  const media = { mimetype: 'application/pdf', filename: 'price list.pdf' };
+  assert.deepEqual(await fire({ type: 'document', body: 'price list.pdf', media }), { continue: true });
+  assert.deepEqual(await fire({ type: 'document', body: 'scan.pdf', media: { ...media, filename: 'scan.pdf' } }), { continue: true });
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await fire({ type: 'document', body: 'is this price right?', media }), { continue: false });
+  assert.deepEqual(sent, ['from Rp1']);
+});
+
+test('a repeated text is recognised whichever capital I it was typed with', async () => {
+  let sent = 0;
+  const { fire } = await bot(
+    () => ({ rules: '[{"mode":"contains","pattern":"etmek","reply":"return"}]' }),
+    async () => { sent++; return { messageId: 'x', timestamp: 0 }; },
+  );
+  await fire({ body: '\u0130ade etmek' });
+  await fire({ body: 'iade etmek' });
+  assert.equal(sent, 1);
+});
+
+test('the log line of a failed reply holds no phone number', async () => {
+  const { fire, lines } = await bot(() => ({ rules }), async () => {
+    throw new Error('Message false_628990000002@c.us_3EB0AAAA not found in chat 628990000002@c.us');
+  });
+  await fire({ body: 'hi there' });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /not found in chat \*\*\*0002@c\.us/);
+  assert.doesNotMatch(lines[0], /62899/);
 });

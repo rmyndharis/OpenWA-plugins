@@ -23,6 +23,66 @@ test('multi-choice joins picked contents', () => {
   assert.deepEqual(mapReply(multi, msg({ body: '1, 2' })), { kind: 'text', message: 'Sales, Support' });
 });
 
+const list = (...labels: string[]): Awaiting => ({ kind: 'choice', blockId: 'b', multiple: false, items: labels.map((content, i) => ({ id: `i${i}`, content })) });
+const answer = (awaiting: Awaiting, body: string) => {
+  const reply = mapReply(awaiting, msg({ body }));
+  return reply.kind === 'text' ? reply.message : reply;
+};
+
+test('one choice: the number as the list shows it or in the digits of any keyboard, and the label in any case', () => {
+  for (const typed of ['2', '2.', '2)', ' 2 . ', '2. Support', '2) support', '2.Support', '2 Support', 'support', 'SUPPORT', '٢', '۲', '२']) {
+    assert.equal(answer(choice, typed), 'Support', typed);
+  }
+  assert.equal(answer(list('\u0130ptal', 'Devam'), 'iptal'), '\u0130ptal', 'the capital with the dot of a Turkish keyboard');
+  assert.equal(answer(list('\u0130ptal', 'Devam'), 'I\u0307ptal'), '\u0130ptal', 'the letter and its dot as two characters');
+  assert.equal(answer(list('Caf\u00e9', 'Tea'), '1. cafe\u0301'), 'Caf\u00e9');
+  // Everything else goes to Typebot as it was typed.
+  for (const typed of ['3', '0', '2. Sales', '2 of them', '2nd', '22', '2-1', 'I need support']) assert.equal(answer(choice, typed), typed);
+  assert.equal(answer(list('1.5', '5', '2.5'), '2.5'), '2.5');
+  assert.equal(answer(list('1.5', '5', '3'), '2.5'), '2.5', 'not option 2, although that one is called 5');
+});
+
+test('several choices: only a list of numbers picks by number, a label with a number in it does not', () => {
+  const days: Awaiting = { ...list('10 Jan', '3 Jan', '2 Jan', '1 Jan'), multiple: true } as Awaiting;
+  for (const typed of ['2, 4', '2,4', '2 4', '2. 4.', '2) 4)', '2, 4.', '٢\u060c ٤', '2\uff0c4', '2\u30014']) assert.equal(answer(days, typed), '3 Jan, 1 Jan', typed);
+  assert.equal(answer(days, '3'), '2 Jan');
+  for (const typed of ['3 Jan', '2 Jan and 1 Jan', '3pm', '2 of them', '1 and 3', '2, 9']) assert.equal(answer(days, typed), typed);
+});
+
+test('several pictures: one without a title goes out as its number, options from a variable as the ids Typebot gave them', () => {
+  const pictures = (ids: string[], ...titles: string[]): Awaiting => ({
+    kind: 'choice', blockId: 'b', multiple: true,
+    items: titles.map((title, i) => {
+      const picture = `https://cdn.example/photo-${i + 1}.png`;
+      return { id: ids[i], content: title || picture, picture };
+    }),
+  });
+  const ids = ['clw1a', 'clw2b', 'clw3c', 'clw4d'];
+  for (const typed of ['1, 3', '3 1', '\u0663 \u0661', '1. 3.', '01, 3, 3']) assert.equal(answer(pictures(ids, '', '', '', ''), typed), '1, 3', typed);
+  assert.equal(answer(pictures(ids, 'Cat', '', 'Dog', ''), '2, 1'), '1, 2');
+  assert.equal(answer(pictures(ids, 'Cat', '', 'Dog', ''), '1, 3'), 'Cat, Dog');
+  assert.equal(answer(pictures(['0', '1', '2', '3'], '', '', '', ''), '3, 1'), '0, 2');
+  assert.equal(answer(pictures(['0', '1', '2', '3'], 'Cat', '', 'Dog', ''), '1, 3'), 'Cat, Dog');
+  // One picture is still named by its address, which no Typebot takes for another option.
+  assert.equal(answer({ ...pictures(ids, '', ''), multiple: false } as Awaiting, '2'), 'https://cdn.example/photo-2.png');
+});
+
+test('a number, a date or a phone number reaches Typebot in the digits it reads, a free text as it was typed', () => {
+  assert.equal(answer({ kind: 'rating', blockId: 'b', min: 1, max: 5 }, '٤'), '4');
+  const numeric: Awaiting = { kind: 'text', blockId: 'b', attachmentsEnabled: false, numeric: true };
+  assert.equal(answer(numeric, '٢٥/١٢/٢٠٢٦'), '25/12/2026');
+  assert.equal(answer(numeric, '٣\u066b٥'), '3.5');
+  assert.equal(answer(numeric, '+٦٢٨١'), '+6281');
+  assert.equal(answer({ kind: 'text', blockId: 'b', attachmentsEnabled: false }, 'Jl. Merdeka ١٠'), 'Jl. Merdeka ١٠');
+});
+
+test('a document sent without a caption is no typed answer, although WhatsApp Web gives it its name as text', () => {
+  const text: Awaiting = { kind: 'text', blockId: 'b', attachmentsEnabled: false };
+  const report = (body: string) => msg({ type: 'document', body, media: { mimetype: 'application/pdf', filename: 'report.pdf', data: 'AAA' } });
+  assert.equal(mapReply(text, report('report.pdf')).kind, 'fallback');
+  assert.deepEqual(mapReply(text, report('My report')), { kind: 'text', message: 'My report' });
+});
+
 test('file input: media uploads; omitted media falls back; no media prompts', () => {
   const file: Awaiting = { kind: 'file', blockId: 'b' };
   assert.deepEqual(
@@ -128,7 +188,7 @@ test('a text step without an accepted upload or caption stays pending', () => {
 test('an older persisted text input keeps its attachment behavior for a voice note', () => {
   assert.deepEqual(
     mapReply({ kind: 'text', blockId: 'b', attachmentsEnabled: true }, msg({ type: 'voice', media: { mimetype: 'audio/ogg', data: 'AAA' } })),
-    { kind: 'file', mime: 'audio/ogg', filename: 'file', data: 'AAA' },
+    { kind: 'file', mime: 'audio/ogg', filename: 'voice', data: 'AAA' },
   );
 });
 
@@ -142,13 +202,15 @@ test('an audio-only input asks for an omitted voice note again', () => {
 test('typed/free-text and rating pass the raw text through', () => {
   const text: Awaiting = { kind: 'text', blockId: 'b', attachmentsEnabled: false };
   assert.deepEqual(mapReply(text, msg({ body: 'me@x.io' })), { kind: 'text', message: 'me@x.io' });
-  const rating: Awaiting = { kind: 'rating', blockId: 'b', max: 5 };
+  const rating: Awaiting = { kind: 'rating', blockId: 'b', min: 1, max: 5 };
   assert.deepEqual(mapReply(rating, msg({ body: '4' })), { kind: 'text', message: '4' });
 });
 
 test('an optional file step skips only on its skip label, and only when typed', () => {
   const optional: Awaiting = { kind: 'file', blockId: 'b', skipLabel: 'Lewati' };
   assert.deepEqual(mapReply(optional, msg({ body: ' LEWATI ', type: 'text' })), { kind: 'skip' });
+  assert.deepEqual(mapReply({ ...optional, skipLabel: '\u0130leri' }, msg({ body: 'ileri' })), { kind: 'skip' });
+  assert.deepEqual(mapReply({ ...optional, skipLabel: '\u0130leri' }, msg({ body: 'I\u0307leri' })), { kind: 'skip' });
   const other = mapReply(optional, msg({ body: 'sebentar ya' }));
   assert.equal(other.kind, 'fallback', 'any other text leaves the step where it is');
   assert.match(other.kind === 'fallback' ? other.text : '', /"Lewati"/);
@@ -169,7 +231,7 @@ test('an attachment that did not come through at a file step does not invite typ
 });
 
 test('shared locations and empty-body messages at choice or rating steps prompt instead of advancing', () => {
-  const rating: Awaiting = { kind: 'rating', blockId: 'b', max: 5 };
+  const rating: Awaiting = { kind: 'rating', blockId: 'b', min: 1, max: 5 };
   assert.deepEqual(
     mapReply(choice, msg({ type: 'location', body: '/9j/4AAQSkZJRgABAQAAAQABAAD' })),
     { kind: 'fallback', text: 'Please type your answer to continue.' },

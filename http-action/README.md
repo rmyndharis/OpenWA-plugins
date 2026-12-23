@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `http-action` |
-| **Version** | 0.2.30 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.2.31 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.5) |
 | **Keywords** | api, rest, automation, connector, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/http-action](https://github.com/rmyndharis/OpenWA-plugins/tree/main/http-action) |
 <!-- END DETAILS -->
@@ -28,8 +28,8 @@
 ## Features
 
 - **Command triggers** — each action matches an `exact` or `prefix` command (case-insensitive by
-  default); the first matching action wins and its trailing arguments are parsed (a double-quoted run is
-  kept as one argument).
+  default); the first matching action wins and its trailing arguments are parsed (a run in double quotes,
+  straight or curly, is kept as one argument).
 - **Fixed-origin requests** — `GET` and JSON `POST` to a single HTTPS `baseUrl`; the path is
   server-relative and every interpolated segment is URL-encoded, so a message can never change the host
   or inject a path segment.
@@ -106,27 +106,43 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video cannot fire a configured action twice. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. A copy of a photo or video in another quality repeats the caption, so it is skipped where OpenWA marks it (`hdCopyOf`): every copy on both engines from OpenWA 0.41.3, only HD copies on Baileys from 0.34.0. On an older version a command in a caption can run twice when the copy arrives after `cooldownSeconds`. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, the release that introduced both capabilities it relies on
-(`net.allowConfigHosts` and `conversation:send`). Live config edits apply on the next inbound message
-(config is re-read per event).
+(`net.allowConfigHosts` and `conversation:send`). OpenWA 0.32.0 cannot be used: it refuses what a
+plugin calls right after its hook has answered, so no command runs (fixed in 0.32.1). Live config edits
+apply on the next inbound message (config is re-read per event).
 
 Shared contact cards, polls, catalog orders and shared product cards never trigger an action: from
 OpenWA 0.23.2 contact cards and polls carry text in the message body, and from 0.23.5 so do Baileys
 orders (the order note or title) and product cards (the card text or product title), so a poll titled
-with one of your prefixes would otherwise fire a real request against your backend. Tapped business
-buttons and list replies still trigger actions. A Baileys whole-catalog share arrives as an `unknown`
-message with the catalog title as its body, like a whatsapp-web.js button reply, so a catalog titled
-with one of your prefixes can still trigger an action.
+with one of your prefixes would otherwise fire a real request against your backend. Nor does the name of
+a document sent without a caption, which whatsapp-web.js delivers as the body. Tapped business buttons
+and list replies still trigger actions. OpenWA before 0.23.6 (Baileys) and 0.23.7 (whatsapp-web.js)
+delivers them as `unknown`, so that type is not left out, and on Baileys it also holds a whole-catalog
+share and a calendar event, with the title as the body: one titled with one of your prefixes still
+triggers an action.
 
 A `POST` action is not run when its command reaches the plugin more than five minutes after WhatsApp
 accepted it. This happens from OpenWA 0.23.6, when a Baileys session reconnects and receives the
 messages WhatsApp queued while it was down. The contact gets a quoted reply saying the command arrived
 late and was not run, and asking them to send it again; that reply is not held back by
-`cooldownSeconds`. `GET` actions still run, since a late lookup returns current data. The age is
-measured on the gateway's clock, so keep it synchronized: a clock more than five minutes fast refuses
-every `POST`.
+`cooldownSeconds`. `GET` actions still run, since a late lookup returns current data. Such a backlog is
+worked off eight commands at a time. The age is measured on the gateway's clock, so keep it synchronized:
+a clock more than five minutes fast refuses every `POST`.
+
+### Quiet hours and sending caps
+
+OpenWA can refuse a reply before it goes out: in quiet hours (0.41.3 and later), over a daily cap
+(`SEND_PACING_ENABLED=true`), or while the session is not connected. The request has run by then.
+
+- The reply to a `POST` is kept and sent once OpenWA takes it again: within ten minutes after quiet hours
+  or a cap end, and as soon as the session has reconnected. After three days it is given up.
+- The reply to a `GET` is not kept. The contact can ask again.
+- To let a session answer at night, exempt it with `PATCH /api/sessions/<id>/config` and
+  `{ "quietHours": false }`.
+- Up to OpenWA 0.41.3 the reply to somebody's first message can count as a new conversation, which
+  `SEND_PACING_COLD_DAILY_CAP` limits.
 
 ### Per-session config
 
@@ -147,17 +163,22 @@ logs the invalid config.
   is declared in `allowConfigHosts` (a code-side default is forbidden — the net gate resolves the allowed
   host from the raw config). The request path is server-relative only (protocol-relative `//`, absolute
   URLs, fragments, and control chars are rejected) and each interpolated segment is URL-encoded, so a
-  message cannot change the host or inject a path segment; `..` traversal segments are rejected too.
+  message cannot change the host or inject a path segment; a value that could climb with `..` is rejected
+  too (plain text such as `shoes...` is not).
 - **No arbitrary code.** No `eval`, no free regex, no loops. Prototype keys (`__proto__`/`constructor`/
   `prototype`) are rejected in template paths; POST bodies are JSON-escaped and re-parsed before send;
-  dangerous headers (hop-by-hop, `x-forwarded-*`) are blocked and CR/LF is rejected in rendered header
-  values. Response bodies are capped at 256 KiB.
+  dangerous headers (hop-by-hop, `x-forwarded-*`) are blocked and control characters are rejected in
+  rendered header values, which go out as UTF-8. Response bodies are capped at 256 KiB.
 - **Reliability.** Same-message processing is serialized within the worker. A POST requires a stored
-  intent before dispatch; its rendered reply is saved separately from WhatsApp delivery. A failed send
-  retries that saved reply without another POST or cooldown delay. An unknown backend outcome, a 2xx
+  intent before dispatch; its rendered reply is saved separately from WhatsApp delivery. A refused reply
+  is sent later without another POST (see **Quiet hours and sending caps**); one that may have gone out is
+  sent again only when WhatsApp delivers the command again. An unknown backend outcome, a 2xx
   POST response whose body or reply template cannot be rendered, or a changed backend, credential,
   action or chat, produces an operator-confirmation notice instead of repeating the write or exposing
-  a saved response. Pending records and completed markers expire after three days (see **Stored data**
+  a saved response. Unknown is a timeout, a cut connection, an answer of 502, 504, 520 or 524 (a proxy that
+  got no answer from the backend), and a POST that OpenWA was stopped in the middle of: that contact gets the
+  notice within ten minutes after OpenWA runs again.
+  Pending records and completed markers expire after three days (see **Stored data**
   under Security). A reply WhatsApp refused gives the chat's cooldown slot
   back, so a GET redelivered after it runs a fresh lookup at once; a reply that may have gone out keeps it.
   The in-memory per-chat cooldown fails open. The handler returns synchronously and floats the
@@ -171,13 +192,14 @@ logs the invalid config.
   enforce that key. Pending records contain the chat id, a rendered reply of at most 4,000 characters
   and a hashed configuration identity, so protect plugin storage as application data.
 - **Secrets.** `authToken` is marked `secret` in `configSchema`, so the dashboard masks it and preserves
-  the stored value on save. Per-action `request.headers` values are **not** masked: the host redacts
-  config per schema field, and every action lives inside the single `actions` textarea, so marking that
-  field secret would hide the action definitions themselves. Put a credential in `authToken` (with
-  `authType: apikey` naming the header) rather than in an action header; enabling the plugin logs a
-  warning naming any action that sets one.
-- **Redirects.** Cross-host redirect and private-IP filtering are the host proxy's responsibility —
-  `ctx.net.fetch` exposes no `redirect` option — so the plugin makes no redirect guarantee.
+  the stored value on save. Per-action `request.headers` and `request.query` values are **not** masked: the
+  host redacts config per schema field, and every action lives inside the single `actions` textarea, so
+  marking that field secret would hide the action definitions themselves. Put a credential in `authToken`
+  (with `authType: apikey` naming the header) rather than in an action; enabling the plugin logs a warning
+  naming any action that sets a header. A failed request is logged without its path and query.
+- **Redirects and private addresses.** OpenWA refuses both for a plugin. Name the final address in `baseUrl`
+  and `path`: when the backend answers with a redirect, the action fails, and a `POST` ends with the
+  operator-confirmation notice. A host inside your own network needs `SSRF_ALLOWED_HOSTS` on the gateway.
 
 ### Stored data
 
@@ -188,7 +210,9 @@ The plugin keeps a record of each command it handles, so that a redelivered mess
   id carries the sender's phone number. Before a `POST` request is sent, its record also takes the chat
   id and a hash of the backend address, credentials and action, and once the backend answers, the reply
   rendered for the contact: at most 4,000 characters, which can contain backend data, the command text,
-  or the sender's id, number or name, whatever its template uses. Once WhatsApp accepts the reply, the
+  or the sender's id, number or name, whatever its template uses. When the reply could not be sent, the
+  record also says whether it was refused, which means that it is sent later; a late command whose notice
+  could not be sent gets such a record too. Once WhatsApp accepts the reply, the
   record is cut back to the two ids and the time, so the chat id and the reply stay only when the send
   did not succeed or the record could not be updated afterwards.
 - `dedup:__prune__`: when the plugin last swept the per-command `dedup:<session id>:<message id>` keys
