@@ -13,16 +13,17 @@ const CODED = '&#x(?:9|[A-D]|20|A0|1680|200[0-9A]|202[89F]|205F|3000|FEFF);';
 const BEFORE = new RegExp(`^(?:${CODED}\\s*)*`);
 const AFTER = new RegExp(`$(?<=((?:\\s*${CODED})*))`); // read from the end, so that a long text costs one pass
 const BOLD = /(\*\*)((?:(?!\*\*)[^])+)\*\*/g;
-const ITALIC = /(?<!\w)(_)([^_]+)_(?!\w)/g;
+const WORD = '\\p{L}\\p{M}\\p{N}'; // a letter or a digit of any script
+const ITALIC = new RegExp(`(?<![${WORD}_])(_)([^_]+)_(?![${WORD}_])`, 'gu');
 // Typebot up to 3.11 puts marks around each run of a formatted text, and a variable is a run of its own: bold "({{name}})"
 // comes as **(****Ann****)**. A space between two variables is an empty pair of marks before it: **Ann****** **Lee**.
 // The stars of a masked value are no such marks: **0812****5678**, **XXXX-****-1234**, **j****@shop.example**.
 const RUNS = ['***', '**', '_'].map(mark => {
   const char = mark === '_' ? '_' : '\\*', m = char.repeat(mark.length);
   const run = `${m}${char}?[^\\s${char}](?:(?:(?!${m})[^\\n])*?\\S)??${m}`, blank = `${char}?${m}${m}(?=\\s)`;
-  const masked = `(?<=-${m})${m}-|(?<=\\d${m})${m}(?!${char}\\d)${char}*\\d{1,5}(?!\\d)|(?<=[A-Za-z\\d]${m})${m}[\\w.-]{0,3}@`;
-  const runs = mark === '_' ? `(?<!\\w)${run}${blank}` : `(?<!${char})${run}(?:(?!${masked})${run})*(?:${blank})?`;
-  const all = new RegExp(`${runs}|(?:^|(?<=[^-\\s\\d${char}]))${m}${m}(?=[^\\S\\n]+${m}[^\\s${char}])`, 'gm');
+  const masked = `(?<=-${m})${m}-|(?<=\\p{Nd}${m})${m}(?!${char}\\p{Nd})${char}*\\p{Nd}{1,5}(?!\\p{Nd})|(?<=[${WORD}]${m})${m}[${WORD}_.-]{0,3}@`;
+  const runs = mark === '_' ? `(?<![${WORD}_])${run}${blank}` : `(?<!${char})${run}(?:(?!${masked})${run})*(?:${blank})?`;
+  const all = new RegExp(`${runs}|(?:^|(?<=[^-\\s\\p{Nd}${char}]))${m}${m}(?=[^\\S\\n]+${m}[^\\s${char}])`, 'gmu');
   const one = (found: string) => mark + found.slice(mark.length, -mark.length).replaceAll(mark + mark, '') + mark;
   return (md: string) => md.replace(all, found => (found.length === 2 * mark.length ? '' : one(found)));
 });
@@ -46,7 +47,7 @@ export function renderResponse(resp: NormalizedResponse): OutgoingPart[] {
   for (const b of resp.bubbles) {
     if (b.kind === 'wait') afterMs += b.ms;
     else if (b.kind === 'text') {
-      const text = decode(mdToWhatsApp(spacesOut(b.markdown)));
+      const text = decode(mdToWhatsApp(spacesOut(b.markdown), false, false));
       if (text.trim()) add({ type: 'text', text });
     } else if (b.kind === 'link') add({ type: 'text', text: b.url });
     // image/video/audio → native media (OpenWA ≥0.8.2 wires conversation.send media by URL).

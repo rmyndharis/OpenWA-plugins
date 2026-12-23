@@ -37,7 +37,9 @@
 - **WhatsApp formatting.** The model's Markdown (bold, italic, strikethrough, links, headings) is
   converted before sending, and the answer goes out as a quoted reply. A bold or italic word arrives
   plain where another star or underscore on its line, as in `*123#`, would break its formatting, and so
-  does a bold text with a masked number like `0812****5678`.
+  does a bold text with a masked number like `0812****5678`. Where WhatsApp would make a format of the
+  stars of two masked numbers, names or footnotes, or of two blanks like `____`, a few more or fewer are
+  sent, and a space between a blank and a letter right behind it.
 - **Bounded cost.** Hourly limits per chat and per session, input cut to `maxInputChars`, output capped
   by `maxOutputTokens`, and a request timeout.
 - **Off the delivery path.** The provider call runs after the hook has returned, so a slow provider

@@ -20,6 +20,7 @@ The version here always matches `manifest.json`'s `version`.
 - A bold text that holds a star or an italic word at its edge, like `**5 * 3 = 15**` or `**Note: *important***`, is formatted. WhatsApp showed its stars.
 - A star or underscore of the text no longer takes the mark of a bold or italic word after it on the line: `Dial *123# for **help**` was shown as `Dial 123# for *help`. Such a word arrives without its formatting.
 - The stars of a masked number or address, like `0812****5678` or `j***@shop.example`, stay in a bold text, which arrives without its bold: WhatsApp cannot show both. The number was shown as `08125678`.
+- The text between two footnote stars, two masked numbers or two blanks to fill in, as in `Save 50%*, free delivery*` or `Name: ____, city: ____`, no longer arrives bold or italic. The answer has a few stars or underscores more or fewer there.
 - A star or underscore the model escaped (`\*`, `my\_file`) arrives without its backslash.
 - The file name of a document sent without a caption (whatsapp-web.js) is no longer sent to the provider and answered.
 - WhatsApp's own assistant is no longer answered.

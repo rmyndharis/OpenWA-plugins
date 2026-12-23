@@ -406,7 +406,7 @@
     "repoPath": "ai-responder",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v0.1.17/ai-responder.zip#sha256=041e9aca54166a8eea80b301d9bcc355d8729286e290ca0f5d8d5699bd44c573",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v0.1.17/ai-responder.zip#sha256=ca83e73c7aebafb781ae2f4ee9551d5c28bbaa09d09f88dd7e7d2054de72ebb0",
     "permissions": [
       "net:fetch",
       "messages:send"
@@ -1424,7 +1424,7 @@
     "repoPath": "chatwoot-adapter",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.32/chatwoot-adapter.zip#sha256=1ecd2977aef22c3871a4f1bd7209f563270b1fb0b845f38360ac0a14fb4d784f",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/chatwoot-adapter-v0.9.32/chatwoot-adapter.zip#sha256=1747846aed1bf7c8f0d839cae19a5732fa31424af365e0a384a8bbb26660f3f1",
     "permissions": [
       "net:fetch",
       "conversation:send",
@@ -4557,7 +4557,7 @@
     "repoPath": "typebot-connector",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.21/typebot-connector.zip#sha256=3b49f633fb051e22364dfc3d2ecf425117b2715d65400c4162bc394d6d8fda36",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/typebot-connector-v0.3.21/typebot-connector.zip#sha256=61bfeeab73e5da51af1dbf30537b16fc4d95240135efb08845859e72160fa01d",
     "permissions": [
       "net:fetch",
       "conversation:send",

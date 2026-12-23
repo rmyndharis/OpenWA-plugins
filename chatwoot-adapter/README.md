@@ -77,7 +77,8 @@ an agent held it returns to the bots when the next message creates its replaceme
 - **An agent's text** is Markdown, as Chatwoot's editor writes it, and is sent in WhatsApp's own formatting. Stars
   typed the WhatsApp way (`*word*`) are Markdown too, and arrive as italic. A bold or italic word arrives plain where
   another star or underscore on its line, as in `*123#`, would break its formatting, and so does a bold text with a
-  masked number like `0812****5678`.
+  masked number like `0812****5678`. Stars inside a word, as in `Rp**50.000**`, arrive as typed, because WhatsApp formats
+  whole words only.
 - **A file an agent sends** goes out about two seconds after Chatwoot announces it, because Chatwoot stores a file only
   after it has announced the message.
 - **An audio file** goes out as a voice note only when it is Ogg/Opus (`.ogg`, `.oga`, `.opus`), and as an audio file

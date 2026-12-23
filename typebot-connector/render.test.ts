@@ -144,7 +144,17 @@ test('a formatted text with variables is one text again', () => {
     ['To **XXXX-****-1234**', 'To XXXX-****-1234'],
     ['To **jo****@shop.example**', 'To jo****@shop.example'],
     ['ID-**** **is valid**', 'ID-**** *is valid*'],
+    // The same in any script, and with a number in other digits.
+    ['Hi **Анна****** **Ли****!**', 'Hi *Анна* *Ли!*'],
+    ['Hi _Анна___ _Ли_', 'Hi _Анна_ _Ли_'],
+    ['поле_Анна___ _Ли_', 'поле_Анна____ _Ли_'],
+    ['имя_&#x20;поле_', 'имя_ поле_'],
+    ['٥٠٠**** **Ли**', '٥٠٠**** *Ли*'],
+    ['***Promo** until Dec 31, from $5*', '**Promo* until Dec 31, from $5*'], // the author's own stars
+    ['To **٠٨١٢****٥٦٧٨**', 'To ٠٨١٢****٥٦٧٨'],
+    ['To **имя****@почта.рф**', 'To имя****@почта.рф'],
     ['Name: ____ Age: ____ _now_', 'Name: ____ Age: ____ _now_'],
+    ['~~**Hai**~~ ~~**Rina**~~~~**, apa kabar?**~~', '~*Hai*~ ~*Rina*~~*, apa kabar?*~'],
   ];
   for (const [markdown, text] of cases) assert.deepEqual(renderResponse({ bubbles: [{ kind: 'text', markdown }] }), [{ type: 'text', text }]);
 });

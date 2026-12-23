@@ -33,7 +33,9 @@
   **Stored data** under Security).
 - **Rich replies back to WhatsApp** — text bubbles are converted to WhatsApp formatting (a bold or italic
   word arrives plain where another star or underscore on its line, as in `*123#`, would break it, and so
-  does a bold text with a masked number like `0812****5678`);
+  does a bold text with a masked number like `0812****5678`; where WhatsApp would make a format of the
+  stars of two masked numbers, names or footnotes, or of two blanks like `____`, a few more or fewer are
+  sent, and a space between a blank and a letter right behind it);
   image, video, and audio bubbles are sent as media; a `choice` step is shown as a numbered list, and the
   pictures of a picture choice come before it, each with its number. The contact answers with a number, in
   the digits of any keyboard, or with the text of an option.

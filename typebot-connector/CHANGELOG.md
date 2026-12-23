@@ -37,9 +37,11 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 - Send the link of a redirect where the flow has it, and every redirect of a turn. Only the first was sent, after the next question.
 - Show the links, lists and variable values in the bubbles of a Typebot older than 2.26. They were left out.
 - Leave stars and underscores that are no formatting as they are, for example in a sum, in a dial code like `*123#` or in the address of a link, which then opened nothing. Drop underline tags, and write an address that links to itself once.
+- Send a line that begins with `+` or a single `#` as its author typed it. `+ shipping 5` arrived as `- shipping 5`, which WhatsApp shows as a bullet, and `# of guests` as `of guests`.
 - Send a bold or italic word without its formatting where a star or underscore before it on the line would take its mark. `Dial *123# for` with a bold `help` arrived as `Dial 123# for *help`.
 - Format a bold text that holds a star, for example `5 * 3 = 15`. The contact read the stars around it.
 - Keep the stars of a masked number or address in a bold text, for example `0812****5678`, and send the text without its bold: WhatsApp cannot show both. The contact read `08125678`.
+- Keep the text between two footnote stars, two masked numbers or two blanks to fill in, as in `Save 50%*, free delivery*` or `Name: ____, city: ____`, from arriving bold or italic. It is sent with a few stars or underscores more or fewer there.
 - Read a formatted text with variables as one text. Typebot up to 3.11 marks each part of it by itself, and a bold `{{first}} {{last}}` arrived as `Ann* Lee*`.
 - Write a link whose title has brackets, for example `Menu [PDF]`, as the title and the address like any other link. The contact read its Markdown.
 - Show a character next to bold or italic text as itself. Typebot writes it as a code in some places, so that "価格：100円" with a bold label arrived as "価格：&#x31;00円".
