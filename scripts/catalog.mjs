@@ -53,6 +53,10 @@ const HOST_PERMISSIONS = new Set([
   'search:provide',
 ]);
 
+// What the host accepts in an ack header, verbatim from core's src/core/plugins/plugin.interfaces.ts.
+const HTTP_HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const HTTP_HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
 // Iterative check matching OpenWA `containsNul` (`src/common/validation/no-nul-character.ts`):
 // PostgreSQL text/varchar columns reject U+0000, so manifest.ts refuses NUL anywhere in manifest.json.
 function containsNul(value) {
@@ -123,6 +127,29 @@ export function validateManifest(id, manifest) {
   if (manifest.id !== id) {
     throw new Error(`${id}: manifest.id is "${manifest.id}" — it must match the directory name`);
   }
+  const assertText = (value, field) => {
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      throw new Error(`${id}: manifest.json "${field}" must be a string`);
+    }
+  };
+  // buildEntry copies these into plugins.json as they are. A gateway refuses the whole catalog when one entry
+  // has no name or holds another type here (core: isCatalogEntry in src/modules/plugins/catalog.ts), so one
+  // manifest would take every plugin off the dashboard's Catalog tab.
+  if (!manifest.name) throw new Error(`${id}: manifest.json "name" is required`);
+  for (const field of [
+    'name',
+    'type',
+    'status',
+    'description',
+    'author',
+    'license',
+    'minOpenWAVersion',
+    'testedOpenWAVersion',
+    'repository',
+    'homepage',
+  ]) {
+    assertText(manifest[field], field);
+  }
   // The download URL is derived from `repository`, so a foreign host there would have the catalogue
   // hand users an archive nobody in this repo built or checksummed.
   const owner = /^https:\/\/github\.com\/([\w.-]+)\//.exec(manifest.repository ?? '');
@@ -150,6 +177,8 @@ export function validateManifest(id, manifest) {
       throw new Error(`${id}: manifest.json "${field}" must be an array of strings`);
     }
   };
+  assertStringArray(manifest.keywords, 'keywords');
+  assertStringArray(manifest.provides, 'provides');
   assertStringArray(manifest.permissions, 'permissions');
   assertStringArray(manifest.sessions, 'sessions');
   assertStringArray(manifest.hooks, 'hooks');
@@ -200,7 +229,7 @@ export function validateManifest(id, manifest) {
         route.route.length === 0 ||
         route.route === '.' ||
         route.route === '..' ||
-        /[/\\?#%\x00-\x1f\x7f]/.test(route.route)
+        /[/\\?#%\x00-\x1f\x7f\p{Cs}]/u.test(route.route)
       ) {
         throw new Error(`${id}: manifest.ingress[${i}].route must be a single URL path segment`);
       }
@@ -223,7 +252,7 @@ export function validateManifest(id, manifest) {
       }
       const sig = route.signature;
       if (sig && typeof sig === 'object' && !Array.isArray(sig)) {
-        if (sig.scheme !== undefined && !ALLOWED_SCHEMES.has(sig.scheme)) {
+        if (!ALLOWED_SCHEMES.has(sig.scheme)) {
           throw new Error(`${id}: manifest.ingress[${i}].signature.scheme "${sig.scheme}" is not supported`);
         }
         if (sig.encoding !== undefined && sig.encoding !== 'hex' && sig.encoding !== 'base64') {
@@ -245,6 +274,8 @@ export function validateManifest(id, manifest) {
         if (sig.scheme === 'hmac-sha256' && sig.contentTemplate !== undefined && sig.contentTemplate !== null && typeof sig.contentTemplate !== 'string') {
           throw new Error(`${id}: manifest.ingress[${i}].signature.contentTemplate must be a string`);
         }
+      } else {
+        throw new Error(`${id}: manifest.ingress[${i}].signature must be an object with a scheme`);
       }
       const ack = route.response?.ack;
       if (ack && typeof ack === 'object' && !Array.isArray(ack)) {
@@ -254,11 +285,19 @@ export function validateManifest(id, manifest) {
         if (ack.body !== undefined && typeof ack.body !== 'string') {
           throw new Error(`${id}: manifest.ingress[${i}].response.ack.body must be a string`);
         }
+        for (const [name, value] of Object.entries(ack.headers ?? {})) {
+          if (!HTTP_HEADER_NAME.test(name) || typeof value !== 'string' || !HTTP_HEADER_VALUE.test(value)) {
+            throw new Error(
+              `${id}: manifest.ingress[${i}].response.ack.headers ${JSON.stringify(name)} must be a header name ` +
+                `with a string value Node can write (no control characters, nothing above U+00FF)`,
+            );
+          }
+        }
       }
     }
   }
   // The host reads sdkVersion as a STRING: its ingress validation runs sdkVersion.split('.'), so a JSON
-  // number throws at load and the whole plugin comes up ERROR. JSON makes string-vs-number invisible and
+  // number throws and the host refuses the whole plugin. JSON makes string-vs-number invisible and
   // the host's validator only runs on the gateway, after the release is published — catch it here.
   if (
     manifest.sdkVersion !== undefined &&
@@ -277,9 +316,29 @@ export function validateManifest(id, manifest) {
   ) {
     throw new Error(`${id}: manifest.json "sdkVersion" major must be "1" when declaring ingress routes`);
   }
+  // Up to 0.41.3 the gateway hands the settings texts to the dashboard as they are, and one that is not text takes
+  // the page down. Hosts below 0.27.1 do so with a tag and a translation too, and hosts below 0.27.0 list no plugin
+  // at all over a field that is not an object.
+  const assertFieldText = (field, path) => {
+    if (!field || typeof field !== 'object' || Array.isArray(field)) {
+      throw new Error(`${id}: manifest.json "${path}" must be an object`);
+    }
+    assertText(field.title, `${path}.title`);
+    assertText(field.description, `${path}.description`);
+    for (const [key, child] of Object.entries(field.properties ?? {})) assertFieldText(child, `${path}.${key}`);
+    if (field.items) assertFieldText(field.items, `${path}[]`);
+  };
+  if (manifest.configSchema) assertFieldText(manifest.configSchema, 'configSchema');
   if (!manifest.i18n || Object.keys(manifest.i18n).length === 0) {
     console.warn(`⚠ ${id}: no i18n block — dashboard shows English only`);
   } else {
+    // Up to 0.41.3 no gateway looks into this block of a catalog entry, and an object where the Catalog tab renders
+    // text takes the page down for everyone who uses that language.
+    for (const [locale, text] of Object.entries(manifest.i18n)) {
+      assertText(text?.name, `i18n.${locale}.name`);
+      assertText(text?.description, `i18n.${locale}.description`);
+      for (const [key, field] of Object.entries(text?.config ?? {})) assertFieldText(field, `i18n.${locale}.${key}`);
+    }
     const missing = SUPPORTED_LOCALES.filter((l) => l !== 'en' && !manifest.i18n[l]);
     if (missing.length) console.warn(`⚠ ${id}: i18n missing locale(s): ${missing.join(', ')}`);
   }

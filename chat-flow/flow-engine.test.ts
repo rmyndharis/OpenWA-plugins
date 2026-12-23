@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginContext } from '../types/openwa';
-import { FlowEngine, SessionFlow } from './flow-engine.ts';
+import { FlowEngine, SessionFlow, UserState } from './flow-engine.ts';
 
 function makeCtx() {
   const storage = new Map<string, unknown>();
@@ -548,4 +548,196 @@ test('consumed bounding retains numeric messageId even when all timestamps tie a
   const saved = storage.get(key) as { consumed: Record<string, { t: number; handled: boolean }> };
   assert.equal(Object.keys(saved.consumed).length, 200);
   assert.ok('1' in saved.consumed, 'newly processed numeric messageId must survive cap');
+});
+
+// One contact and one menu. `outcomes` says how each reply ends, in order: a text is the gateway's error, anything
+// else is a delivery. `say` handles the messages at once, like a backlog, and returns when their replies have settled.
+function chat(flow: SessionFlow, outcomes: Array<string | undefined>) {
+  const { ctx, storage } = makeCtx();
+  const arrived: string[] = [];
+  const lines: string[] = [];
+  let sends = 0;
+  let messages = 0;
+  ctx.messages.reply = async (_sessionId, _chatId, _quoted, text) => {
+    const failure = outcomes[sends++];
+    if (failure) throw new Error(failure);
+    arrived.push(text);
+    return { messageId: 'r', timestamp: 0 };
+  };
+  const keep = (...line: unknown[]) => { lines.push(line.join(' ')); };
+  ctx.logger = { log: keep, debug: keep, warn: keep, error: keep } as PluginContext['logger'];
+  const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+  const say = async (...texts: string[]) => {
+    const handled = await Promise.all(
+      texts.map(text => FlowEngine.processMessage(ctx, flow, 's', '628990000002@c.us', text, `m${++messages}`)),
+    );
+    await settled();
+    return handled;
+  };
+  const stored = () => storage.get('state__s__628990000002@c.us') as UserState;
+  return { ctx, say, settled, stored, arrived, lines };
+}
+const QUIET = 'Sends are paused during quiet hours (22:00-7:00 UTC)';
+const OFFLINE = 'Session is not connected. The WhatsApp client is not ready.';
+
+test('a choice whose menu was not sent is answered with that menu when it is typed again', async () => {
+  // Option 2 of the root opens a menu, and "2" typed again must not be read against that menu.
+  const { say, arrived, stored } = chat(xyz, [undefined, OFFLINE]);
+  await say('hello');
+  await say('2');
+  assert.deepEqual(stored().path, []);
+  await say('2');
+  assert.deepEqual(arrived, [xyz.greeting, 'support https://xyz.com/support']);
+  assert.deepEqual(stored().path, ['2']);
+});
+
+test('a last reply that was not sent leaves the menu open', async () => {
+  const { say, arrived } = chat(abc, [undefined, OFFLINE]);
+  await say('hi');
+  await say('1');
+  assert.deepEqual(await say('1'), [true], 'with a trigger, a closed menu would ignore the repeat');
+  assert.deepEqual(arrived, [abc.greeting, 'hosting https://abc.com']);
+});
+
+test('a greeting that was not sent does not open the menu', async () => {
+  const { say, arrived } = chat(xyz, [QUIET]);
+  await say('hello');
+  await say('anybody there?');
+  assert.deepEqual(arrived, [xyz.greeting], 'greeted, not told that the option is invalid');
+});
+
+test('a hint that was not sent does not count as a miss', async () => {
+  const { say, arrived } = chat(abc, [undefined, QUIET, QUIET]);
+  await say('hi');
+  await say('no idea');
+  await say('hm');
+  assert.deepEqual(await say('what?', '1'), [true, true]);
+  assert.match(arrived[1], /^Invalid option/);
+  assert.equal(arrived[2], 'hosting https://abc.com');
+});
+
+test('several replies in a row that were not sent lead back to the last menu the contact saw', async () => {
+  // Handled at once: the second message is read against the menu of the first, which is refused only later.
+  const { say, arrived, stored } = chat(xyz, [undefined, QUIET, QUIET]);
+  await say('hello');
+  await say('2', '1');
+  assert.deepEqual(stored().path, []);
+  await say('2');
+  assert.deepEqual(arrived, [xyz.greeting, 'support https://xyz.com/support']);
+
+  // The first of the two arrives, so its menu is the one on the screen.
+  const second = chat(xyz, [undefined, undefined, QUIET]);
+  await second.say('hello');
+  await second.say('2', '1');
+  assert.deepEqual(second.stored().path, ['2']);
+  await second.say('1');
+  assert.deepEqual(second.arrived, [xyz.greeting, 'support https://xyz.com/support', 'support ticket created']);
+});
+
+test('a reply that may have arrived keeps the menu it moved to', async () => {
+  for (const failure of ['Timed Out', 'the engine returned no message for this send, so it may not have been delivered']) {
+    const { say, arrived, stored } = chat(xyz, [undefined, failure]);
+    await say('hello');
+    await say('2');
+    assert.deepEqual(stored().path, ['2'], failure);
+    await say('1');
+    assert.equal(arrived.at(-1), 'support ticket created');
+  }
+});
+
+test('a flow that a later message ended is not opened again by a refused reply', async () => {
+  // Three misses at once: the third ends the flow without a reply, then the two hints are refused.
+  const { say, stored } = chat(abc, [undefined, QUIET, QUIET]);
+  await say('hi');
+  assert.deepEqual(await say('a', 'b', 'c'), [true, true, false]);
+  assert.equal(stored().completed, true, 'the flow stays ended');
+});
+
+test('a message whose reply was not sent stays handled', async () => {
+  const { ctx, say, settled, arrived, stored } = chat(xyz, [undefined, QUIET]);
+  await say('hello');
+  await say('2');
+  assert.deepEqual(stored().path, []);
+  // The gateway may hand over the same message again, for example after a reconnect.
+  assert.equal(await FlowEngine.processMessage(ctx, xyz, 's', '628990000002@c.us', '2', 'm2'), true);
+  await settled();
+  assert.deepEqual(arrived, [xyz.greeting]);
+});
+
+test('a refusal that comes in while the next message is being read does not undo that message', async () => {
+  const { ctx, say, settled, arrived, stored } = chat(xyz, []);
+  await say('hello');
+  let refuse!: (err: Error) => void;
+  const { reply } = ctx.messages;
+  ctx.messages.reply = () => {
+    ctx.messages.reply = reply;
+    return new Promise((_resolve, reject) => { refuse = reject; });
+  };
+  await say('2');
+  const { get } = ctx.storage;
+  let read!: () => void;
+  ctx.storage.get = async key => {
+    ctx.storage.get = get;
+    await new Promise<void>(resolve => { read = resolve; });
+    return get(key);
+  };
+  const next = say('1');
+  await settled();
+  refuse(new Error(OFFLINE));
+  await settled();
+  read();
+  await next;
+  assert.deepEqual(arrived, [xyz.greeting, 'support ticket created']);
+  assert.equal(stored().completed, true, 'that reply arrived, so the flow is over');
+});
+
+test('a refused reply whose position cannot be stored back is logged, and the menu keeps working', async () => {
+  const { ctx, say, settled, arrived, lines } = chat(xyz, [undefined, QUIET]);
+  await say('hello');
+  const { set } = ctx.storage;
+  let writes = 0;
+  ctx.storage.set = async (k, v) => {
+    if (++writes === 2) throw new Error(`cannot write ${k}`);
+    return set(k, v);
+  };
+  await say('2');
+  await settled();
+  assert.equal(lines.length, 2, 'the refusal and the failed write');
+  assert.match(lines[1], /could not go back to the earlier menu cannot write state__s__\*\*\*0002@c\.us$/);
+  await say('1');
+  assert.equal(arrived.at(-1), 'support ticket created', 'read against the menu that is stored');
+});
+
+test('an ordinary conversation writes no log line', async () => {
+  const { say, lines, arrived } = chat({ ...xyz, trigger: 'menu' }, []);
+  for (const text of ['good morning', 'menu', '9', 'menu', '2', '1']) await say(text);
+  assert.equal(arrived.length, 5);
+  assert.deepEqual(lines, []);
+});
+
+test('an option is found in any case and with the digits of any script, the exact spelling first', async () => {
+  const flow: SessionFlow = {
+    trigger: 'giri\u015f 1',
+    greeting: 'menu',
+    options: {
+      '1': { text: 'one' },
+      ya: { text: 'yes', options: { iade: { text: 'return' }, 's\u00ed': { text: 'si' } } },
+      a: { text: 'small a' },
+      A: { text: 'capital A' },
+    },
+  };
+  const answerTo = async (...texts: string[]) => {
+    const { say, arrived, stored } = chat(flow, []);
+    for (const text of texts) await say(text);
+    return [arrived.at(-1), stored().path] as const;
+  };
+  assert.deepEqual(await answerTo('G\u0130R\u0130\u015e 1'), ['menu', []], 'the trigger on a Turkish keyboard');
+  assert.deepEqual(await answerTo('giri\u015f \u0661'), ['menu', []], 'the trigger with an Arabic digit');
+  assert.deepEqual(await answerTo('giri\u015f 1', '\u0661'), ['one', []]);
+  assert.deepEqual(await answerTo('giri\u015f 1', '\uff11'), ['one', []]);
+  assert.deepEqual(await answerTo('giri\u015f 1', 'Ya'), ['yes', ['ya']], 'the path holds the key of the menu');
+  assert.deepEqual(await answerTo('giri\u015f 1', 'YA', '\u0130ADE'), ['return', []]);
+  assert.deepEqual(await answerTo('giri\u015f 1', 'YA', 'Si\u0301'), ['si', []], 'the accent as a character of its own');
+  assert.deepEqual(await answerTo('giri\u015f 1', 'a'), ['small a', []]);
+  assert.deepEqual(await answerTo('giri\u015f 1', 'A'), ['capital A', []]);
 });

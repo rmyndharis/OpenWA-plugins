@@ -6,6 +6,28 @@ All notable changes to the Voice Note Transcription plugin are documented here. 
 
 ## [Unreleased]
 
+## [1.3.20] - 2026-12-24
+
+### Fixed
+
+- Transcribe every voice note of a burst; the ones above the gateway's limit of open calls were lost, without an event.
+- Report a voice note whose audio could not be downloaded on OpenWA before 0.23.4, as `media_unavailable`.
+- Log a transcript the chat refuses as not posted, not as a failed transcription.
+- Spend no speech call on a transcript nobody would get: while OpenWA refuses every message of the session and there is no webhook, or when no output is configured.
+- Count only the notes that left for the backend against `maxPerHour`.
+- Accept a `language` with a region, such as `pt-BR`; it made every note fail.
+- Upload an mp3, m4a or WAV file, when `audio` is enabled, under a name that fits its format; it went out as `voice.ogg`.
+- Clear the health warning when the circuit breaker closes, and name the session it is for.
+- Cut phone numbers in log lines and failure reasons to their last four digits.
+
+### Changed
+
+- Use `Systran/faster-whisper-small` as the default model, the name Speaches knows it by; an installed plugin keeps its stored model.
+- Transcribe four notes at a time and hold up to 100; report one over that as `skipped` with `queue_full`.
+- Say "unknown model or wrong base URL" when the backend answers HTTP 404.
+- Correct the README: the model download for Speaches, the sample event, the reasons for `skipped`, and that OpenWA 0.32.0 cannot be used.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [1.3.19] - 2026-12-21
 
 ### Changed

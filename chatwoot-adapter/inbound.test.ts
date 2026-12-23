@@ -30,7 +30,6 @@ function makeDeps(
   const posts: Array<{ conversationId: number; type: string; body: string }> = [];
   const lost: string[] = [];
   const handovers: Array<[HandoverKey, HandoverState]> = [];
-  const store = new Map<string, unknown>();
   const client = {
     searchContact: async () => null,
     createContact: async () => { contacts++; return { id: 9, sourceId: 'src' }; },
@@ -43,28 +42,17 @@ function makeDeps(
     },
     postMedia: async () => ({ id: 2 }),
     updateContact: async () => {},
+    hasAgent: async () => false,
+    sourceIds: async () => [],
     ...over.client,
   };
-  // unlinkByChatId + unlinkByConversationId default to actual map deletes against the SAME backing `store`
-  // the default getByChat / link use, so a recovery path that calls one of them actually clears the
-  // cached row (matches the real PluginStorage's semantics). Tests that need to introspect the call can
-  // still override them.
-  const mapping = {
-    getByChat: async (s: string, c: string) => store.get(`${s}:${c}`) ?? null,
-    getByConversation: async () => null,
-    link: async (s: string, c: string, _i: string, l: unknown) => void store.set(`${s}:${c}`, l),
-    hasSeen: async () => false,
-    markSeen: async () => {},
-    patch: async () => {},
-    unlinkByChatId: async (s: string, c: string) => void store.delete(`${s}:${c}`),
-    unlinkByConversationId: async () => {},
-    ...over.store,
-  };
-  // Default: identity canonicalization (@lid resolution exercised explicitly below).
-  const engine = { canonicalChatId: async (_s: string, c: string) => c, ...over.engine };
+  // The real store over a fake storage. A test that needs to introspect a call overrides the method.
+  const mapping = Object.assign(new MappingStore(fakeStorage(), noMappings), over.store);
+  // Default: identity canonicalization (@lid resolution exercised explicitly below), and a contact list that knows nobody.
+  const engine = { canonicalChatId: async (_s: string, c: string) => c, getContactById: async () => null, ...over.engine };
   const d = {
     lock: new KeyedAsyncLock(), client, store: mapping, engine, instanceId: 'inst',
-    relayGroups: true, relayMedia: true, backfillLimit: over.backfillLimit ?? 0, log: over.log ?? (() => {}),
+    relayGroups: true, relayMedia: true, relayOwnMessages: true, backfillLimit: over.backfillLimit ?? 0, log: over.log ?? (() => {}),
     handover: {
       set: async (k: HandoverKey, s: HandoverState) => void handovers.push([k, s]),
       ...over.handover,
@@ -72,6 +60,8 @@ function makeDeps(
     onInboundLost: (err: unknown) => void lost.push((err as Error).message),
     onRelayError: () => {},
     onBackfillExhausted: over.onBackfillExhausted ?? (() => {}),
+    onBackfillDone: () => {},
+    importPauses: new Map(),
   } as unknown as InboundDeps;
   return { deps: d, counts: () => ({ contacts, convs }), posted, posts, lost, handovers };
 }
@@ -90,7 +80,7 @@ test('a migrated contact (@lid inbound, @c.us-keyed conversation) reuses the EXI
   assert.deepEqual(counts(), { contacts: 0, convs: 0 }); // no duplicate conversation created
 });
 
-test('cold lid (@lid unresolvable) still creates — documented residual closed by RESOLVE_LID_TO_PHONE', async () => {
+test('a lid whose number nobody knows gets a conversation of its own', async () => {
   const { deps: d, posted, counts } = makeDeps({
     engine: { canonicalChatId: async (_s: string, c: string) => c }, // cold: @lid stays @lid
   });
@@ -115,7 +105,7 @@ test('reusing a @c.us mapping via @lid dual-lookup patches the name under the @c
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '621@lid' ? '621@c.us' : c) },
     store: {
       getByChat: async (_s: string, c: string) =>
-        c === '621@c.us' ? { conversationId: 77, contactId: 9, sourceId: 'src', name: 'Old Name' } : null,
+        c === '621@c.us' ? { conversationId: 77, contactId: 9, sourceId: 'src', name: 'Old Name', assigneeRead: true } : null,
       patch: async (_s: string, c: string, p: { name?: string }) => void patches.push([c, p]),
     },
     client: { updateContact: async (_id: number, name: string) => void renames.push(name) },
@@ -126,14 +116,13 @@ test('reusing a @c.us mapping via @lid dual-lookup patches the name under the @c
   assert.deepEqual(patches, [['621@c.us', { name: 'Budi', phone: '+621' }]]); // recorded under the @c.us key
 });
 
+/** The ids of the messages in the retry queue. */
+const queuedIds = async (d: InboundDeps) => (await d.store.listRetries()).map(e => e.msg.id);
+
 test('a failed relay queues the message for retry (at-least-once), not dropped', async () => {
-  const enqueued: string[] = [];
-  const { deps: d } = makeDeps({
-    client: { postText: async () => { throw new Error('chatwoot 503'); } },
-    store: { enqueueRetry: async (e: { msg: { id: string } }) => void enqueued.push(e.msg.id) },
-  });
+  const { deps: d } = makeDeps({ client: { postText: async () => { throw new Error('chatwoot 503'); } } });
   await handleInbound(d, 'sess', 'Engine', msg);
-  assert.deepEqual(enqueued, ['m1']); // conversation resolved, post failed → queued (not silently dropped)
+  assert.deepEqual(await queuedIds(d), ['m1']); // conversation resolved, post failed → queued (not silently dropped)
 });
 
 test('creates contact + conversation and posts an incoming message', async () => {
@@ -285,7 +274,7 @@ test('refreshes an @lid contact name once a real pushName arrives (#609)', async
   const { deps: d } = makeDeps({
     client: { updateContact: async (id: number, name: string) => void updates.push([id, name]) },
     store: {
-      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: '621@lid' }),
+      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: '621@lid', assigneeRead: true }),
       patch: async (_s: string, _c: string, p: { name?: string }) => void patches.push(p),
     },
   });
@@ -332,10 +321,9 @@ function captureCreateContact() {
   return { calls, client };
 }
 
-test('@lid inbound with senderPhone set (RESOLVE_LID_TO_PHONE=true) creates the contact with the real phone', async () => {
+test('@lid inbound with senderPhone set creates the contact with the real phone', async () => {
   const { calls, client } = captureCreateContact();
   const { deps: d } = makeDeps({ client });
-  // senderPhone is what the host populates when the env flag is on — MSISDN digits, no `+` guaranteed.
   const lid = { ...msg, id: 'lid-pn', chatId: '118367890123478@lid' } as IncomingMessage;
   lid.senderPhone = '1234567890';
   await handleInbound(d, 'sess', 'Engine', lid);
@@ -347,8 +335,6 @@ test('@lid inbound with a warm lid->phone mapping (canonicalChatId resolves) cre
   const { calls, client } = captureCreateContact();
   const { deps: d } = makeDeps({
     client,
-    // The engine's in-memory lidMappingStore returns the chat's `<phone>@c.us` once any reply to them
-    // has warmed it, with RESOLVE_LID_TO_PHONE off.
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '118367890123478@lid' ? '1234567890@c.us' : c) },
   });
   const lid = { ...msg, id: 'lid-warm', chatId: '118367890123478@lid' } as IncomingMessage;
@@ -358,7 +344,7 @@ test('@lid inbound with a warm lid->phone mapping (canonicalChatId resolves) cre
   assert.equal(calls[0].phone, '+1234567890');
 });
 
-test('@lid inbound with COLD lid mapping (RESOLVE_LID_TO_PHONE off, no reply yet) creates the contact without a phone — no regression vs pre-fix behavior', async () => {
+test('@lid inbound with an unknown lid creates the contact without a phone', async () => {
   const { calls, client } = captureCreateContact();
   const { deps: d } = makeDeps({
     client,
@@ -368,7 +354,7 @@ test('@lid inbound with COLD lid mapping (RESOLVE_LID_TO_PHONE off, no reply yet
   lid.senderPhone = undefined;
   await handleInbound(d, 'sess', 'Engine', lid);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].phone, undefined); // genuinely unknown — pre-fix behavior preserved
+  assert.equal(calls[0].phone, undefined);
 });
 
 test('plain `@c.us` inbound without senderPhone creates the contact with the phone (resolved from the chatId user-part)', async () => {
@@ -401,69 +387,54 @@ test('a group inbound creates the group contact without a phone, regardless of s
 test('a relay failure that also fails to enqueue is reported as LOST, not swallowed', async () => {
   const { deps: d, lost } = makeDeps({
     client: { postText: async () => { throw new Error('chatwoot down'); } },
-    store: { enqueueRetry: async () => { throw new Error('storage quota exceeded'); } },
+    store: { holdRetry: async () => null, enqueueRetry: async () => { throw new Error('storage quota exceeded'); } },
   });
   await handleInbound(d, 'sess', 'Engine', msg);
   assert.deepEqual(lost, ['storage quota exceeded']);
 });
 
 test('a relay failure that DOES enqueue is not reported as lost', async () => {
-  const queued: unknown[] = [];
-  const { deps: d, lost } = makeDeps({
-    client: { postText: async () => { throw new Error('chatwoot down'); } },
-    store: { enqueueRetry: async (e: unknown) => { queued.push(e); return null; } },
-  });
+  const { deps: d, lost } = makeDeps({ client: { postText: async () => { throw new Error('chatwoot down'); } } });
   await handleInbound(d, 'sess', 'Engine', msg);
-  assert.equal(queued.length, 1);
+  assert.deepEqual(await queuedIds(d), ['m1']);
   assert.deepEqual(lost, []);
 });
 
-// markSeen sits inside the try since 0.6.0. Left outside, a rejected marker write threw straight out of
-// the hook with the message neither relayed nor queued — and nothing counted it.
-test('a markSeen failure takes the retry path instead of escaping the handler', async () => {
-  const queued: unknown[] = [];
+// The markers only prevent a second copy. At the storage quota the host refuses to write them, for every message.
+test('a message whose markers cannot be stored is relayed all the same, once', async () => {
   const { deps: d, lost, posted } = makeDeps({
-    store: {
-      markSeen: async () => { throw new Error('storage quota exceeded'); },
-      enqueueRetry: async (e: unknown) => { queued.push(e); return null; },
-    },
+    store: { markSeen: async () => { throw new Error('storage quota exceeded'); } },
   });
-  await handleInbound(d, 'sess', 'Engine', msg); // must not reject
-  assert.equal(queued.length, 1, 'the message is queued for retry');
+  await handleInbound(d, 'sess', 'Engine', msg);
+  assert.deepEqual(posted, [{ id: 55, c: 'hello' }]);
+  assert.deepEqual(await queuedIds(d), []);
   assert.deepEqual(lost, []);
-  assert.deepEqual(posted, [], 'nothing was relayed');
 });
 
 // The dedup read is a capability call too, and the host refuses a plugin's 33rd concurrent one: a reconnect
 // that delivers a backlog across many chats can get there.
 test('a dedup read the host refuses takes the retry path instead of escaping the handler', async () => {
-  const queued: Array<{ msg: IncomingMessage }> = [];
   const { deps: d, lost, posted } = makeDeps({
-    store: {
-      hasSeen: async () => { throw new Error('capability call rejected: too many concurrent capability calls (limit 32)'); },
-      enqueueRetry: async (e: { msg: IncomingMessage }) => { queued.push(e); return null; },
-    },
+    store: { hasSeen: async () => { throw new Error('capability call rejected: too many concurrent capability calls (limit 32)'); } },
   });
   await handleInbound(d, 'sess', 'Engine', msg); // must not reject
-  assert.deepEqual(queued.map(e => e.msg.id), ['m1']);
+  assert.deepEqual(await queuedIds(d), ['m1']);
   assert.deepEqual(lost, []);
   assert.deepEqual(posted, []);
 });
 
 test('a message already seen is still skipped without relaying or queueing', async () => {
   let marked = 0;
-  let queued = 0;
   const { deps: d, posted } = makeDeps({
     store: {
       hasSeen: async () => true,
       markSeen: async () => { marked++; },
-      enqueueRetry: async () => { queued++; return null; },
     },
   });
   await handleInbound(d, 'sess', 'Engine', msg);
   assert.deepEqual(posted, []);
   assert.equal(marked, 0);
-  assert.equal(queued, 0);
+  assert.deepEqual(await queuedIds(d), []);
 });
 
 // ── Durable per-chat backfill marker: the trigger reads back the stored state, not a one-shot inference ──
@@ -473,7 +444,7 @@ test('a message already seen is still skipped without relaying or queueing', asy
 // hardcoded '621@c.us'.
 const msgWith = (over: Partial<IncomingMessage> = {}): IncomingMessage =>
   ({ id: 'm1', from: 'x', to: 'y', chatId: 'c@c.us', body: 'hi', type: 'chat',
-     timestamp: 0, fromMe: false, isGroup: false, ...over }) as IncomingMessage;
+     timestamp: 10, fromMe: false, isGroup: false, ...over }) as IncomingMessage;
 
 test('a failed history fetch is retried on the next inbound instead of being lost forever', async () => {
   const links = new Map<string, Record<string, unknown>>();
@@ -492,7 +463,7 @@ test('a failed history fetch is retried on the next inbound instead of being los
     },
     store: {
       getByChat: async (_s: string, c: string) => links.get(c) ?? null,
-      link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => void links.set(c, { ...l }),
+      link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => { links.set(c, { ...l }); return { key: c, link: l }; },
       patch: async (_s: string, c: string, p: Record<string, unknown>) =>
         void links.set(c, { ...(links.get(c) ?? {}), ...p }),
     },
@@ -516,7 +487,8 @@ test('a failed history fetch is retried on the next inbound instead of being los
   assert.equal(historyCalls, 2, 'an already-imported chat is never refetched');
 });
 
-test('backfill stops after MAX_BACKFILL_ATTEMPTS and reports the chat as exhausted', async () => {
+test('backfill stops after MAX_BACKFILL_ATTEMPTS and reports the chat as exhausted', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const links = new Map<string, Record<string, unknown>>();
   const exhausted: string[] = [];
   let historyCalls = 0;
@@ -530,7 +502,7 @@ test('backfill stops after MAX_BACKFILL_ATTEMPTS and reports the chat as exhaust
     },
     store: {
       getByChat: async (_s: string, c: string) => links.get(c) ?? null,
-      link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => void links.set(c, { ...l }),
+      link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => { links.set(c, { ...l }); return { key: c, link: l }; },
       patch: async (_s: string, c: string, p: Record<string, unknown>) =>
         void links.set(c, { ...(links.get(c) ?? {}), ...p }),
     },
@@ -540,19 +512,21 @@ test('backfill stops after MAX_BACKFILL_ATTEMPTS and reports the chat as exhaust
 
   for (let i = 1; i <= 5; i++) {
     await handleInbound(deps, 'sess', 'Engine', msgWith({ id: `m${i}`, body: `b${i}` }));
+    t.mock.timers.tick(5 * 60_000);
   }
   assert.equal(historyCalls, 3, 'stops attempting after the cap');
   assert.deepEqual(exhausted, ['c@c.us']);
   assert.equal(links.get('c@c.us')?.backfillDone, false, 'exhaustion must never be recorded as done');
 });
 
-test('reports the mapping document key to onBackfillExhausted, not the raw chatId, when the dual-lookup diverges', async () => {
+test('reports the mapping document key to onBackfillExhausted, not the raw chatId, when the dual-lookup diverges', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   // Mapping already lives under the canonical @c.us key (a prior @lid contact that migrated), but this
   // inbound still arrives with the raw @lid chatId — the dual-lookup case resolveConversation exists for.
   // `backfillDone: false` is what ensureConversation writes for a chat this version created; it is what
   // makes the chat eligible for an import at all.
   const links = new Map<string, Record<string, unknown>>([
-    ['c@c.us', { conversationId: 55, contactId: 9, sourceId: 'src', backfillDone: false }],
+    ['c@c.us', { conversationId: 55, contactId: 9, sourceId: 'src', backfillDone: false, linkedAt: Date.now() }],
   ]);
   const exhausted: string[] = [];
   const { deps } = makeDeps({
@@ -573,6 +547,7 @@ test('reports the mapping document key to onBackfillExhausted, not the raw chatI
 
   for (let i = 1; i <= 3; i++) {
     await handleInbound(deps, 'sess', 'Engine', { ...msgWith({ id: `m${i}` }), chatId: 'c@lid' });
+    t.mock.timers.tick(5 * 60_000);
   }
   // The marker lives under 'c@c.us' (links.get above). An operator shown 'c@lid' would be pointed at a
   // chat id that matches no stored state at all.
@@ -637,6 +612,7 @@ test('a chat created by this version is stamped backfillDone:false and is import
       link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => {
         linked.push({ ...l });
         links.set(c, { ...l });
+        return { key: c, link: l };
       },
       patch: async (_s: string, c: string, p: Record<string, unknown>) =>
         void links.set(c, { ...(links.get(c) ?? {}), ...p }),
@@ -659,35 +635,27 @@ test('a chat created by this version is stamped backfillDone:false and is import
 // relayable message became a retry-queue entry — and the drain then re-ran the whole import behind it.
 
 test('a marker write that fails costs at most a redundant re-import, never the live message', async () => {
-  const queuedDone: string[] = [];
   const doneMarker = makeDeps({
     engine: { canonicalChatId: async (_s: string, c: string) => c, getChatHistory: async () => [] },
-    store: {
-      patch: async () => { throw new Error('storage quota exceeded'); },
-      enqueueRetry: async (e: { msg: { id: string } }) => { queuedDone.push(e.msg.id); return null; },
-    },
+    store: { patch: async () => { throw new Error('storage quota exceeded'); } },
     backfillLimit: 20,
   });
   await handleInbound(doneMarker.deps, 'sess', 'Engine', msgWith({ id: 'live1', body: 'live1' }));
   assert.deepEqual(doneMarker.posts.map(p => p.body), ['live1'], 'the live message still relays');
-  assert.deepEqual(queuedDone, [], 'and is not demoted into the retry queue');
+  assert.deepEqual(await queuedIds(doneMarker.deps), [], 'and is not demoted into the retry queue');
 
   // Same for the attempts counter, written on the failed-import branch.
-  const queuedAttempt: string[] = [];
   const attemptMarker = makeDeps({
     engine: {
       canonicalChatId: async (_s: string, c: string) => c,
       getChatHistory: async () => { throw new Error('timed out'); },
     },
-    store: {
-      patch: async () => { throw new Error('storage quota exceeded'); },
-      enqueueRetry: async (e: { msg: { id: string } }) => { queuedAttempt.push(e.msg.id); return null; },
-    },
+    store: { patch: async () => { throw new Error('storage quota exceeded'); } },
     backfillLimit: 20,
   });
   await handleInbound(attemptMarker.deps, 'sess', 'Engine', msgWith({ id: 'live2', body: 'live2' }));
   assert.deepEqual(attemptMarker.posts.map(p => p.body), ['live2'], 'the live message still relays');
-  assert.deepEqual(queuedAttempt, [], 'and is not demoted into the retry queue');
+  assert.deepEqual(await queuedIds(attemptMarker.deps), [], 'and is not demoted into the retry queue');
 });
 
 // ── 404 mid-relay recovery: a dangling mapping (Chatwoot conversation deleted out of band) self-heals ──
@@ -699,7 +667,6 @@ test('a 404 on inbound relay mid-flight rebuilds the mapping and retries once (n
   const unlinksChat: string[] = [];
   const unlinksConv: number[] = [];
   const postedTo: number[] = [];
-  const enqueued: string[] = [];
   // Seed a stale mapping under the chatId that `handleInbound` will look up (msg.chatId = '621@c.us').
   const seeded = new Map<string, unknown>([
     ['sess:621@c.us', { conversationId: 191, contactId: 9, sourceId: 'src' }],
@@ -707,12 +674,9 @@ test('a 404 on inbound relay mid-flight rebuilds the mapping and retries once (n
   const { deps: d } = makeDeps({
     store: {
       getByChat: async (s: string, c: string) => seeded.get(`${s}:${c}`) ?? null,
-      link: async (s: string, c: string, _i: string, l: unknown) => void seeded.set(`${s}:${c}`, l),
-      // The default unlinkByChatId in deps() clears the local map — match that semantics against the
-      // seeded map so the rebuild's getByChat actually misses.
-      unlinkByChatId: async (s: string, c: string) => { unlinksChat.push(c); seeded.delete(`${s}:${c}`); },
+      link: async (s: string, c: string, _i: string, l: unknown) => { seeded.set(`${s}:${c}`, l); return { key: c, link: l }; },
+      unlinkByChatId: async (_s: string, c: string, conv?: number) => void unlinksChat.push(`${c} ${conv}`),
       unlinkByConversationId: async (_s: string, conv: number) => void unlinksConv.push(conv),
-      enqueueRetry: async (e: { msg: { id: string } }) => void enqueued.push(e.msg.id),
     },
     client: {
       searchContact: async () => ({ id: 9, sourceId: 'src' }), // contact already on Chatwoot — no createContact
@@ -722,7 +686,7 @@ test('a 404 on inbound relay mid-flight rebuilds the mapping and retries once (n
         postedTo.push(id);
         if (id === 191) {
           const e = new Error('Chatwoot POST .../conversations/191/messages -> 404') as Error & { status?: number };
-          e.status = 404;
+          Object.assign(e, { status: 404, gone: true });
           throw e;
         }
         return { id: 1 };
@@ -730,10 +694,10 @@ test('a 404 on inbound relay mid-flight rebuilds the mapping and retries once (n
     },
   });
   await handleInbound(d, 'sess', 'Engine', msg);
-  assert.deepEqual(unlinksChat, ['621@c.us'], 'forward mapping dropped');
+  assert.deepEqual(unlinksChat, ['621@c.us 191'], 'only a link to the deleted conversation is dropped');
   assert.deepEqual(unlinksConv, [191], 'scoped + legacy reverse mappings dropped');
   assert.deepEqual(postedTo, [191, 192], 'first post 404s against the dead id; second post succeeds against the rebuilt one');
-  assert.deepEqual(enqueued, [], 'no retry-queue entry — the 404 was recovered in-band');
+  assert.deepEqual(await queuedIds(d), [], 'no retry-queue entry: the 404 was recovered in-band');
   // The rebuild reuses the existing Chatwoot contact (searchContact hit) so no second createContact fires,
   // and exactly one new conversation is minted for the contact. counts() counts both via the default
   // createContact/createConversation wrappers on the CLIENT overrides above — when an override replaces
@@ -749,7 +713,6 @@ test('a 404 on the REBUILT inbound conversation propagates to the retry queue (n
   // existing enqueueRetry + drainRetries (5-attempt cap) takes over.
   const unlinksConv: number[] = [];
   const postedTo: number[] = [];
-  const enqueued: string[] = [];
   const logCalls: string[] = [];
   // Seed the SAME stale mapping shape as the previous test.
   const seeded = new Map<string, unknown>([
@@ -758,10 +721,9 @@ test('a 404 on the REBUILT inbound conversation propagates to the retry queue (n
   const { deps: d } = makeDeps({
     store: {
       getByChat: async (s: string, c: string) => seeded.get(`${s}:${c}`) ?? null,
-      link: async (s: string, c: string, _i: string, l: unknown) => void seeded.set(`${s}:${c}`, l),
-      unlinkByChatId: async (s: string, c: string) => { seeded.delete(`${s}:${c}`); },
+      link: async (s: string, c: string, _i: string, l: unknown) => { seeded.set(`${s}:${c}`, l); return { key: c, link: l }; },
+      unlinkByChatId: async () => {},
       unlinkByConversationId: async (_s: string, conv: number) => void unlinksConv.push(conv),
-      enqueueRetry: async (e: { msg: { id: string } }) => void enqueued.push(e.msg.id),
     },
     client: {
       searchContact: async () => ({ id: 9, sourceId: 'src' }),
@@ -770,7 +732,7 @@ test('a 404 on the REBUILT inbound conversation propagates to the retry queue (n
       postText: async (id: number) => {
         postedTo.push(id);
         const e = new Error(`Chatwoot POST .../conversations/${id}/messages -> 404`) as Error & { status?: number };
-        e.status = 404;
+        Object.assign(e, { status: 404, gone: true });
         throw e; // BOTH the dead id AND the rebuilt id 404 — the recovery cannot succeed
       },
     },
@@ -779,11 +741,9 @@ test('a 404 on the REBUILT inbound conversation propagates to the retry queue (n
   await handleInbound(d, 'sess', 'Engine', { ...msg, id: 'm-recover-twice' });
   assert.deepEqual(unlinksConv, [55], 'still unlinks the dead conv mapping once');
   assert.deepEqual(postedTo, [55, 200], 'posts were attempted against the dead id and then the rebuilt one');
-  assert.deepEqual(enqueued, ['m-recover-twice'], 'the original 404 surfaces to the retry queue (with the backoff cap)');
-  assert.ok(
-    logCalls.some(l => /inbound 404-recovery failed/.test(l)),
-    'logs the recovery failure so ops can see why the rebuild itself failed',
-  );
+  assert.deepEqual((await d.store.listRetries()).map(e => [e.msg.id, e.attempts]), [['m-recover-twice', 1]],
+    'the second 404 surfaces to the retry queue, and counts toward its cap: every try can make a conversation');
+  assert.deepEqual(logCalls, ['relay failed; queued for retry']);
 });
 
 // ── contact phone backfill (#114) ────────────────────────────────────────────
@@ -797,7 +757,7 @@ test('fills the phone number on a contact that has none, even when the name alre
     },
     store: {
       // A contact created before the number was derivable: name in sync, no phone recorded.
-      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi' }),
+      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi', assigneeRead: true }),
       patch: async (_s: string, _c: string, patch: Record<string, unknown>) => void patches.push(patch),
     },
   });
@@ -809,7 +769,7 @@ test('fills the phone number on a contact that has none, even when the name alre
 test('a phone Chatwoot refuses with 422 is recorded, so it is never re-sent (#114)', async () => {
   const updates: unknown[] = [];
   const patches: Array<Record<string, unknown>> = [];
-  let stored: Record<string, unknown> = { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Old Name' };
+  let stored: Record<string, unknown> = { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Old Name', assigneeRead: true };
   const { deps: d, posted } = makeDeps({
     client: {
       updateContact: async (...args: unknown[]) => {
@@ -842,7 +802,7 @@ test('does not record a name or phone it cannot know Chatwoot holds (#114)', asy
     client: { searchContact: async () => ({ id: 9, sourceId: 'src' }) },
     store: {
       getByChat: async () => null,
-      link: async (_s: string, _c: string, _i: string, l: Record<string, unknown>) => void links.push(l),
+      link: async (_s: string, c: string, _i: string, l: Record<string, unknown>) => { links.push(l); return { key: c, link: l }; },
     },
   });
   await handleInbound(d, 'sess', 'Engine', msg);
@@ -862,7 +822,7 @@ test('a non-422 failure leaves the phone unrecorded, so it is retried (#114)', a
       },
     },
     store: {
-      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi' }),
+      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi', assigneeRead: true }),
       patch: async (_s: string, _c: string, patch: Record<string, unknown>) => void patches.push(patch),
     },
   });
@@ -897,6 +857,21 @@ function fakeStorage(): PluginStorage {
   };
 }
 
+test('a 404 of the proxy in front of Chatwoot leaves the chat in its conversation and queues the message', async () => {
+  const unlinked: string[] = [];
+  const { deps: d, counts } = makeDeps({
+    client: { postText: async () => { throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 }); } },
+    store: {
+      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi', phone: '+621' }),
+      unlinkByChatId: async (_s: string, c: string) => void unlinked.push(c),
+    },
+  });
+  await handleInbound(d, 'sess', 'Engine', msg);
+  assert.deepEqual(unlinked, []);
+  assert.equal(counts().convs, 0);
+  assert.deepEqual(await queuedIds(d), ['m1']);
+});
+
 test('inbound 404 recovery hands the chat back to the bots when the deleted conversation held it', async () => {
   const upsertKeys: HandoverKey[] = [];
   const mappings: PluginMappingsCapability = {
@@ -908,18 +883,10 @@ test('inbound 404 recovery hands the chat back to the bots when the deleted conv
   await mappingStore.link('sess', '621@c.us', 'inst', { conversationId: 55, contactId: 9, sourceId: 'oldSrc', name: 'Budi', handoverState: 'human' });
 
   const { deps: d, handovers, posted } = makeDeps({
-    store: {
-      getByChat: (s: string, c: string) => mappingStore.getByChat(s, c),
-      getByConversation: (id: number) => mappingStore.getByConversation(id),
-      link: (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string; name?: string }) =>
-        mappingStore.link(s, c, i, l),
-      unlinkByChatId: (s: string, c: string, id?: number) => mappingStore.unlinkByChatId(s, c, id),
-      unlinkByConversationId: (s: string, id: number) => mappingStore.unlinkByConversationId(s, id),
-      patch: (s: string, c: string, p: Record<string, unknown>) => mappingStore.patch(s, c, p),
-    },
+    store: realStore(mappingStore),
     client: {
       postText: async (id: number, c: string) => {
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         posted.push({ id, c });
         return { id: 1 };
       },
@@ -940,7 +907,7 @@ test('inbound 404 recovery reusing an existing open conversation does not reset 
   const { deps: d, handovers, posted } = makeDeps({
     client: {
       postText: async (id: number, c: string) => {
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         posted.push({ id, c });
         return { id: 1 };
       },
@@ -961,7 +928,7 @@ test('inbound 404 recovery keeps the handover when the deleted conversation reco
     const { deps: d, handovers, posted } = makeDeps({
       client: {
         postText: async (id: number, c: string) => {
-          if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+          if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
           posted.push({ id, c });
           return { id: 1 };
         },
@@ -977,28 +944,22 @@ test('inbound 404 recovery keeps the handover when the deleted conversation reco
   }
 });
 
-// The real store behind the fake's shape, for the recoveries whose outcome depends on what it guards.
-const realStore = (mappingStore: MappingStore) => ({
-  getByChat: (s: string, c: string) => mappingStore.getByChat(s, c),
-  getByConversation: (id: number) => mappingStore.getByConversation(id),
-  link: (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string }) => mappingStore.link(s, c, i, l),
-  unlinkByChatId: (s: string, c: string, id?: number) => mappingStore.unlinkByChatId(s, c, id),
-  unlinkByConversationId: (s: string, id: number) => mappingStore.unlinkByConversationId(s, id),
-  patch: (s: string, c: string, p: Record<string, unknown>) => mappingStore.patch(s, c, p),
-});
+// A store the test can look into.
+const realStore = (mappingStore: MappingStore) => mappingStore as unknown as Record<string, unknown>;
 const noMappings: PluginMappingsCapability = { upsert: async () => {}, get: async () => null, getByProvider: async () => null };
 
 test('inbound 404 recovery drops both id forms linked to the deleted conversation and relays at once', async () => {
-  // A migrated contact whose lid was adopted onto its phone thread: two links, one conversation.
-  const mappingStore = new MappingStore(fakeStorage(), noMappings);
-  await mappingStore.link('sess', '621@c.us', 'inst', { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi', handoverState: 'human' });
-  await mappingStore.link('sess', '123@lid', 'inst', { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi' });
+  // A migrated contact whose lid was adopted onto its phone thread by an earlier version: two links, one conversation.
+  const storage = fakeStorage();
+  await storage.set('conv:sess:123@lid', { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi' });
+  await storage.set('conv:sess:621@c.us', { conversationId: 55, contactId: 9, sourceId: 'src', name: 'Budi', handoverState: 'human' });
+  const mappingStore = new MappingStore(storage, noMappings);
   const { deps: d, handovers, posted, lost } = makeDeps({
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '123@lid' ? '621@c.us' : c) },
     store: realStore(mappingStore),
     client: {
       postText: async (id: number, c: string) => {
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         posted.push({ id, c });
         return { id: 1 };
       },
@@ -1029,7 +990,7 @@ test('inbound 404 recovery leaves a link another recovery already moved to a liv
         }
         // While this request was out, an own-send recovery relinked the chat and an agent took the result.
         await mappingStore.link('sess', '621@c.us', 'inst', { conversationId: 88, contactId: 9, sourceId: 'new', name: 'Budi', handoverState: 'human', handoverAt: 2000 });
-        throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
       },
       searchContact: async () => ({ id: 9, sourceId: 'new' }),
       findOpenConversation: async () => null,
@@ -1051,7 +1012,7 @@ test('inbound 404 recovery still relays the message when the handover reset fail
     handover: { set: async () => { throw new Error('capability call rejected'); } },
     client: {
       postText: async (id: number, c: string) => {
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         posted.push({ id, c });
         return { id: 1 };
       },

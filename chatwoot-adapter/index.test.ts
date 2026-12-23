@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import ChatwootAdapter from './index.ts';
 import { MappingStore, destinationIdentity } from './mapping-store.ts';
 import { MAX_PENDING_RETRIES, RETRY_INTERVAL_MS, RETRY_MAX_AGE_MS } from './retry.ts';
@@ -41,19 +42,19 @@ function fakeCtx(config: Record<string, unknown>) {
 
 const goodConfig = { baseUrl: 'https://chat.acme.com', apiToken: 'tok', accountId: 3, inboxId: 7 };
 
-test('onEnable registers the message:received + message:sent hooks and the chatwoot ingress route', async () => {
+test('onEnable registers the message:received + message:sent + session:ready hooks and the chatwoot ingress route', async () => {
   const { ctx, hooks, routes } = fakeCtx(goodConfig);
   await new ChatwootAdapter().onEnable(ctx);
-  assert.deepEqual(hooks, ['message:received', 'message:sent']);
+  assert.deepEqual(hooks, ['message:received', 'message:sent', 'session:ready']);
   assert.deepEqual(routes, ['chatwoot']);
 });
 
 // Observer band (PLUGIN-STANDARD.md "Co-installation"): must run before any responder, or a claiming
 // responder (chat-flow, group-translate) silently ends the chain before the relay ever sees the message.
-test('relays at observer priority on both hooks', async () => {
+test('relays at observer priority on every hook', async () => {
   const { ctx, priorities } = fakeCtx(goodConfig);
   await new ChatwootAdapter().onEnable(ctx);
-  assert.deepEqual(priorities, { 'message:received': 20, 'message:sent': 20 });
+  assert.deepEqual(priorities, { 'message:received': 20, 'message:sent': 20, 'session:ready': 20 });
 });
 
 test('message:sent is registered even when relayOwnMessages=false (gate is per-event, not at enable)', async () => {
@@ -120,7 +121,7 @@ test('healthCheck reports the pending retry backlog (healthy — pending is tran
   await adapter.onEnable(ctx);
   const h = await adapter.healthCheck();
   assert.equal(h.healthy, true);
-  assert.match(h.message ?? '', /1 inbound message\(s\) pending retry/);
+  assert.match(h.message ?? '', /1 message\(s\) pending retry/);
   await adapter.onDisable();
 });
 
@@ -137,6 +138,17 @@ test('healthCheck is UNHEALTHY when the retry queue is saturated (at capacity �
   await adapter.onDisable();
 });
 
+test('healthCheck says so when the retry queue cannot be read', async () => {
+  const { ctx } = fakeCtx(goodConfig);
+  ctx.storage.list = async () => { throw new Error('EIO: i/o error'); }; // OpenWA 0.41.4 and later
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  const h = await adapter.healthCheck();
+  assert.equal(h.healthy, false);
+  assert.match(h.message ?? '', /could not be read.*EIO/);
+  await adapter.onDisable();
+});
+
 test('healthCheck is healthy with an empty queue; onDisable/onUnload run cleanly (timer cleared)', async () => {
   const { ctx } = fakeCtx(goodConfig);
   const adapter = new ChatwootAdapter();
@@ -146,12 +158,9 @@ test('healthCheck is healthy with an empty queue; onDisable/onUnload run cleanly
   await adapter.onUnload();
 });
 
-// The retry-drain timer re-relays a queued message via the SAME relayInbound a live inbound uses, but a
-// dangling mapping's 404 must NOT trigger the unlink-and-rebuild recovery there: the drain is already a
-// re-attempt of a previously failed relay, so rebuilding would mint a fresh orphan Chatwoot conversation on
-// every one of its (up to 5) attempts instead of ever converging. That's what relayInbound's `recoverOn404`
-// option exists to prevent — this pins that the drain call site actually passes it false.
-test('retry drain leaves a dangling mapping alone on a 404 — no rebuild, the retry budget absorbs it', async (t) => {
+// A drain attempt used to leave the dead link alone, because each of them would have made one more conversation nobody
+// was linked to. The new conversation is linked before anything is posted into it, so the next attempt finds it.
+test('the retry drain moves a message whose conversation was deleted to a new one', async (t) => {
   // relayOwnMessages off so the message:sent dispatch below captures this session's resolved config
   // without relaying anything: the drain re-posts only for sessions the plugin has actually seen an
   // event for, because that dispatch is the only place a per-session config resolves.
@@ -168,8 +177,7 @@ test('retry drain leaves a dangling mapping alone on a 404 — no rebuild, the r
     attempts: 0,
     enqueuedAt: T0 + 1,
   });
-  // A minimal Chatwoot double: the stale conversation 404s; a contact search + fresh conversation create
-  // would succeed if the recovery path ran (it must not).
+  // A minimal Chatwoot double: the stale conversation is gone, a contact search and a fresh conversation work.
   const calls: string[] = [];
   ctx.net.fetch = (async (url: string, init?: { method?: string }) => {
     const method = init?.method ?? 'GET';
@@ -182,7 +190,7 @@ test('retry drain leaves a dangling mapping alone on a 404 — no rebuild, the r
     }
     if (/\/contacts\/\d+\/conversations$/.test(url)) return { ok: true, status: 200, headers: {}, body: JSON.stringify({ payload: [] }) };
     if (method === 'POST' && url.endsWith('/conversations')) return { ok: true, status: 200, headers: {}, body: JSON.stringify({ id: 200 }) };
-    if (method === 'POST' && url.endsWith('/conversations/55/messages')) return { ok: false, status: 404, headers: {}, body: 'Not Found' };
+    if (method === 'POST' && url.endsWith('/conversations/55/messages')) return { ok: false, status: 404, headers: {}, body: '{"error":"Resource could not be found"}' };
     return { ok: true, status: 200, headers: {}, body: '{}' };
   }) as typeof ctx.net.fetch;
 
@@ -197,15 +205,12 @@ test('retry drain leaves a dangling mapping alone on a 404 — no rebuild, the r
   });
   t.mock.timers.tick(RETRY_INTERVAL_MS);
   // The drain's own work (storage + the fetch double above) all settles on real promises; flush them.
-  await new Promise(res => setImmediate(res));
-  await new Promise(res => setImmediate(res));
+  for (let i = 0; i < 5; i++) await new Promise(res => setImmediate(res));
 
-  const mapping = storageMap.get(`${destinationIdentity(goodConfig)}:conv:sess:c@wa`) as { conversationId: number } | undefined;
-  assert.equal(mapping?.conversationId, 55, 'the dangling mapping must be left exactly as it was — no rebuild');
-  assert.ok(!calls.some(c => c.startsWith('POST') && c.endsWith('/conversations')), 'no fresh conversation is minted on the drain path');
-  const retry = storageMap.get('retry:sess:m1') as { attempts: number } | undefined;
-  assert.ok(retry, 'the queued message is kept for the next drain, not treated as delivered');
-  assert.equal(retry?.attempts, 1, 'the failed attempt bumps the retry counter — the budget absorbs the 404, nothing else does');
+  assert.deepEqual(calls.filter(c => c.startsWith('POST')).map(c => c.replace(/^.*\/accounts\/\d+/, '')), [
+    '/conversations/55/messages', '/conversations', '/conversations/200/messages',
+  ]);
+  assert.equal(storageMap.has('retry:sess:m1'), false);
 
   await adapter.onDisable();
 });
@@ -275,7 +280,7 @@ test('healthCheck reports chats whose history import gave up', async () => {
   await plugin.onEnable(fakeCtx(goodConfig).ctx);
   // Driving this through the real path needs a hook registration plus three consecutive failing
   // backfills, which inbound.test.ts already covers; this cast pins only the healthCheck wiring.
-  (plugin as unknown as { onBackfillExhausted: (c: string) => void }).onBackfillExhausted('c@c.us');
+  (plugin as unknown as { backfillExhausted: Set<string> }).backfillExhausted.add('s1 c@c.us');
   const health = await plugin.healthCheck();
   assert.match(health.message ?? '', /1 chat\(s\) gave up on history import/);
   // A gave-up history import doesn't touch the live relay, so it must not flip the health verdict.
@@ -368,7 +373,7 @@ function rebuildingChatwoot(calls: string[]) {
     }
     if (/\/contacts\/\d+\/conversations$/.test(url)) return { ok: true, status: 200, headers: {}, body: JSON.stringify({ payload: [] }) };
     if (method === 'POST' && url.endsWith('/conversations')) return { ok: true, status: 200, headers: {}, body: JSON.stringify({ id: 200 }) };
-    if (method === 'POST' && url.endsWith('/conversations/55/messages')) return { ok: false, status: 404, headers: {}, body: 'Not Found' };
+    if (method === 'POST' && url.endsWith('/conversations/55/messages')) return { ok: false, status: 404, headers: {}, body: '{"error":"Resource could not be found"}' };
     return { ok: true, status: 200, headers: {}, body: JSON.stringify({ id: 1 }) };
   }) as PluginContext['net']['fetch'];
 }
@@ -455,7 +460,7 @@ test('onEnable allows an empty/default-only base config for per-session multi-te
   const { ctx, hooks, routes } = fakeCtx({ relayGroups: true, relayMedia: true, relayOwnMessages: true });
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(ctx);
-  assert.deepEqual(hooks, ['message:received', 'message:sent']);
+  assert.deepEqual(hooks, ['message:received', 'message:sent', 'session:ready']);
   assert.deepEqual(routes, ['chatwoot']);
   await adapter.onDisable();
 });
@@ -487,11 +492,11 @@ test('retry drain evicts a cached session config on host allowlist or session-ac
   for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
   assert.equal(calls, 1);
 
-  // Next ticks do not keep burning retry attempts until a fresh dispatch repopulates the session config.
+  // Next ticks leave the message alone until a fresh dispatch repopulates the session config.
   t.mock.timers.tick(RETRY_INTERVAL_MS);
   for (let i = 0; i < 10; i++) await new Promise(res => setImmediate(res));
   assert.equal(calls, 1);
-  assert.equal((storageMap.get('retry:sess:m1') as { attempts: number })?.attempts, 1);
+  assert.equal((storageMap.get('retry:sess:m1') as { attempts: number })?.attempts, 0);
   await adapter.onDisable();
 });
 
@@ -527,5 +532,285 @@ test('outbound Chatwoot fetches are capped at 8 concurrent in-flight requests ac
     fn();
     await new Promise(res => setImmediate(res));
   }
+  await adapter.onDisable();
+});
+
+for (const scope of ['sess', undefined]) {
+  test(`a reply that takes longer than the host waits for its delivery is sent once and not mirrored back (${scope ? 'an instance for one session' : 'an instance for all sessions'})`, async () => {
+    const { ctx, cbs } = fakeCtx({});
+    // The host answers every call made inside a delivery with an error once the delivery's time is up, while the call
+    // goes on, and shows the settings of the instance only inside a dispatch.
+    const dispatch = new AsyncLocalStorage<{ deadline: Promise<never> }>();
+    const never = { deadline: new Promise<never>(() => {}) };
+    const cut = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => (...args: A): Promise<R> =>
+      Promise.race([call(...args), (dispatch.getStore() ?? never).deadline]);
+    Object.defineProperty(ctx, 'config', { get: () => (dispatch.getStore() ? goodConfig : {}) });
+    const { get, set } = ctx.storage;
+    Object.assign(ctx.storage, { get: cut(get), set: cut(set) });
+    let typed!: () => void;
+    const typing = new Promise<void>(resolve => (typed = resolve));
+    let sends = 0;
+    ctx.conversations = {
+      send: cut(async () => {
+        await typing;
+        return { messageId: `WA${++sends}` };
+      }),
+    };
+    const posted: string[] = [];
+    ctx.net = {
+      fetch: async (url: string, init?: { method?: string }) => {
+        if (init?.method === 'POST') posted.push(url);
+        return { ok: true, status: 200, headers: {}, body: '{"id":1}' };
+      },
+    } as unknown as PluginContext['net'];
+    let deliver!: WebhookHandler;
+    ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+    const adapter = new ChatwootAdapter();
+    await adapter.onEnable(ctx);
+    await new MappingStore(ctx.storage, ctx.mappings).forDestination(goodConfig)
+      .link('sess', '62811@c.us', 'sess', { conversationId: 55, contactId: 1, sourceId: 's', name: 'Rina' });
+
+    const rawBody = JSON.stringify({
+      event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'A long answer.', inbox: { id: 7 }, conversation: { id: 55 },
+    });
+    const request = {
+      instanceId: 'i', ...(scope ? { sessionId: scope } : {}), method: 'POST', headers: {}, query: {}, body: rawBody, rawBody, verified: true, deliveryId: 'd',
+    };
+    let expire!: (err: Error) => void;
+    const deadline = new Promise<never>((_resolve, reject) => (expire = reject));
+    deadline.catch(() => undefined);
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve)); };
+    void dispatch.run({ deadline }, () => Promise.resolve(deliver(request)).catch(() => undefined));
+    await settle();
+    expire(new Error('webhook dispatch timed out after 5000ms'));
+    await settle();
+    typed();
+    await settle();
+    await dispatch.run(never, () => cbs['message:sent']({
+      sessionId: 'sess', source: 'Engine', data: { id: 'WA1', fromMe: true, chatId: '62811@c.us', body: 'A long answer.', type: 'text', isGroup: false },
+    }));
+    await settle();
+    assert.equal(sends, 1);
+    assert.deepEqual(posted, [], 'the reply stands in Chatwoot already');
+    assert.deepEqual(await dispatch.run(never, () => deliver(request)), { status: 200 });
+    assert.equal(sends, 1, 'the repeated delivery sent the reply again');
+    await adapter.onDisable();
+  });
+}
+
+test('healthCheck names agent replies that did not reach WhatsApp until they do', async () => {
+  const { ctx } = fakeCtx(goodConfig);
+  let error: Error | null = new Error('WhatsApp reports recipient 6281234567890@c.us is not registered');
+  ctx.conversations = { send: async () => { if (error) throw error; return { messageId: 'WA1' }; } };
+  let deliver!: WebhookHandler;
+  ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  await new MappingStore(ctx.storage, ctx.mappings).forDestination(goodConfig)
+    .link('sess', '6281234567890@c.us', 'sess', { conversationId: 55, contactId: 1, sourceId: 's' });
+  const rawBody = JSON.stringify({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'hi', inbox: { id: 7 }, conversation: { id: 55 } });
+  const request = { instanceId: 'i', sessionId: 'sess', method: 'POST', headers: {}, query: {}, body: rawBody, rawBody, verified: true, deliveryId: 'd' };
+  await assert.rejects(async () => deliver(request));
+  await assert.rejects(async () => deliver(request));
+  assert.deepEqual(await adapter.healthCheck(), {
+    healthy: false,
+    message: '1 agent reply(s) not delivered to WhatsApp; last error: WhatsApp reports recipient ***7890@c.us is not registered',
+  });
+  error = null;
+  await deliver(request);
+  assert.deepEqual(await adapter.healthCheck(), { healthy: true, message: undefined });
+  await adapter.onDisable();
+});
+
+test('healthCheck names a session whose settings nothing can be relayed with, until they are right', async () => {
+  const { ctx, cbs } = fakeCtx(goodConfig);
+  let deliver!: WebhookHandler;
+  ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  const event = (sessionId: string) => ({
+    sessionId, source: 'Engine', data: { id: `m-${sessionId}`, fromMe: false, chatId: '62811@c.us', body: 'hi', type: 'text', isGroup: false },
+  });
+  // What the gateway makes of an override that names another Chatwoot and no token for it.
+  Object.assign(ctx, { config: { ...goodConfig, baseUrl: 'https://other.acme.com', apiToken: undefined } });
+  await cbs['message:received'](event('s2'));
+  const broken = await adapter.healthCheck();
+  assert.equal(broken.healthy, false);
+  assert.match(broken.message ?? '', /s2.*missing\/invalid config: apiToken/);
+  const request = { instanceId: 'i', sessionId: 's4', method: 'POST', headers: {}, query: {}, body: '{}', rawBody: '{}', verified: true, deliveryId: 'd' };
+  await assert.rejects(async () => deliver(request), /missing\/invalid config: apiToken/);
+  assert.match((await adapter.healthCheck()).message ?? '', /s2.*s4/);
+
+  Object.assign(ctx, { config: goodConfig });
+  await deliver(request);
+  await cbs['session:ready']({ sessionId: 's2', source: 'Engine', data: {} });
+  // A session nobody gave a Chatwoot is not meant to relay.
+  Object.assign(ctx, { config: { relayGroups: true } });
+  await cbs['message:received'](event('s3'));
+  assert.deepEqual(await adapter.healthCheck(), { healthy: true, message: undefined });
+  await adapter.onDisable();
+});
+
+for (const [field, value] of [['accountId', null], ['inboxId', ''], ['inboxId', 0]] as const) {
+  test(`an ${field} of ${JSON.stringify(value)} is a missing one for a session, and stops no session that has its own`, async () => {
+    const { ctx, cbs } = fakeCtx({ ...goodConfig, [field]: value });
+    let deliver!: WebhookHandler;
+    ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+    const requests: string[] = [];
+    Object.assign(ctx.net, { fetch: async (url: string) => (requests.push(url), { ok: false, status: 404, headers: {}, body: '' }) });
+    const adapter = new ChatwootAdapter();
+    await adapter.onEnable(ctx);
+    await cbs['message:received']({
+      sessionId: 's1', source: 'Engine', data: { id: 'm1', fromMe: false, chatId: '62811@c.us', body: 'hi', type: 'text', isGroup: false },
+    });
+    await new Promise(r => setTimeout(r, 10));
+    const health = await adapter.healthCheck();
+    assert.equal(health.healthy, false);
+    assert.match(health.message ?? '', new RegExp(`nothing is relayed for session s1: .*missing/invalid config: ${field}`));
+    assert.deepEqual(requests, []);
+    const reply = { event: 'message_created', id: 5, message_type: 'outgoing', private: false, content: 'hello', inbox: { id: 7 }, conversation: { id: 9 } };
+    const rawBody = JSON.stringify(reply);
+    const request = { instanceId: 'i', sessionId: 's1', method: 'POST', headers: {}, query: {}, body: rawBody, rawBody, verified: true, deliveryId: 'd' };
+    await assert.rejects(async () => deliver(request), new RegExp(`missing/invalid config: ${field}`));
+
+    Object.assign(ctx, { config: goodConfig });
+    await cbs['session:ready']({ sessionId: 's1', source: 'Engine', data: {} });
+    assert.deepEqual(await adapter.healthCheck(), { healthy: true, message: undefined });
+    await adapter.onDisable();
+  });
+}
+
+test('no log line, health text or failed delivery carries the WhatsApp id in an error of the host', async () => {
+  const { ctx, cbs } = fakeCtx(goodConfig);
+  const told: string[] = [];
+  const phone = '6281234567890';
+  const failing = (text: string) => async () => { throw new Error(text); };
+  const { set } = ctx.storage;
+  let full = false;
+  Object.assign(ctx.storage, { set: (k: string, v: unknown) => (full ? failing(`the entry of ${phone}@c.us could not be written`)() : set(k, v)) });
+  const answer = (method: string, url: string) => {
+    if (method === 'GET') return { payload: [] };
+    return url.endsWith('/contacts') ? { payload: { contact: { id: 1, contact_inboxes: [{ inbox: { id: 7 }, source_id: 's' }] } } } : { id: 9 };
+  };
+  Object.assign(ctx, {
+    net: { fetch: async (url: string, init?: { method?: string }) => ({ ok: true, status: 200, headers: {}, body: JSON.stringify(answer(init?.method ?? 'GET', url)) }) },
+    logger: {
+      log: () => {}, debug: () => {}, warn: (m: string) => void told.push(m),
+      error: (m: string, e?: unknown) => void told.push(`${m} | ${e instanceof Error ? e.message : String(e)}`),
+    },
+    handover: { set: failing(`no conversation mapping for session sess / chat ${phone}@c.us`) },
+    conversations: { send: failing(`Message false_${phone}@c.us_3EB0AAAA not found`) },
+  });
+  let deliver!: WebhookHandler;
+  ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  await new MappingStore(ctx.storage, ctx.mappings).forDestination(goodConfig)
+    .link('sess', `${phone}@c.us`, 'sess', { conversationId: 55, contactId: 1, sourceId: 's' });
+  const send = async (event: Record<string, unknown>) => {
+    const rawBody = JSON.stringify({ inbox: { id: 7 }, ...event });
+    try {
+      await deliver({ instanceId: 'i', sessionId: 'sess', method: 'POST', headers: {}, query: {}, body: rawBody, rawBody, verified: true, deliveryId: 'd' });
+    } catch (err) {
+      told.push(`the host stores: ${(err as Error).message}`);
+    }
+  };
+  await send({
+    event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'hi', conversation: { id: 55 },
+    content_attributes: { in_reply_to_external_id: `false_${phone}@c.us_3EB0AAAA` },
+  });
+  await send({ event: 'conversation_updated', id: 55, changed_attributes: [{ assignee_id: { previous_value: null, current_value: 4 } }] });
+  full = true;
+  await cbs['message:received']({ sessionId: 'sess', source: 'Engine', data: { id: 'm1', fromMe: false, chatId: '62811@c.us', body: 'hi', type: 'text', isGroup: false } });
+  for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve));
+  told.push((await adapter.healthCheck()).message ?? '');
+  for (const about of [/quote target/, /outbound failed/, /the host stores: Message/, /the host stores: no conversation mapping/, /LOST: /, /last error/]) {
+    assert.ok(told.some(line => about.test(line)), `nothing told about ${about}:\n${told.join('\n')}`);
+  }
+  assert.deepEqual(told.filter(line => line.includes(phone)), []);
+  await adapter.onDisable();
+});
+
+for (const [name, setting, chatId] of [
+  ['relayOwnMessages is off', { relayOwnMessages: false }, '62811@c.us'],
+  ['the chat is a group and relayGroups is off', { relayGroups: false }, '12036@g.us'],
+] as const) {
+  test(`a reply that went out although its send ended with a timeout is not sent again when ${name}`, async () => {
+    const { ctx, cbs } = fakeCtx({ ...goodConfig, ...setting });
+    let sends = 0;
+    ctx.conversations = {
+      send: async () => {
+        if (++sends > 1) return { messageId: 'WA2' };
+        throw new Error("capability 'conversation.send' timed out after 120000ms");
+      },
+    };
+    const posted: string[] = [];
+    ctx.net = {
+      fetch: async (url: string, init?: { method?: string }) => {
+        if (init?.method === 'POST') posted.push(url);
+        return { ok: true, status: 200, headers: {}, body: '{"id":1}' };
+      },
+    } as unknown as PluginContext['net'];
+    let deliver!: WebhookHandler;
+    ctx.registerWebhook = (_route, handler) => void (deliver = handler);
+    const adapter = new ChatwootAdapter();
+    await adapter.onEnable(ctx);
+    await new MappingStore(ctx.storage, ctx.mappings).forDestination(goodConfig)
+      .link('sess', chatId, 'sess', { conversationId: 55, contactId: 1, sourceId: 's' });
+    const rawBody = JSON.stringify({ event: 'message_created', message_type: 'outgoing', private: false, id: 5, content: 'hi', inbox: { id: 7 }, conversation: { id: 55 } });
+    const request = { instanceId: 'i', sessionId: 'sess', method: 'POST', headers: {}, query: {}, body: rawBody, rawBody, verified: true, deliveryId: 'd' };
+    await assert.rejects(async () => deliver(request), /timed out/);
+    await cbs['message:sent']({
+      sessionId: 'sess', source: 'Engine', data: { id: 'WA1', fromMe: true, chatId, body: 'hi', type: 'text', isGroup: chatId.endsWith('@g.us') },
+    });
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(await deliver(request), { status: 200 });
+    assert.equal(sends, 1);
+    assert.deepEqual(posted, [], 'the mirror into Chatwoot stays off');
+    await adapter.onDisable();
+  });
+}
+
+test('a backlog of many chats at once stays within the 32 calls the host takes from a plugin, and all of it arrives', async () => {
+  const { ctx, cbs } = fakeCtx({ ...goodConfig, backfillLimit: 5 });
+  let open = 0;
+  let most = 0;
+  const counted = <T extends object>(capability: T): T =>
+    Object.fromEntries(
+      Object.entries(capability as Record<string, (...args: unknown[]) => Promise<unknown>>).map(([name, call]) => [
+        name,
+        async (...args: unknown[]) => {
+          most = Math.max(most, ++open);
+          try {
+            await new Promise(resolve => setImmediate(resolve));
+            return await call(...args);
+          } finally {
+            open--;
+          }
+        },
+      ]),
+    ) as T;
+  let ids = 100;
+  const posted: string[] = [];
+  const engine = { ...ctx.engine, getChatHistory: async () => [], getContactById: async () => null };
+  const fetch = async (url: string, init?: { method?: string; body?: string }) => {
+    let body: unknown = { payload: [] };
+    if (url.endsWith('/messages')) posted.push(JSON.parse(init!.body!).content);
+    if (url.endsWith('/contacts')) body = { payload: { contact: { id: ++ids, contact_inboxes: [{ inbox: { id: 7 }, source_id: 's' }] } } };
+    else if (init?.method === 'POST') body = { id: ++ids };
+    return { ok: true, status: 200, headers: {}, body: JSON.stringify(body) };
+  };
+  Object.assign(ctx, {
+    storage: counted(ctx.storage), mappings: counted(ctx.mappings), handover: counted(ctx.handover), engine: counted(engine), net: counted({ fetch }),
+  });
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(ctx);
+  await Promise.all(Array.from({ length: 60 }, (_, i) => cbs['message:received']({
+    sessionId: 'sess', source: 'Engine',
+    data: { id: `b${i}`, chatId: `62811${i}@c.us`, body: `message ${i}`, type: 'chat', fromMe: false, isGroup: false },
+  })));
+  for (let i = 0; i < 5000 && posted.length < 60; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posted.length, 60);
+  assert.ok(most <= 32, `${most} calls were open at once`);
   await adapter.onDisable();
 });

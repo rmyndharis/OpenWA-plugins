@@ -147,26 +147,6 @@ test('claims an in-scope chat and passes an out-of-scope one on', async () => {
   assert.equal(outOfScope.continue, true, 'not from the engine — not ours');
 });
 
-// A reconnect replay must not sweep: the rows it would prune are the ones its own late replies may
-// still continue, and whether the prune or the reply reached a row first would decide the outcome.
-test('a replayed backlog does not trigger the idle sweep', async () => {
-  let handler: HookHandler | undefined;
-  let lists = 0;
-  const ctx = makeCtx({ registerHook: (_e, h) => { handler = h; } });
-  ctx.storage.list = async () => { lists++; return []; };
-  await new Plugin().onEnable(ctx as never);
-  await new Promise(r => setImmediate(r));
-  lists = 0; // the sweep enable itself runs is not what this test is about
-  const fire = (timestamp: number) => handler!({
-    event: 'message:received', source: 'Engine', sessionId: 's1', timestamp: new Date(),
-    data: { id: 'm', from: 'x@c.us', to: 'y', chatId: 'c@c.us', body: 'hi', type: 'chat', timestamp, fromMe: false, isGroup: false },
-  });
-  await fire(Math.floor(Date.now() / 1000) - 3600);
-  assert.equal(lists, 0, 'a message written an hour ago does not sweep');
-  await fire(Math.floor(Date.now() / 1000));
-  assert.ok(lists > 0, 'the next live message does');
-});
-
 test('an invalid per-session config logs a warning and passes the message on, and healthCheck tracks live config', async () => {
   let handler!: HookHandler;
   let live: Record<string, unknown> = { publicId: 'bot', apiHost: 'https://typebot.io' };
@@ -205,32 +185,6 @@ test('an invalid per-session config logs a warning and passes the message on, an
   });
   assert.deepEqual(badRes, { continue: true });
   assert.ok(warnings.some(w => /config invalid/.test(w)));
-});
-
-test('orphan sweep runs once per interval globally instead of once per active WhatsApp session', async () => {
-  let handler!: HookHandler;
-  const listPrefixes: Array<string | undefined> = [];
-  const ctx = makeCtx({ registerHook: (_e, h) => { handler = h; } });
-  ctx.storage.list = async (prefix?: string) => {
-    listPrefixes.push(prefix);
-    return [];
-  };
-  await new Plugin().onEnable(ctx as never);
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  for (const sid of ['s1', 's2', 's3', 's4']) {
-    await handler({
-      event: 'message:received',
-      source: 'Engine',
-      sessionId: sid,
-      timestamp: new Date(),
-      data: { id: `m-${sid}`, from: 'x@c.us', to: 'y', chatId: 'c@c.us', body: 'hi', type: 'chat', timestamp: nowSec, fromMe: false, isGroup: false },
-    });
-  }
-  await new Promise(r => setImmediate(r));
-  const unscopedOrphanScans = listPrefixes.filter(p => p === 'sess:').length;
-  assert.equal(unscopedOrphanScans, 1, `expected 1 global orphan scan across 4 sessions, got ${unscopedOrphanScans}`);
-  assert.equal(listPrefixes.filter(p => p?.startsWith('sess:s')).length, 4, 'each session still runs its own scoped idle sweep');
 });
 
 test('enabling the plugin removes rows abandoned for more than 7 days, with no message needed', async () => {

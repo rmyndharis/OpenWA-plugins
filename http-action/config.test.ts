@@ -71,6 +71,18 @@ test('auth: bearer/apikey require authToken', () => {
   assert.equal(cfg.authToken, 'tok');
 });
 
+test('auth: a token or header name no request could carry is refused, without quoting the token', () => {
+  // Copied with a line break in it, fetch refuses the request with an error that quotes the whole token.
+  for (const authToken of ['eyJhbGci\nOiJIUzI1NiJ9', 'to\u201cken\u201d', 'tok\u0001en']) {
+    assert.throws(() => readConfig(base({ authType: 'bearer', authToken })), (e: Error) =>
+      /authToken: contains a line break or another character/.test(e.message) && !e.message.includes(authToken));
+    assert.equal(readConfig(base({ authToken })).authType, 'none', 'a token that is not used stops nothing');
+  }
+  assert.equal(readConfig(base({ authType: 'bearer', authToken: ' tok\n' })).authToken, 'tok', 'the ends of a pasted token do no harm');
+  assert.throws(() => readConfig(base({ authType: 'apikey', authToken: 'k', apiKeyHeader: 'X API Key' })), /apiKeyHeader: is not a valid header name/);
+  assert.equal(readConfig(base({ apiKeyHeader: 'X API Key' })).authType, 'none');
+});
+
 test('actions: required (empty JSON string rejected)', () => {
   assert.throws(() => readConfig(base({ actions: '' })), /actions: is required/);
   assert.throws(() => readConfig(base({ actions: '   ' })), /actions: is required/);

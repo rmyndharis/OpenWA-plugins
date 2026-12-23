@@ -2,7 +2,10 @@ import type { IPlugin, PluginContext, HookContext, IncomingMessage } from '../ty
 import { parseRules, matchRule, CompiledRule } from './rules.ts';
 import { allowCooldown } from './cooldown.ts';
 import { isBroadcastJid } from './jid.ts';
-import { sendOutcomeUnknown } from './send-outcome.ts';
+import { errorText, sendOutcomeUnknown } from './send-outcome.ts';
+import { sendWhenFree } from './host-calls.ts';
+import { foldCase } from './fold-case.ts';
+import { typedText } from './typed-text.ts';
 
 export interface FaqConfig {
   fallbackReply: string;
@@ -66,17 +69,21 @@ const MAX_RETRY_ENTRIES = 5_000;
 // matches the host's own auto-reply age limit.
 const LATE_AFTER_MS = 5 * 60_000;
 
+const shorten = (pattern: string): string => (pattern.length > 80 ? `${pattern.slice(0, 80)}…` : pattern);
+
 export default class FaqBot implements IPlugin {
   private ctx: PluginContext | null = null;
   private readonly fallbackAt = new Map<string, number>();
-  /** `${sessionId}:${chatId}:${pattern}` -> last answer for that rule, for MATCHED_REPLY_COOLDOWN_MS. */
+  /** `${sessionId}:${chatId}:${text}` -> when that text last got the answer of a rule, for MATCHED_REPLY_COOLDOWN_MS. */
   private readonly matchedAt = new Map<string, number>();
   private readonly replyAttempts = new Map<string, object>();
   private readonly retryNotBefore = new Map<string, number>();
+  /** sessionId, or '' for the base settings -> the refused patterns last reported for it. */
+  private readonly reportedSkips = new Map<string, string>();
 
   async onEnable(ctx: PluginContext): Promise<void> {
     this.ctx = ctx;
-    this.warnSkipped(ctx); // fail-fast + surface any invalid regex rules at enable
+    this.warnSkipped(ctx, parseConfig(ctx.config).skipped); // fail-fast + surface any refused regex rules at enable
     ctx.registerHook(
       'message:received',
       async (hook: HookContext) => ({ continue: !(await this.onMessage(ctx, hook)) }),
@@ -85,7 +92,7 @@ export default class FaqBot implements IPlugin {
   }
 
   async onConfigChange(ctx: PluginContext): Promise<void> {
-    this.warnSkipped(ctx); // re-validate on change (fail-fast feedback + fresh skipped warning)
+    this.warnSkipped(ctx, parseConfig(ctx.config).skipped); // re-validate on change (fail-fast feedback + fresh skipped warning)
   }
 
   async healthCheck(): Promise<{ healthy: boolean; message?: string }> {
@@ -98,34 +105,40 @@ export default class FaqBot implements IPlugin {
     }
   }
 
-  private warnSkipped(ctx: PluginContext): void {
-    const { skipped } = parseConfig(ctx.config);
-    if (skipped.length) {
-      // Truncate each pattern before joining. The host caps a log line at 8 KiB and drops the overflow,
-      // so one pathological rule could push the list past the cap and take every other skipped pattern
-      // with it — losing exactly the diagnostic this line exists to give.
-      const preview = skipped.map(p => (p.length > 80 ? `${p.slice(0, 80)}…` : p)).join(', ');
-      ctx.logger.warn(`faq-bot: skipped ${skipped.length} rule(s) with an invalid regex: ${preview}`);
-    }
+  // The host does not tell a plugin when a session's own settings are saved, so the rules refused there are
+  // reported with the session's next message: once, and again when they change.
+  private warnSkipped(ctx: PluginContext, skipped: string[], sessionId = ''): void {
+    const list = skipped.join('\n');
+    const known = this.reportedSkips.get(sessionId) ?? '';
+    this.reportedSkips.set(sessionId, list);
+    if (!list || (sessionId && (list === known || list === this.reportedSkips.get('')))) return;
+    // Truncate each pattern before joining. The host caps a log line at 8 KiB and drops the overflow,
+    // so one pathological rule could push the list past the cap and take every other skipped pattern
+    // with it, losing exactly the diagnostic this line exists to give.
+    const preview = skipped.map(shorten).join(', ');
+    const where = sessionId && ` in the settings of session ${sessionId}`;
+    ctx.logger.warn(`faq-bot: skipped ${skipped.length} rule(s) with an unsafe or invalid regex${where}: ${preview}`);
   }
 
   // Claim before sending, so a slow reply cannot outlive the host's hook budget.
   private async onMessage(ctx: PluginContext, hook: HookContext): Promise<boolean> {
     if (hook.source !== 'Engine' || !hook.sessionId) return false;
     const m = (hook.data ?? {}) as Partial<IncomingMessage>;
+    const text = typedText(m as IncomingMessage);
     // A sticker, image or voice note arrives with an empty body. No rule can match it, so the fallback
     // would answer a picture with "I did not understand" and claim the event away from a plugin that
     // could actually handle media. chat-flow guards the same way.
-    if (m.fromMe || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return false;
+    if (m.fromMe || !text.trim() || !m.chatId || !m.id) return false;
     // Since host 0.23.2 a shared contact card arrives with its full vCard as the body and a poll with
     // its question, and since 0.23.5 a Baileys 'order' carries the order note and a 'product' card the
     // product title, so a non-empty body no longer means a human typed it. A vCard is free text (name,
     // org, notes, numbers) and readily matches a `contains` or `regex` rule; with `fallbackReply` set,
-    // an unmatched card would answer and claim the event. 'unknown' stays admitted: business button and
-    // list replies land there on whatsapp-web.js (Baileys delivers them as 'text' from 0.23.6, as
-    // 'unknown' before) and are real answers to a question this bot asked. A Baileys whole-catalog share
-    // also arrives as 'unknown' with the catalog title as the body, and cannot be told apart from those.
-    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never triggers a second reply.
+    // an unmatched card would answer and claim the event. 'unknown' stays admitted: before host 0.23.7 a
+    // tapped button or list reply arrives that way, a real answer to a question this bot asked. On newer
+    // hosts it is a shared catalog or calendar event (Baileys) or a prompt with buttons (whatsapp-web.js),
+    // and the type alone does not tell them apart.
+    // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
+    // both engines from 0.41.3).
     if (m.isForwarded || m.hdCopyOf) return false;
     if (
       m.type === 'contact' ||
@@ -139,7 +152,7 @@ export default class FaqBot implements IPlugin {
 
     // Re-parse per event so a per-session config override (resolved by the host for this hook fire) is
     // honored — a snapshot cached at enable would ignore overrides set via the dashboard after enable.
-    let cfg: { config: FaqConfig; rules: CompiledRule[] };
+    let cfg: { config: FaqConfig; rules: CompiledRule[]; skipped: string[] };
     try {
       cfg = parseConfig(ctx.config);
     } catch (e) {
@@ -157,7 +170,12 @@ export default class FaqBot implements IPlugin {
     if (isBroadcastJid(m.chatId)) return false;
 
     const sessionId = hook.sessionId;
-    const rule = matchRule(cfg.rules, m.body);
+    this.warnSkipped(ctx, cfg.skipped, sessionId);
+    const rule = matchRule(cfg.rules, text, pattern =>
+      ctx.logger.warn(
+        `faq-bot: a regex rule took too long on a message and is off until the rules change or the plugin is enabled again: ${shorten(pattern)}`,
+      ),
+    );
     // `timestamp` is unix seconds; a missing, zero, negative or unrepresentable one counts as sent now.
     const sent = new Date((m.timestamp ?? 0) * 1000);
     const late = sent.getTime() > 0 && Date.now() - sent.getTime() > LATE_AFTER_MS;
@@ -171,10 +189,9 @@ export default class FaqBot implements IPlugin {
         // Claimed either way, too old to answer included: the message matched a rule, so it is this
         // plugin's, and the standard allows a claim to resolve to silence.
         if (late) return true;
-        const key = `${sessionId}:${m.chatId}:${m.body.trim().toLowerCase().slice(0, 200)}`;
+        const key = `${sessionId}:${m.chatId}:${foldCase(text.trim()).slice(0, 200)}`;
         const attemptKey = `matched:${key}`;
-        const notBefore = this.retryNotBefore.get(attemptKey);
-        if (notBefore !== undefined && Date.now() < notBefore) return true;
+        if (this.inBackoff(attemptKey)) return true;
         if (!allowCooldown(this.matchedAt, key, Date.now(), MATCHED_REPLY_COOLDOWN_MS)) return true;
         this.dispatchReply(ctx, sessionId, m.chatId, m.id, rule.reply, attemptKey, this.matchedAt, key);
         return true;
@@ -182,8 +199,7 @@ export default class FaqBot implements IPlugin {
       if (cfg.config.fallbackReply && !late) {
         const key = `${sessionId}:${m.chatId}`;
         const attemptKey = `fallback:${key}`;
-        const notBefore = this.retryNotBefore.get(attemptKey);
-        if (notBefore !== undefined && Date.now() < notBefore) return false;
+        if (this.inBackoff(attemptKey)) return false;
         const cooldownMs = Math.max(0, cfg.config.fallbackCooldownSec) * 1000;
         if (allowCooldown(this.fallbackAt, key, Date.now(), cooldownMs)) {
           this.dispatchReply(ctx, sessionId, m.chatId, m.id, cfg.config.fallbackReply, attemptKey, this.fallbackAt, key);
@@ -191,9 +207,16 @@ export default class FaqBot implements IPlugin {
         }
       }
     } catch (err) {
-      ctx.logger.error('faq-bot: reply failed', err);
+      ctx.logger.error('faq-bot: reply failed', errorText(err));
     }
     return false;
+  }
+
+  /** Whether the last send for `attemptKey` failed less than RETRY_BACKOFF_MS ago. */
+  private inBackoff(attemptKey: string): boolean {
+    const wait = (this.retryNotBefore.get(attemptKey) ?? 0) - Date.now();
+    // A longer wait can only come from a clock that was set back since.
+    return wait > 0 && wait <= RETRY_BACKOFF_MS;
   }
 
   private dispatchReply(
@@ -208,15 +231,15 @@ export default class FaqBot implements IPlugin {
   ): void {
     const attempt = {};
     this.replyAttempts.set(attemptKey, attempt);
-    void ctx.messages.reply(sessionId, chatId, messageId, text).then(() => {
+    void sendWhenFree(() => ctx.messages.reply(sessionId, chatId, messageId, text)).then(() => {
       if (this.replyAttempts.get(attemptKey) !== attempt) return;
       this.replyAttempts.delete(attemptKey);
       this.retryNotBefore.delete(attemptKey);
     }, err => {
       if (this.replyAttempts.get(attemptKey) === attempt) {
         this.replyAttempts.delete(attemptKey);
-        // The cooldown slot stays when the send may have gone out (OpenWA 0.31.0 says so in the error), so a
-        // reply that was perhaps delivered is not sent again once the backoff ends.
+        // The cooldown slot stays unless the error says that nothing was sent, so a reply that was perhaps
+        // delivered is not sent again once the backoff ends.
         if (!sendOutcomeUnknown(err)) cooldownMap.delete(cooldownKey);
         this.retryNotBefore.set(attemptKey, Date.now() + RETRY_BACKOFF_MS);
         if (this.retryNotBefore.size > MAX_RETRY_ENTRIES) {
@@ -228,7 +251,7 @@ export default class FaqBot implements IPlugin {
           }
         }
       }
-      ctx.logger.error('faq-bot: reply failed', err);
+      ctx.logger.error('faq-bot: reply failed', errorText(err));
     });
   }
 }

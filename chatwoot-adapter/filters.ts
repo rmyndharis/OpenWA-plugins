@@ -26,8 +26,8 @@ export function shouldRelayInbound(msg: IncomingMessage, source: string, relayGr
   return (
     source === 'Engine' &&
     !msg.fromMe &&
-    // OpenWA 0.34.0 (Baileys): an HD photo/video arrives as a second message carrying `hdCopyOf`
-    // pointing at the standard-quality copy already relayed under its own id.
+    // The same photo or video once more in another quality; the first was relayed under its own id. OpenWA marks it
+    // from 0.34.0 on Baileys and from 0.41.3 on both engines.
     !msg.hdCopyOf &&
     !!msg.chatId &&
     !isBroadcastChat(msg.chatId) &&
@@ -43,8 +43,7 @@ export function shouldRelayOwn(msg: IncomingMessage, source: string, relayGroups
   return (
     source === 'Engine' &&
     msg.fromMe &&
-    // OpenWA 0.34.0 (Baileys): skip the HD dual-upload copy of an own-sent photo/video.
-    !msg.hdCopyOf &&
+    !msg.hdCopyOf && // as above
     !!msg.chatId &&
     // Same exclusion as the inbound mirror: posting to a channel this account OWNS would otherwise
     // open a Chatwoot conversation for it, and an agent reply there goes nowhere useful.
@@ -61,24 +60,53 @@ export interface ChatwootWebhookMessage {
   private?: boolean;
   content?: string;
   id?: number;
+  source_id?: string | null;
+  created_at?: string | number;
   status?: string;
   account_id?: number;
   inbox_id?: number;
   meta?: { assignee?: { id?: number; type?: string } | null };
   account?: { id?: number };
-  conversation?: { id?: number; status?: string; inbox_id?: number; account_id?: number; meta?: { assignee?: { id?: number; type?: string } | null } };
+  conversation?: {
+    id?: number;
+    status?: string;
+    inbox_id?: number;
+    account_id?: number;
+    contact_inbox?: { source_id?: string } | null;
+    meta?: {
+      assignee?: { id?: number; type?: string } | null;
+      sender?: { id?: number; identifier?: string | null; phone_number?: string | null } | null;
+    };
+  };
   inbox?: { id?: number };
   sender?: { type?: string };
   attachments?: Array<{ id?: number; file_type?: string; data_url?: string }>;
   // Set when the agent used "Reply to": `in_reply_to_external_id` is the quoted message's source_id,
   // which is the WhatsApp message id for everything this adapter posts — so it can ride out as a quote.
-  content_attributes?: { in_reply_to?: number; in_reply_to_external_id?: string };
+  content_attributes?: { in_reply_to?: number; in_reply_to_external_id?: string; external_error?: string | null; deleted?: boolean } | null;
   changed_attributes?: Array<Record<string, { current_value?: unknown; previous_value?: unknown }>>;
 }
 
+/** Starts the `source_id` of a post whose WhatsApp message has no id. */
+export const OWN_POST_PREFIX = 'openwa-';
+
+// A WhatsApp message id as whatsapp-web.js writes it (`true_<chat>_<id>`) and as Baileys does (capital hex digits).
+const WHATSAPP_MESSAGE_ID = /^(?:true|false)_\S+@\S+_\S+$|^(?=.*[A-F])[0-9A-F]{16,}$/;
+export const isWhatsAppId = (sourceId: string): boolean => WHATSAPP_MESSAGE_ID.test(sourceId);
+
 // Relay only agent-visible outgoing replies in OUR inbox. Strict `private === false` (fail closed: an
-// absent/non-false value is a private note or unknown shape and must never reach WhatsApp). This also
-// drops the adapter's own `incoming` posts, so there is no echo loop.
+// absent/non-false value is a private note or unknown shape and must never reach WhatsApp).
+//
+// A message that is on WhatsApp already must not be sent there again. The adapter posts every message with its
+// WhatsApp id as `source_id`, and what an agent writes in Chatwoot has none. The event itself says so, which still
+// holds when Chatwoot's answer to the post was lost and the adapter never learned the id of the message it made.
 export function shouldRelayOutbound(evt: ChatwootWebhookMessage, inboxId: number): boolean {
-  return evt.inbox?.id === inboxId && evt.message_type === 'outgoing' && evt.private === false;
+  const sourceId = typeof evt.source_id === 'string' ? evt.source_id : '';
+  return (
+    evt.inbox?.id === inboxId &&
+    evt.message_type === 'outgoing' &&
+    evt.private === false &&
+    !sourceId.startsWith(OWN_POST_PREFIX) &&
+    !isWhatsAppId(sourceId)
+  );
 }

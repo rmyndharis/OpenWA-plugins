@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `ai-responder` |
-| **Version** | 0.1.16 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.1.17 |
+| **Released** | 2026-12-24 |
 | **Status** | beta |
 | **Author** | Abhinav Raj |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.5) |
 | **Keywords** | ai, openai, llm, auto-reply, chatbot, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/ai-responder](https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder) |
 <!-- END DETAILS -->
@@ -35,7 +35,9 @@
 - **Single-turn.** Each message is sent on its own, with the system prompt. There is no conversation
   memory: the model never sees earlier messages or its own earlier replies.
 - **WhatsApp formatting.** The model's Markdown (bold, italic, strikethrough, links, headings) is
-  converted before sending, and the answer goes out as a quoted reply.
+  converted before sending, and the answer goes out as a quoted reply. A bold or italic word arrives
+  plain where another star or underscore on its line, as in `*123#`, would break its formatting, and so
+  does a bold text with a masked number like `0812****5678`.
 - **Bounded cost.** Hourly limits per chat and per session, input cut to `maxInputChars`, output capped
   by `maxOutputTokens`, and a request timeout.
 - **Off the delivery path.** The provider call runs after the hook has returned, so a slow provider
@@ -47,30 +49,33 @@ Each inbound message is checked first. These are passed down the chain untouched
 never sent to the provider:
 
 - anything not from the engine, sent by this account, or without text (a sticker, a voice note, media
-  without a caption);
+  without a caption, also a document whose file name whatsapp-web.js hands on as its text);
 - shared contact cards, polls, catalog orders, product cards and locations, whose text nobody typed
-  at the bot. Tapped business buttons, list replies and media captions are answered;
+  at the bot. Tapped buttons, list replies and media captions are answered;
 - group messages, unless `respondInGroups` is on, and a group message with no identifiable sender;
 - WhatsApp Channels (`@newsletter`), broadcast lists and status updates;
 - a message sent more than five minutes before it arrived;
-- a message over the per-chat or per-session hourly limit, or one that arrives while eight provider
-  calls are already open.
+- a message over the per-chat or per-session hourly limit, or one that arrives while eight answers are
+  still in progress;
+- a message that arrives within a minute after the gateway refused an answer because the session may not
+  send for now (see [Compatibility](#compatibility)).
 
 Every other message is claimed (`{ continue: false }`) at once, before the provider answers, and the
 provider call runs in the background. Its text, cut to `maxInputChars`, is sent with the system prompt;
 the reply is converted to WhatsApp formatting and sent as a quoted reply. If the provider fails or times
-out, the error is logged and the contact gets no reply: the message was claimed, so no other plugin
-answers it either. A redelivery of a message already claimed is claimed again and not sent twice.
+out, or the reply cannot be sent, the error is logged and the contact gets no reply: the message was
+claimed, so no other plugin answers it either. A redelivery of a message already claimed is claimed again
+and not sent twice. An answer already in progress still goes out when a person takes the chat over
+meanwhile.
 
 Log lines:
 
 - at enable, the plugin version and model;
 - a warning the first time in an hour that a chat hits the per-chat limit, that a
-  session hits the per-session cap (naming the session), and that eight provider calls are already
-  open;
+  session hits the per-session cap (naming the session), and that eight answers are still in progress;
 - a warning when the config resolved for a session is invalid (the message is skipped);
-- an error when a reply fails, carrying the HTTP status and at most 200 characters of the provider's
-  response body, with the API key redacted.
+- an error when a reply fails: the HTTP status and at most 200 characters of the provider's response body,
+  with the API key redacted, or the gateway's reason, with phone numbers cut to their last four digits.
 
 The plugin never logs message text or replies itself; the provider's error body is the only provider
 text it logs, and a provider may quote part of the request there. Nothing is stored: the plugin
@@ -112,7 +117,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 | Key | Required | Default | Description |
 | --- | -------- | ------- | ----------- |
-| `apiBaseUrl` | yes | `https://api.openai.com/v1` | Base URL of an OpenAI-compatible API; the plugin posts to `<apiBaseUrl>/chat/completions`. Must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no embedded credentials; anything else fails enable. |
+| `apiBaseUrl` | yes | `https://api.openai.com/v1` | Base URL of an OpenAI-compatible API; the plugin posts to `<apiBaseUrl>/chat/completions`. Must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no embedded credentials, query string or fragment; anything else fails enable. |
 | `apiKey` | yes | none | Bearer key for the provider. Stored as a secret. |
 | `model` | yes | `gpt-4o-mini` | Model id sent with every request. |
 | `systemPrompt` | no | none | Instructions for tone and scope, sent with every message. Not confidential. |
@@ -125,15 +130,17 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 Both limits count every message claimed in the hour, answered or failed, and are kept in memory: a
 gateway restart or a re-enable starts a fresh hour. A message over a limit is not claimed, so a later
-plugin in the chain may still answer it. The same holds for a message that arrives while eight provider
-calls are already open.
+plugin in the chain may still answer it. The same holds for a message that arrives while eight answers are
+still in progress, from the call to the provider to the sent reply.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video does not trigger a duplicate model call. The plugin bounds concurrent provider requests to 8 (`MAX_IN_FLIGHT = 8`), matching OpenWA 0.39.2's per-plugin 8-slot `net.fetch` cap within the global 16-slot pool. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption draws one model call. The plugin works on at most 8 answers at once (`MAX_IN_FLIGHT = 8`), which matches the 8 `net.fetch` slots the gateway gives one plugin from OpenWA 0.39.0, within 16 for all plugins. When other plugins hold the slots, the call waits up to two minutes for one. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` host through
-`net.allowConfigHosts`. Status is beta: it has not yet been smoke-tested on a live gateway.
+`net.allowConfigHosts`. OpenWA 0.32.0 is the exception: it refuses a provider call that had to wait for a
+slot, and the message stays unanswered. Use 0.32.1 or later. Status is beta: it has not yet been smoke-tested
+on a live gateway.
 
 - Forwarded messages and shared locations are never answered: a forwarded text is not a question put to this
   bot, and on whatsapp-web.js a shared location's body is its base64 map thumbnail.
@@ -143,11 +150,18 @@ Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` host thro
   session delivers the messages WhatsApp queued during a disconnect once it reconnects; those are left
   unanswered instead of drawing a burst of replies to old messages. The age is measured against the
   gateway's clock, so keep it in sync.
+- **Quiet hours and daily allowances.** Inside quiet hours (`SEND_QUIET_HOURS` or the session's
+  `quietHours`, from OpenWA 0.41.3) the gateway refuses every send, the model's answers included, and it
+  does the same once a daily send allowance is spent. The plugin learns that only from a refused answer.
+  It then leaves the messages of that session alone for 60 seconds, so that not every one is sent to the
+  provider and paid for without an answer. A spent allowance of new conversations does this for the one
+  chat.
 - Shared contact cards, polls, catalog orders and product cards are never answered. From OpenWA 0.23.2
   contact cards and polls carry text in the message body, and from 0.23.5 so do Baileys orders and
-  product cards. A Baileys whole-catalog share arrives as type `unknown` with the catalog title as its
-  body, cannot be told apart from a button reply, and is answered.
-- Shared locations are never answered: on whatsapp-web.js their body is the base64 map thumbnail.
+  product cards.
+- A tapped button or list reply arrives as type `text` from OpenWA 0.23.7 and as `unknown` on older
+  gateways, so `unknown` with a text is answered. On newer gateways that is a shared catalog or calendar
+  event (Baileys) or a prompt with buttons (whatsapp-web.js).
 
 ### Known interactions
 
@@ -165,8 +179,13 @@ This plugin runs at priority 97, after `http-action` (70), `chat-flow` (75), `fa
   `fallbackReply` set it also claims the first unmatched message per `fallbackCooldownSec` window, and
   the rest reach this plugin: the contact gets the fallback and then a model answer. Leave
   `fallbackReply` empty to let the model answer whatever the rules miss.
-- **`http-action` (70) and `chat-flow` (75)** claim only messages addressed to them (a command, a
-  trigger word, a reply inside an active menu); everything else reaches this plugin.
+- **`chat-flow` (75) with an empty `trigger`, its default, nearly starves this plugin.** Any text opens its
+  menu, and while the menu is open it answers wrong choices too; only the third wrong choice in a row
+  reaches this plugin. Set a `trigger` word to use both: it then claims only that word and the replies
+  inside an open menu.
+- **`http-action` (70)** claims only its commands; everything else reaches this plugin.
+- **The gateway's own automation rules** do not look at what a plugin claimed: a message that matches one of
+  them draws that reply and the model's answer.
 - A plugin registered without an explicit priority runs at 100, after this one, and never sees a
   message this plugin claimed.
 
@@ -208,8 +227,8 @@ in that override too. Without it the plugin skips the message and logs that the 
 - **Outbound HTTP is allow-listed.** Calls go through the host's SSRF-guarded `ctx.net.fetch`. Reachable
   hosts are the https host of `apiBaseUrl` (`net.allowConfigHosts`) and the loopback entries
   `localhost`, `127.0.0.1` and `[::1]` in `net.allow`, which exist for a local model. Plain http is
-  accepted only for those loopback hosts and never with embedded credentials; the plugin refuses to
-  enable otherwise. The gateway's SSRF guard still blocks loopback until the operator adds the host to
+  accepted only for those loopback hosts, and an address with embedded credentials, a query string or a
+  fragment never; the plugin refuses to enable otherwise. The gateway's SSRF guard still blocks loopback until the operator adds the host to
   `SSRF_ALLOWED_HOSTS`, which a local model therefore needs.
 - **The API key** is a secret field (masked on read), sent only as a Bearer token to `apiBaseUrl`, and
   redacted from any provider error body before it is logged.

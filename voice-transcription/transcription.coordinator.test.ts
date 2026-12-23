@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from '../types/openwa';
-import type { SttResult, SttProvider } from './openai-stt.client.ts';
+import { OpenAiSttClient, type SttResult, type SttProvider } from './openai-stt.client.ts';
 import type { TranscriptionPayload } from './webhook.delivery.ts';
 import {
   decodedBase64Size,
@@ -56,6 +56,8 @@ function setup(opts: {
   config?: Partial<TranscriptionConfig>;
   store?: KvStore;
   now?: () => number;
+  /** The text the host refuses a chat message with. */
+  chatRefusal?: () => string | undefined;
 }) {
   const provider: FakeProvider = {
     calls: [],
@@ -75,12 +77,17 @@ function setup(opts: {
         },
       };
   const chatSends: ChatSend[] = [];
+  const send = (sent: ChatSend) => {
+    const refusal = opts.chatRefusal?.();
+    if (refusal) throw new Error(refusal);
+    chatSends.push(sent);
+  };
   const chat: ChatSink = {
-    sendText: async (sessionId, chatId, text) => void chatSends.push({ kind: 'sendText', sessionId, chatId, text }),
-    reply: async (sessionId, chatId, quoted, text) =>
-      void chatSends.push({ kind: 'reply', sessionId, chatId, quoted, text }),
+    sendText: async (sessionId, chatId, text) => send({ kind: 'sendText', sessionId, chatId, text }),
+    reply: async (sessionId, chatId, quoted, text) => send({ kind: 'reply', sessionId, chatId, quoted, text }),
   };
   const warns: string[] = [];
+  const errors: string[] = [];
   const co = new TranscriptionCoordinator({
     provider,
     delivery,
@@ -90,10 +97,33 @@ function setup(opts: {
     config: { enabledMessageTypes: ['voice'], maxSizeBytes: 1000, maxPerHour: 100, ...opts.config },
     providerLabel: 'faster-whisper',
     model: 'small',
-    logger: { warn: m => void warns.push(m) },
+    logger: {
+      warn: (m, meta) => {
+        warns.push(m);
+        if (meta?.error) errors.push(String(meta.error));
+      },
+    },
     now: opts.now,
   });
-  return { co, provider, deliveries, chatSends, warns };
+  return { co, provider, deliveries, chatSends, warns, errors };
+}
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+/** Makes the speech calls of `provider` last until the test ends them. */
+function holdCalls(provider: FakeProvider) {
+  const open: Array<() => void> = [];
+  provider.transcribe = (audio, mimetype) => {
+    provider.calls.push({ audio, mimetype });
+    return new Promise(resolve => open.push(() => resolve({ text: 'hola' })));
+  };
+  const finish = async (count = 1) => {
+    for (let i = 0; i < count; i++) {
+      open.shift()?.();
+      await settle();
+    }
+  };
+  return { open, finish };
 }
 
 test('transcribes a voice note and delivers a completed event with decoded audio + payload', async () => {
@@ -132,11 +162,18 @@ test('skips self-sent, status broadcast, newsletter, and broadcast voice notes',
   assert.equal(deliveries.length, 0);
 });
 
-test('skips when media is absent — no event', async () => {
-  const { co, provider, deliveries } = setup({});
-  await co.handle('s1', voiceMsg({ media: undefined }));
+// Up to OpenWA 0.23.3 a voice note whose download failed arrives without `media`.
+test('a voice note without its audio is reported, and a file that is no audio is not', async () => {
+  const { co, provider, deliveries } = setup({ config: { enabledMessageTypes: ['voice', 'document'] } });
+  await co.handle('s1', voiceMsg({ id: 'a', media: undefined }));
+  await co.handle('s1', voiceMsg({ id: 'b', media: { mimetype: '', data: 'T2dn' } }));
+  assert.deepEqual(deliveries.map(d => [d.messageId, d.status, d.reason]), [
+    ['a', 'skipped', 'media_unavailable'],
+    ['b', 'skipped', 'media_unavailable'],
+  ]);
+  await co.handle('s1', voiceMsg({ id: 'c', type: 'document', media: { mimetype: 'application/pdf', data: 'T2dn' } }));
+  assert.equal(deliveries.length, 2);
   assert.equal(provider.calls.length, 0);
-  assert.equal(deliveries.length, 0);
 });
 
 test('emits a skipped event when media was omitted over the inbound cap', async () => {
@@ -409,7 +446,7 @@ test('the claim drops ids past their window and keeps the list in its dated form
   assert.deepEqual(await store.get('seen:s1'), [['b', now]]);
 });
 
-// The host's list() swallows its own errors and resolves []. Retiring on a single empty listing would
+// Up to OpenWA 0.41.3 a list() that fails resolves []. Retiring on a single empty listing would
 // therefore strand the legacy keys forever on one transient failure — the very thing being fixed.
 test('the sweep does not retire on a single empty listing', async () => {
   const store = makeStore();
@@ -444,7 +481,7 @@ test('the dedup claim stays serialized across coordinator rebuilds', async () =>
   assert.deepEqual(seen.map(([id]) => id).sort(), ids, 'a rebuild must not reset the claim chain');
 });
 
-// Regression: the sweep must never retire itself. The host's list() resolves [] on a read error, so an
+// Regression: the sweep must never retire itself. Up to OpenWA 0.41.3 a list() that fails resolves [], so an
 // empty listing cannot be told apart from a failed one — any retirement rule built on it strands the very
 // keys the sweep exists to remove.
 test('a transient list() failure does not stop the legacy sweep for good', async () => {
@@ -661,4 +698,196 @@ test('emits a failed webhook event instead of dropping silently when storage quo
   assert.equal(provider.calls.length, 0, 'must fail closed before paid STT call when storage write fails');
   assert.equal(deliveries.length, 1, 'webhook must still receive a failed event');
   assert.equal(deliveries[0].status, 'failed');
+});
+
+// ── More notes than the backend can take (1.3.20) ────────────────────────────────────────────────────
+
+test('four notes are at the backend at once, whichever session they are for, and the others follow in order', async () => {
+  const { co, provider, deliveries } = setup({});
+  const { finish } = holdCalls(provider);
+  const all = [0, 1, 2, 3, 4, 5, 6].map(i => co.handle(`s${i % 2}`, voiceMsg({ id: `m${i}` })));
+  await settle();
+  assert.equal(provider.calls.length, 4);
+  await finish();
+  assert.equal(provider.calls.length, 5);
+  await finish(6);
+  await Promise.all(all);
+  assert.deepEqual(deliveries.map(d => d.messageId), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  assert.ok(deliveries.every(d => d.status === 'completed'));
+});
+
+test('a note over the hundred that can wait is reported as queue_full, and the places come back', async () => {
+  const { co, provider, deliveries } = setup({ config: { maxPerHour: 1000 } });
+  const { finish } = holdCalls(provider);
+  const all = Array.from({ length: 102 }, (_, i) => co.handle('s1', voiceMsg({ id: `m${i}` })));
+  await settle();
+  assert.deepEqual(deliveries.map(d => [d.messageId, d.status, d.reason]), [
+    ['m100', 'skipped', 'queue_full'],
+    ['m101', 'skipped', 'queue_full'],
+  ]);
+  await finish(100);
+  await Promise.all(all);
+  assert.equal(deliveries.filter(d => d.status === 'completed').length, 100);
+  const last = co.handle('s1', voiceMsg({ id: 'after' }));
+  await settle();
+  await finish();
+  await last;
+  assert.equal(deliveries.at(-1)?.status, 'completed');
+});
+
+test('the audio held is bounded too, but the largest note is taken while no other one is held', async () => {
+  const { co, provider, deliveries } = setup({ config: { maxSizeBytes: 100 * 1024 * 1024 } });
+  const { finish } = holdCalls(provider);
+  const audio = (megabytes: number) => ({ mimetype: 'audio/ogg', data: 'A'.repeat(megabytes * 1024 * 1024) });
+  const all = [1, 2, 3, 4].map(i => co.handle('s1', voiceMsg({ id: `m${i}`, media: audio(21) })));
+  await settle();
+  assert.deepEqual(deliveries.map(d => [d.messageId, d.reason]), [['m4', 'queue_full']]);
+  await finish(3);
+  await Promise.all(all);
+  const large = co.handle('s1', voiceMsg({ id: 'large', media: audio(70) }));
+  await settle();
+  assert.equal(provider.calls.length, 4);
+  await finish();
+  await large;
+});
+
+test('a note that has waited past the age limit is not quote-replied, nor transcribed for that reply alone', async () => {
+  for (const noDelivery of [true, false]) {
+    let now = NOW;
+    const { co, provider, deliveries, chatSends, warns } = setup({ chatDelivery: 'reply', noDelivery, now: () => now });
+    const { finish } = holdCalls(provider);
+    // The last note has no send time; its wait counts from its arrival.
+    const all = [1, 2, 3, 4, 5, 6].map(i =>
+      co.handle('s1', voiceMsg({ id: `m${i}`, timestamp: i === 6 ? 0 : NOW / 1000 })),
+    );
+    await settle();
+    now += 5 * 60_000 + 1;
+    await finish(6);
+    await Promise.all(all);
+    assert.deepEqual(chatSends.map(c => c.kind === 'reply' && c.quoted), ['m1', 'm2', 'm3', 'm4']);
+    assert.equal(provider.calls.length, noDelivery ? 4 : 6);
+    assert.equal(deliveries.filter(d => d.status === 'completed').length, noDelivery ? 0 : 6);
+    assert.equal(warns.filter(w => w === 'Transcription skipped: late').length, noDelivery ? 2 : 0);
+  }
+});
+
+test('a call the host has no room for is made again, and the note counts once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = makeStore();
+  const { co, provider, deliveries } = setup({ store });
+  let refusals = 2;
+  provider.transcribe = async () => {
+    if (refusals-- > 0) throw new Error('too many concurrent plugin net.fetch calls (max 16); retry shortly');
+    return { text: 'hola' };
+  };
+  const done = co.handle('s1', voiceMsg());
+  for (let i = 0; i < 2; i++) {
+    await settle();
+    t.mock.timers.tick(250);
+  }
+  await done;
+  assert.equal(deliveries[0].status, 'completed');
+  assert.equal((await store.get<{ count: number }>('rate:s1'))?.count, 1);
+});
+
+test('a note that never left for the backend does not use up the hourly cap', async () => {
+  let now = NOW;
+  let requests = 0;
+  let down = true;
+  const { co, provider, deliveries } = setup({ now: () => now, config: { maxPerHour: 10 } });
+  const client = new OpenAiSttClient({
+    baseUrl: 'http://stt',
+    model: 's',
+    timeoutMs: 1000,
+    now: () => now,
+    net: {
+      fetch: async () => {
+        requests++;
+        if (down) throw new Error('connect ECONNREFUSED 127.0.0.1:8000');
+        return { ok: true, status: 200, statusText: '', headers: {}, body: '{"text":"hola"}' };
+      },
+    },
+  });
+  provider.transcribe = (audio, mimetype) => client.transcribe(audio, mimetype);
+  for (let i = 0; i < 10; i++) await co.handle('s1', voiceMsg({ id: `down${i}` }));
+  assert.equal(requests, 5, 'the other five met the open breaker');
+  down = false;
+  now += 30_000;
+  for (let i = 0; i < 6; i++) await co.handle('s1', voiceMsg({ id: `up${i}` }));
+  assert.deepEqual(deliveries.slice(10).map(d => d.reason ?? d.status), [...Array(5).fill('completed'), 'rate_limited']);
+});
+
+// ── A chat that takes no message (1.3.20) ────────────────────────────────────────────────────────────
+
+test('a transcript the chat refuses is no failed transcription, and the log holds no phone number', async () => {
+  const { co, deliveries, warns, errors } = setup({
+    chatDelivery: 'reply',
+    chatRefusal: () => 'Message false_62811000002@c.us_3EB0A1B2C3 not found',
+  });
+  await co.handle('s1', voiceMsg());
+  assert.deepEqual(deliveries.map(d => d.status), ['completed']);
+  assert.deepEqual(warns, ['Transcript not posted in the chat']);
+  assert.deepEqual(errors, ['Message false_***0002@c.us_3EB0A1B2C3 not found']);
+});
+
+test('while the gateway refuses the messages of a session, a note for its chat alone is not sent to the backend', async () => {
+  for (const [i, text] of [
+    'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)',
+    'Sends are paused after a run of consecutive send failures',
+    'Daily send allowance of 20 reached for a session 3 day(s) old',
+  ].entries()) {
+    let now = NOW;
+    let refusal: string | undefined = text;
+    const session = `paused${i}`;
+    const { co, provider, chatSends, warns } = setup({
+      chatDelivery: 'self',
+      noDelivery: true,
+      now: () => now,
+      chatRefusal: () => refusal,
+    });
+    await co.handle(session, voiceMsg({ id: 'a' }));
+    await co.handle(session, voiceMsg({ id: 'b' }));
+    assert.equal(provider.calls.length, 1, text);
+    assert.deepEqual(warns, ['Transcript not posted in the chat', 'Transcription skipped: chat_paused']);
+    refusal = undefined;
+    await co.handle(`other${i}`, voiceMsg({ id: 'c' }));
+    assert.equal(chatSends.length, 1, 'another session is not affected');
+    now += 5 * 60_000;
+    await co.handle(session, voiceMsg({ id: 'd' }));
+    assert.equal(chatSends.length, 2, 'tried again after a few minutes');
+  }
+});
+
+test('a refusal that is not for the whole session, or a webhook that takes the text too, keeps the notes coming', async () => {
+  const one = 'Daily allowance of 5 new conversation(s) reached for a session 3 day(s) old';
+  const cold = setup({ chatDelivery: 'reply', noDelivery: true, chatRefusal: () => one });
+  for (const id of ['a', 'b']) await cold.co.handle('cold', voiceMsg({ id }));
+  assert.equal(cold.provider.calls.length, 2);
+
+  const quiet = 'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)';
+  const both = setup({ chatDelivery: 'reply', chatRefusal: () => quiet });
+  for (const id of ['a', 'b']) await both.co.handle('both', voiceMsg({ id }));
+  assert.deepEqual(both.deliveries.map(d => d.status), ['completed', 'completed']);
+});
+
+test('without a webhook and without chat delivery nothing is sent to the backend', async () => {
+  const { co, provider, warns } = setup({ noDelivery: true });
+  await co.handle('s1', voiceMsg());
+  assert.equal(provider.calls.length, 0);
+  assert.deepEqual(warns, ['Transcription skipped: no_delivery']);
+});
+
+test('without an own chat to post to, a note for the self note alone is not sent to the backend', async () => {
+  for (const to of ['', '120363000000000001@G.US']) {
+    const { co, provider, chatSends, warns } = setup({ noDelivery: true, chatDelivery: 'self' });
+    await co.handle('s1', voiceMsg({ to }));
+    assert.equal(provider.calls.length, 0);
+    assert.deepEqual(chatSends, []);
+    assert.deepEqual(warns, ['Transcription skipped: no_delivery']);
+
+    const both = setup({ chatDelivery: 'self' });
+    await both.co.handle('s1', voiceMsg({ to }));
+    assert.equal(both.deliveries[0].status, 'completed');
+    assert.deepEqual(both.chatSends, []);
+  }
 });

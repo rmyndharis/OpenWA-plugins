@@ -56,7 +56,10 @@ export function renderText(template: string, ctx: TemplateContext): string {
 export function renderPath(template: string, ctx: TemplateContext): string {
   const rendered = render(template, ctx, (v) => {
     const s = toStr(v);
-    if (s === '.' || s.includes('..')) throw new TemplateError('path segment contains "." or ".." (traversal blocked)');
+    // Two dots climb only alone or beside a separator, which can be encoded; in plain text like `shoes...` they do not.
+    if (s === '.' || (s.includes('..') && (/[/\\%;\0]/.test(s) || !/[^.\s]/.test(s)))) {
+      throw new TemplateError('path segment contains "." or ".." (traversal blocked)');
+    }
     return encodeURIComponent(s);
   });
   const pathOnly = rendered.split('?')[0];
@@ -70,13 +73,15 @@ export function renderPath(template: string, ctx: TemplateContext): string {
   return rendered;
 }
 
-/** Substitute {{...}} into a header value, rejecting CR/LF/NUL so an attacker-controlled field can't inject headers. */
+/**
+ * Substitute {{...}} into a header value, rejecting control characters: CR/LF would let an attacker-controlled field
+ * inject headers, and fetch refuses the others without sending anything. A header character is one byte, so the value
+ * goes out as its UTF-8 bytes; fetch refuses any character above 255.
+ */
 export function renderHeader(template: string, ctx: TemplateContext): string {
-  return render(template, ctx, (v) => {
-    const s = toStr(v);
-    if (/[\r\n\0]/.test(s)) throw new TemplateError('header value contains CR/LF/NUL');
-    return s;
-  });
+  const value = render(template, ctx, toStr);
+  if (/[\x00-\x08\x0a-\x1f\x7f]/.test(value)) throw new TemplateError('header value contains a control character');
+  return Buffer.from(value, 'utf8').toString('latin1');
 }
 
 /** Substitute {{...}} into a JSON body template with JSON-safe string escaping. */

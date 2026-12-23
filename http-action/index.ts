@@ -7,9 +7,11 @@ import { phoneFromJid, isBroadcastJid } from './jid.ts';
 import { matchAction } from './matcher.ts';
 import { renderText, type TemplateContext } from './url-template.ts';
 import { HttpActionClient, HttpResponseBodyError, type FetchLike } from './client.ts';
-import { hasSeen, markSeen, getPostCompletion, savePostCompletion, clearPostCompletion, prune, allowCooldown, type StorageLike, DEDUP_TTL_MS, PRUNE_INTERVAL_MS } from './reliability.ts';
+import { hasSeen, markSeen, getPostCompletion, savePostCompletion, clearPostCompletion, openPosts, prune, allowCooldown, type PostCompletion, type StorageLike, DEDUP_TTL_MS, PRUNE_INTERVAL_MS } from './reliability.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
-import { sendOutcomeUnknown } from './send-outcome.ts';
+import { limitHostCalls, sendWhenFree } from './host-calls.ts';
+import { errorText, sendOutcomeUnknown } from './send-outcome.ts';
+import { typedText } from './typed-text.ts';
 
 const PLUGIN = 'http-action';
 const REPLY_MAX = 4000;
@@ -29,32 +31,20 @@ const PRUNE_TICK_MS = 10 * 60_000;
 // Responder band, first: a command prefix is the most specific trigger any of these plugins has, so a
 // message addressed to it should never also be answered by a keyword bot or a flow.
 const HOOK_PRIORITY = 70;
-// Match OpenWA's per-plugin concurrent net.fetch cap (MAX_INFLIGHT_FETCHES_PER_PLUGIN = 8).
-const MAX_CONCURRENT_FETCHES = 8;
+// The commands run at once: OpenWA lets a plugin have 8 net.fetch and 32 calls of any kind open, and refuses the rest.
+const MAX_AT_ONCE = 8;
+// What a proxy in front of the backend answers when the backend gave it no answer. The write may have happened.
+const NO_ANSWER = [502, 504, 520, 524];
 
-function limitConcurrency<TArgs extends unknown[], TRes>(
-  fn: (...args: TArgs) => Promise<TRes>,
-  max = MAX_CONCURRENT_FETCHES,
-): (...args: TArgs) => Promise<TRes> {
-  let inFlight = 0;
-  const queue: Array<() => void> = [];
-  return async (...args: TArgs): Promise<TRes> => {
-    if (inFlight >= max) {
-      await new Promise<void>((resolve) => queue.push(resolve));
-    }
-    inFlight++;
-    try {
-      return await fn(...args);
-    } finally {
-      inFlight--;
-      queue.shift()?.();
-    }
-  };
-}
-
+/** Whether a failed request certainly never left the gateway. */
 function isPreFlightRejection(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /too many concurrent|may not fetch|is not activated for session|not allowed for session/i.test(msg);
+  return /too many concurrent|may not fetch|is not activated for session|not allowed for session|(?:could not resolve|timed out resolving) host|invalid url|blocked (?:url scheme|internal address)|invalid header name/i.test(msg);
+}
+
+/** A caught error for the log. A request's path and query are cut: they can hold the sender's number or a key. */
+function logText(err: unknown): string {
+  return errorText(err).replace(/(https?:\/\/[^\s/?#]+)[/?#]\S*/gi, '$1/...');
 }
 
 /** Dependencies handleMessage needs, injected so the per-message logic tests without OpenWA. */
@@ -110,6 +100,19 @@ function buildCtx(msg: IncomingMessage, sessionId: string, args: string[], respo
   };
 }
 
+/** Reply to the command, or without the quote when it was deleted meanwhile: OpenWA then refuses before it sends anything. */
+async function answer(
+  conversations: HandleDeps['conversations'], sessionId: string, chatId: string, msgId: string, text: string,
+): Promise<void> {
+  const env = { sessionId, chatId, type: 'text' as const, text };
+  try {
+    await sendWhenFree(() => conversations.send({ ...env, replyTo: msgId }));
+  } catch (e) {
+    if (!/^Message \S+ not found\b/.test((e as Error).message)) throw e;
+    await sendWhenFree(() => conversations.send(env));
+  }
+}
+
 /** Serialize redeliveries through the complete check, request and reply sequence. */
 export async function handleMessage(deps: HandleDeps, sessionId: string, msg: IncomingMessage): Promise<void> {
   return messageLock.run(JSON.stringify([sessionId, msg.id]), () => handleLocked(deps, sessionId, msg));
@@ -120,13 +123,39 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   // In a group `msg.from` is the group JID, not a sender. Skip when author is absent so the group JID
   // never leaks into `{{sender.id}}` or `{{sender.phone}}`.
   if (msg.isGroup && !msg.author) return;
-  const hit = matchAction(deps.cfg.actions, msg.body);
+  const hit = matchAction(deps.cfg.actions, typedText(msg));
   if (!hit) return; // no trigger matched → silent
+
+  const cooldownKey = `${sessionId}:${msg.chatId}`;
+  let takenAt: number | undefined;
+  // Nothing went out, so the slot goes back and the redelivery that retries this message is answered. Only
+  // this message's own slot: a later message may have taken the chat's next window in the meantime.
+  const releaseCooldown = (): void => {
+    if (takenAt !== undefined && deps.cooldown.get(cooldownKey) === takenAt) deps.cooldown.delete(cooldownKey);
+  };
+  // Send, then mark: after a failed send a redelivery retries. A POST gives its record, which then keeps the text: sendOwed
+  // sends what was refused, because a contact who hears nothing sends the command again and the write happens twice.
+  const tell = async (text: string, record?: PostCompletion): Promise<void> => {
+    try {
+      await answer(deps.conversations, sessionId, msg.chatId, msg.id, text);
+    } catch (e) {
+      // A send that may have reached WhatsApp keeps the slot: answering its redelivery could reply twice.
+      const refused = !sendOutcomeUnknown(e);
+      if (refused) releaseCooldown();
+      if (record) {
+        const kept = { ...record, reply: record.reply ?? text, refused };
+        await savePostCompletion(deps.storage, sessionId, msg.id, kept).catch((err) =>
+          deps.logger.error(`${PLUGIN}: an unsent reply could not be stored`, logText(err)),
+        );
+      }
+      throw e;
+    }
+    await markSeen(deps.storage, sessionId, msg.id, deps.now());
+  };
 
   // Dedup CHECK (read-only, fail-closed): drop a redelivery of an already-processed message id.
   const dedupFailed = (e: unknown) =>
-    deps.logger.warn(`${PLUGIN}: dedup read failed, dropping a message unanswered`,
-      { error: e instanceof Error ? e.message : String(e) });
+    deps.logger.warn(`${PLUGIN}: dedup read failed, dropping a message unanswered`, { error: logText(e) });
   if (await hasSeen(deps.storage, sessionId, msg.id, dedupFailed)) return;
   const { action, args } = hit;
   const fingerprint = createHash('sha256').update(JSON.stringify([
@@ -142,13 +171,12 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   if (prior) {
     const reply = prior.fingerprint === fingerprint && prior.chatId === msg.chatId ? prior.reply : undefined;
     if (reply === undefined) deps.logger.warn(`${PLUGIN}: action '${action.id}' has an uncertain or changed request; not repeated`);
-    await deps.conversations.send({ sessionId, chatId: msg.chatId, type: 'text', text: reply ?? UNKNOWN_NOTICE, replyTo: msg.id });
-    await markSeen(deps.storage, sessionId, msg.id, deps.now());
+    await tell(reply ?? UNKNOWN_NOTICE, prior);
     return;
   }
   // Best-effort prune of expired markers (throttled hourly); never blocks the reply.
   void prune(deps.storage, deps.now(), DEDUP_TTL_MS, PRUNE_INTERVAL_MS).catch((e) =>
-    deps.logger.error(`${PLUGIN}: prune failed`, e),
+    deps.logger.error(`${PLUGIN}: prune failed`, logText(e)),
   );
   // A late POST is refused rather than run: a write the contact sent before an outage (and may have given
   // up on, or done another way) would otherwise fire now. A GET only reads and still runs. A missing,
@@ -160,31 +188,15 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   if (hit.action.request.method === 'POST' && ageMs > LATE_AFTER_MS) {
     deps.logger.warn(`${PLUGIN}: action '${hit.action.id}' not run, the command arrived late`,
       { ageSeconds: Math.round(ageMs / 1000) });
-    // Send-then-mark, as for the reply below: a failed notice stays un-marked and a redelivery retries it.
-    await deps.conversations.send({ sessionId, chatId: msg.chatId, type: 'text', text: LATE_NOTICE, replyTo: msg.id });
-    await markSeen(deps.storage, sessionId, msg.id, deps.now());
+    await tell(LATE_NOTICE, { t: deps.now(), fingerprint, chatId: msg.chatId });
     return;
   }
   // Cooldown (fail-open): one reply per chat per window. Checked before the mark so a blocked message
   // consumes nothing and a later message (after the window) still goes through.
   const cooldownMs = Math.max(0, deps.cfg.cooldownSeconds) * 1000;
-  const cooldownKey = `${sessionId}:${msg.chatId}`;
-  const takenAt = deps.now();
-  if (!allowCooldown(deps.cooldown, cooldownKey, takenAt, cooldownMs)) return;
-  // Nothing went out, so the slot goes back and the redelivery that retries this message is answered. Only
-  // this message's own slot: a later message may have taken the chat's next window in the meantime.
-  const releaseCooldown = (): void => {
-    if (deps.cooldown.get(cooldownKey) === takenAt) deps.cooldown.delete(cooldownKey);
-  };
-  const sendReply = async (text: string): Promise<void> => {
-    try {
-      await deps.conversations.send({ sessionId, chatId: msg.chatId, type: 'text', text, replyTo: msg.id });
-    } catch (e) {
-      // A send that may have reached WhatsApp keeps the slot: answering its redelivery could reply twice.
-      if (!sendOutcomeUnknown(e)) releaseCooldown();
-      throw e;
-    }
-  };
+  const now = deps.now();
+  if (!allowCooldown(deps.cooldown, cooldownKey, now, cooldownMs)) return;
+  takenAt = now;
 
   const client = new HttpActionClient(deps.fetch, deps.cfg);
   const ctxWith = (response?: unknown): TemplateContext => buildCtx(msg, sessionId, args, response);
@@ -192,8 +204,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     try {
       return truncate(sanitize(renderText(action.errorTemplate ?? DEFAULT_ERROR, ctxWith()))).trim() || DEFAULT_ERROR;
     } catch (tplErr) {
-      deps.logger.warn(`${PLUGIN}: action '${action.id}' errorTemplate failed to render`,
-        { error: tplErr instanceof Error ? tplErr.message : String(tplErr) });
+      deps.logger.warn(`${PLUGIN}: action '${action.id}' errorTemplate failed to render`, { error: logText(tplErr) });
       return DEFAULT_ERROR;
     }
   };
@@ -203,9 +214,8 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   try {
     prepared = client.buildRequest(action, ctxWith());
   } catch (e) {
-    deps.logger.error(`${PLUGIN}: request failed`, e);
-    await sendReply(renderErrorFallback());
-    await markSeen(deps.storage, sessionId, msg.id, deps.now());
+    deps.logger.error(`${PLUGIN}: request failed`, logText(e));
+    await tell(renderErrorFallback());
     return;
   }
 
@@ -214,7 +224,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     try {
       await savePostCompletion(deps.storage, sessionId, msg.id, intent);
     } catch (e) {
-      deps.logger.error(`${PLUGIN}: POST intent could not be stored; request not sent`, e);
+      deps.logger.error(`${PLUGIN}: POST intent could not be stored; request not sent`, logText(e));
       releaseCooldown();
       return;
     }
@@ -228,21 +238,24 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
   // says "try again later", and a retry repeats the write, so that case gets the confirm-first notice.
   const completedPostFallback = (status: number): string =>
     post && status >= 200 && status < 300 ? UNKNOWN_NOTICE : renderErrorFallback();
+  const unanswered = (status: number): boolean => post && NO_ANSWER.includes(status);
   try {
-    out = await client.runPrepared(prepared);
+    const res = await client.runPrepared(prepared);
+    if (unanswered(res.status)) throw new Error(`HTTP ${res.status}: a proxy got no answer from the backend`);
+    out = res;
   } catch (e) {
-    if (e instanceof HttpResponseBodyError) {
-      deps.logger.error(`${PLUGIN}: request failed`, e);
+    if (e instanceof HttpResponseBodyError && !unanswered(e.status)) {
+      deps.logger.error(`${PLUGIN}: request failed`, logText(e));
       text = completedPostFallback(e.status);
     } else if (post && isPreFlightRejection(e)) {
       // OpenWA rejected the capability call before any network request left the worker.
       // Clear the uncompleted POST intent so it does not poison storage as an uncertain write.
-      deps.logger.error(`${PLUGIN}: request rejected before send`, e);
+      deps.logger.error(`${PLUGIN}: request rejected before send`, logText(e));
       preFlightRejected = true;
       await clearPostCompletion(deps.storage, sessionId, msg.id).catch(() => undefined);
       text = renderErrorFallback();
     } else {
-      deps.logger.error(`${PLUGIN}: ${post ? 'POST outcome is unknown; request will not be repeated' : 'request failed'}`, e);
+      deps.logger.error(`${PLUGIN}: ${post ? 'POST outcome is unknown; request will not be repeated' : 'request failed'}`, logText(e));
       uncertain = post;
       text = post ? UNKNOWN_NOTICE : renderErrorFallback();
     }
@@ -257,7 +270,7 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
         text = renderText(action.errorTemplate ?? DEFAULT_ERROR, ctxWith(out.data));
       }
     } catch (e) {
-      deps.logger.error(`${PLUGIN}: reply template failed`, e);
+      deps.logger.error(`${PLUGIN}: reply template failed`, logText(e));
       text = completedPostFallback(out.status);
     }
   }
@@ -275,14 +288,57 @@ async function handleLocked(deps: HandleDeps, sessionId: string, msg: IncomingMe
     try {
       await savePostCompletion(deps.storage, sessionId, msg.id, { ...intent, reply });
     } catch (e) {
-      deps.logger.error(`${PLUGIN}: POST reply could not be stored; outcome needs operator confirmation`, e);
+      deps.logger.error(`${PLUGIN}: POST reply could not be stored; outcome needs operator confirmation`, logText(e));
       reply = UNKNOWN_NOTICE;
     }
   }
 
-  // A failed send retains the POST reply or uncertain intent for redelivery.
-  await sendReply(reply);
-  await markSeen(deps.storage, sessionId, msg.id, deps.now());
+  await tell(reply, post && !preFlightRejected ? intent : undefined);
+}
+
+// OpenWA's texts for a number or id that WhatsApp does not know.
+const NO_SUCH_CONTACT = /^(?:WhatsApp reports recipient |Recipient |\S+ (?:names no WhatsApp account|is not an id ))/;
+
+/**
+ * Tell the contacts who have had no word about their POST: the saved reply when it was refused (quiet hours, a sending
+ * cap, a lost connection), UNKNOWN_NOTICE when OpenWA stopped while the backend was at work. `down` collects the sessions
+ * found disconnected: they wait for session:ready, because OpenWA stores a failed message for every try there. `told`
+ * remembers the messages answered here, so that a storage that takes no writes cannot repeat a reply every round.
+ */
+async function sendOwed(
+  deps: Pick<HandleDeps, 'conversations' | 'storage' | 'now' | 'logger'>, down: Set<string>, told: Set<string>,
+): Promise<void> {
+  const refusing = new Set(down);
+  for (const { sessionId, msgId } of await openPosts(deps.storage)) {
+    const key = JSON.stringify([sessionId, msgId]);
+    if (refusing.has(sessionId) || told.has(key)) continue;
+    await messageLock.run(key, async () => {
+      const record = await getPostCompletion(deps.storage, sessionId, msgId, deps.now());
+      if (!record) return;
+      // A POST that is still running has no reply yet either, but none runs for five minutes.
+      const cutOff = record.reply === undefined && deps.now() - record.t > LATE_AFTER_MS;
+      if (!record.refused && !cutOff) return;
+      // Marked before the send: a session:ready that comes while it runs takes the mark away for good.
+      down.add(sessionId);
+      let why = '';
+      try {
+        await answer(deps.conversations, sessionId, record.chatId, msgId, record.reply ?? UNKNOWN_NOTICE);
+      } catch (e) {
+        why = e instanceof Error ? e.message : String(e);
+        if (!sendOutcomeUnknown(e) && !NO_SUCH_CONTACT.test(why)) {
+          // These two concern the one message; any other refusal holds for all of the session.
+          if (!/^(?:Message sending|Daily allowance) /.test(why)) refusing.add(sessionId);
+          return;
+        }
+        // It may have arrived, or this contact can get none: not again.
+        deps.logger.error(`${PLUGIN}: a saved reply could not be sent`, logText(e));
+      } finally {
+        if (!why.startsWith('Session is not connected')) down.delete(sessionId);
+      }
+      told.add(key);
+      await markSeen(deps.storage, sessionId, msgId, deps.now());
+    });
+  }
 }
 
 /**
@@ -299,16 +355,33 @@ export default class HttpActionPlugin implements IPlugin {
     // while enabled, not only when the next command arrives.
     const sweep = (): void =>
       void prune(ctx.storage, Date.now(), DEDUP_TTL_MS, PRUNE_INTERVAL_MS).catch((e) =>
-        ctx.logger.error(`${PLUGIN}: prune failed`, e),
+        ctx.logger.error(`${PLUGIN}: prune failed`, logText(e)),
       );
+    const down = new Set<string>();
+    const told = new Set<string>();
+    const round = limitHostCalls(() => sendOwed(
+      { conversations: ctx.conversations, storage: ctx.storage, now: () => Date.now(), logger: ctx.logger }, down, told,
+    ), 1); // one after the other: every session reports ready when OpenWA starts
+    const tellOwed = (): void =>
+      void round().catch((e) => ctx.logger.error(`${PLUGIN}: saved replies could not be read`, logText(e)));
     if (this.pruneTimer) clearInterval(this.pruneTimer);
     sweep();
-    this.pruneTimer = setInterval(sweep, PRUNE_TICK_MS);
+    this.pruneTimer = setInterval(() => {
+      sweep();
+      tellOwed();
+    }, PRUNE_TICK_MS);
     this.pruneTimer.unref?.();
+    ctx.registerHook('session:ready', async (h: HookContext): Promise<HookResult> => {
+      if (h.sessionId) down.delete(h.sessionId);
+      tellOwed();
+      return { continue: true };
+    });
+
     const cooldown = new Map<string, number>(); // per-chat cooldown, lives for the enabled lifetime
-    const limitedFetch = limitConcurrency((url: string, init?: Parameters<PluginContext['net']['fetch']>[1]) =>
-      ctx.net.fetch(url, init),
-    );
+    const limitedFetch = limitHostCalls((url: string, init?: Parameters<PluginContext['net']['fetch']>[1]) =>
+      ctx.net.fetch(url, init), MAX_AT_ONCE);
+    // A reconnect hands over the commands of a whole outage in one go; each takes about ten calls, one at a time.
+    const run = limitHostCalls(handleMessage, MAX_AT_ONCE);
 
     ctx.registerHook('message:received', async (h: HookContext): Promise<HookResult> => {
       const sessionId = h.sessionId;
@@ -316,7 +389,7 @@ export default class HttpActionPlugin implements IPlugin {
       if (!sessionId || !msg) return { continue: true };
       if (h.source !== 'Engine') return { continue: true };
       if (msg.fromMe) return { continue: true };
-      if (typeof msg.body !== 'string' || !msg.body.trim()) return { continue: true };
+      if (!typedText(msg).trim()) return { continue: true };
       if (!msg.chatId || !msg.id) return { continue: true };
       // Since host 0.23.2 a poll arrives with its question as the body and a contact card with its
       // vCard, and from 0.23.5 a Baileys 'order' carries the order note (else its title) and a
@@ -324,11 +397,11 @@ export default class HttpActionPlugin implements IPlugin {
       // someone typed a command. This plugin performs real writes against the operator's backend, so
       // an accidental trigger is the most expensive one in the catalog: a poll titled with a
       // configured prefix would fire a GET or POST and claim the message. 'unknown' stays admitted:
-      // whatsapp-web.js still delivers a tapped business button or list reply there (Baileys sends
-      // them as 'text' from 0.23.6), and that is a legitimate way to invoke an action. A Baileys
-      // whole-catalog share is 'unknown' too, with the catalog title as the body, and cannot be told
-      // apart from a button reply by type.
-      // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video cannot fire an action twice.
+      // older hosts deliver a tapped business button or list reply there ('text' from 0.23.6 on Baileys
+      // and 0.23.7 on whatsapp-web.js), and that is a legitimate way to invoke an action. On Baileys a
+      // whole-catalog share and a calendar event are 'unknown' too, with the title as the body, and
+      // cannot be told apart from a button reply by type.
+      // A copy of the same photo or video in another quality repeats the caption, and would run the action again.
       if (msg.isForwarded || msg.hdCopyOf) return { continue: true };
       if (
         msg.type === 'contact' ||
@@ -361,14 +434,14 @@ export default class HttpActionPlugin implements IPlugin {
       // Decide ownership SYNCHRONOUSLY, before floating the request. The work runs off-dispatch to stay
       // inside the ~5 s hook budget, so the outcome is not knowable here — but whether the message is
       // addressed to this plugin is, and that is what a claim means (see PLUGIN-STANDARD.md).
-      // handleMessage resolves the trigger with this same call (:75), so the claim and the reply can
+      // handleMessage resolves the trigger with this same call, so the claim and the reply can
       // never disagree about which messages belong to this plugin.
-      const mine = matchAction(liveCfg.actions, msg.body) !== null;
+      const mine = matchAction(liveCfg.actions, typedText(msg)) !== null;
       if (!mine) return { continue: true };
 
       // Off-dispatch (§1.2 #2): return synchronously and float handleMessage, so a slow or blocked
       // upstream never stalls the WA hook.
-      void handleMessage(
+      void run(
         {
           cfg: liveCfg,
           fetch: limitedFetch,
@@ -380,7 +453,7 @@ export default class HttpActionPlugin implements IPlugin {
         },
         sessionId,
         msg,
-      ).catch((e) => ctx.logger.error(`${PLUGIN}: handler failed`, e));
+      ).catch((e) => ctx.logger.error(`${PLUGIN}: handler failed`, logText(e)));
       return { continue: !mine };
     }, HOOK_PRIORITY);
 

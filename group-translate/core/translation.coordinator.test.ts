@@ -1,7 +1,17 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { TranslationCoordinator, CoordinatorOptions, isUrlOrEmojiOnly } from './translation.coordinator';
-import { ChatGateway, ConfigStore, GroupState, InboundMessage, Translator, TranslationLogger } from './ports';
+import { formatCombinedReply } from './reply.formatter';
+import {
+  ChatGateway,
+  ConfigStore,
+  DetectResult,
+  GroupState,
+  InboundMessage,
+  ParticipantState,
+  Translator,
+  TranslationLogger,
+} from './ports';
 
 // The shipped defaults, so every test below runs against what an operator actually gets.
 const OPTS: CoordinatorOptions = {
@@ -56,18 +66,20 @@ function makeDeps(state: GroupState) {
   };
   const resolveCanonicalWidCalls: unknown[][] = [];
   // Default: the host resolves nothing, which is the pre-existing behaviour every older test asserts.
-  let resolveCanonicalWidImpl: () => Promise<string | null> = async () => null;
+  let resolveCanonicalWidImpl: (wid: string) => Promise<string | null> = async () => null;
   const resolveCanonicalWid = async (_sessionId: string, _wid: string): Promise<string | null> => {
     resolveCanonicalWidCalls.push([_sessionId, _wid]);
-    return resolveCanonicalWidImpl();
+    return resolveCanonicalWidImpl(_wid);
   };
+  let members: string[] | null = null; // the group cannot be read
+  const getGroupMembers = async (): Promise<string[] | null> => members;
 
   // translator spies
   const detectCalls: unknown[][] = [];
   const translateCalls: unknown[][] = [];
   const languagesCalls: unknown[][] = [];
   const isHealthyCalls: unknown[][] = [];
-  let detectImpl: (text: string) => Promise<{ lang: string; confidence: number }> = async () => ({ lang: 'en', confidence: 0.99 });
+  let detectImpl: (text: string) => Promise<DetectResult> = async () => ({ lang: 'en', confidence: 0.99 });
   let translateImpl: (text: string, source: string, target: string) => Promise<string> = async () => '';
   let languagesResult: string[] = ['en', 'es', 'fr'];
   let isHealthyResult = true;
@@ -83,7 +95,7 @@ function makeDeps(state: GroupState) {
     languagesCalls.push([]);
     return languagesResult;
   };
-  const isHealthy = (): boolean => {
+  const isHealthy = async (): Promise<boolean> => {
     isHealthyCalls.push([]);
     return isHealthyResult;
   };
@@ -97,7 +109,7 @@ function makeDeps(state: GroupState) {
   const warn = (message: string, meta?: Record<string, unknown>) => { warnCalls.push([message, meta]); };
 
   const store: ConfigStore = { load, save };
-  const gateway: ChatGateway = { sendText, sendCombinedReply, getGroupAdmins, resolveCanonicalWid };
+  const gateway: ChatGateway = { sendText, sendCombinedReply, getGroupAdmins, getGroupMembers, resolveCanonicalWid };
   const translator: Translator = { detect, translate, languages, isHealthy };
   const logger: TranslationLogger = { debug, info, warn };
 
@@ -115,10 +127,12 @@ function makeDeps(state: GroupState) {
       calls: resolveCanonicalWidCalls,
       mockResolvedValue: (v: string | null) => { resolveCanonicalWidImpl = async () => v; },
       mockRejectedValue: (e: unknown) => { resolveCanonicalWidImpl = () => Promise.reject(e); },
+      mockImplementation: (fn: (wid: string) => Promise<string | null>) => { resolveCanonicalWidImpl = fn; },
     },
+    getGroupMembers: { mockResolvedValue: (v: string[] | null) => { members = v; } },
     detect: {
       calls: detectCalls,
-      mockResolvedValue: (v: { lang: string; confidence: number }) => { detectImpl = async () => v; },
+      mockResolvedValue: (v: DetectResult) => { detectImpl = async () => v; },
       mockRejectedValue: (e: unknown) => { detectImpl = () => Promise.reject(e); },
     },
     translate: {
@@ -639,11 +653,12 @@ describe('TranslationCoordinator', () => {
       sendText: async (_s: string, _c: string, text: string) => { await Promise.resolve(); sends.push(text); },
       sendCombinedReply: async () => {},
       getGroupAdmins: async () => [],
+      getGroupMembers: async () => null,
       resolveCanonicalWid: async () => null,
     };
     const translator: Translator = {
       detect: async () => ({ lang: 'en', confidence: 1 }), translate: async () => '',
-      languages: async () => ['en'], isHealthy: () => true,
+      languages: async () => ['en'], isHealthy: async () => true,
     };
     // Opted in deliberately: the announcement is this test's observable for the per-chat lock, and
     // it is the one send that a load/save race could duplicate.
@@ -673,10 +688,14 @@ test('the skip filter stays linear on adversarial input', () => {
 });
 
 test('the skip filter still recognises what it is meant to skip', () => {
-  for (const skippable of ['https://example.com', 'http://a.co https://b.co', '👍', '👍 🎉', '   ', 'https://a.co 👍']) {
+  const flagOfEngland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+  for (const skippable of [
+    'https://example.com', 'http://a.co https://b.co', '👍', '👍 🎉', '   ', 'https://a.co 👍',
+    '🇮🇩', '🇮🇩🇲🇾 👍🏽', '1️⃣', '1️⃣2️⃣ #️⃣', flagOfEngland,
+  ]) {
     assert.equal(isUrlOrEmojiOnly(skippable), true, `should skip: ${JSON.stringify(skippable)}`);
   }
-  for (const translatable of ['hello', 'https://a.co and text', 'lihat https://a.co ya', '1', 'halo 👍']) {
+  for (const translatable of ['hello', 'https://a.co and text', 'lihat https://a.co ya', '1', '2024 #1', 'halo 👍', 'halo 🇮🇩']) {
     assert.equal(isUrlOrEmojiOnly(translatable), false, `should translate: ${JSON.stringify(translatable)}`);
   }
 });
@@ -980,10 +999,10 @@ test('caps concurrent translate calls per message while preserving target order'
   }
 });
 
-test('announceInGroups persists announced before sending and rolls back only when sendText fails', async () => {
+test('announceInGroups persists announced before sending, and posts again only what surely was not sent', async () => {
   let persisted = freshState();
   let failSave = true;
-  let failSend = false;
+  let failSend: string | null = null;
   const sends: string[] = [];
   const store: ConfigStore = {
     load: async () => JSON.parse(JSON.stringify(persisted)) as GroupState,
@@ -994,7 +1013,7 @@ test('announceInGroups persists announced before sending and rolls back only whe
   };
   const { gateway, translator } = makeDeps(persisted);
   gateway.sendText = async (_s, _c, text) => {
-    if (failSend) throw new Error('send failed');
+    if (failSend) throw new Error(failSend);
     sends.push(text);
   };
 
@@ -1003,14 +1022,53 @@ test('announceInGroups persists announced before sending and rolls back only whe
   assert.equal(sends.length, 0, 'must not spam an unpersisted announcement when storage save fails');
 
   failSave = false;
-  failSend = true;
-  await assert.rejects(() => c.handleMessage('s', msg()), /send failed/);
-  assert.equal(persisted.announced, false, 'rolls back announced when sendText fails');
+  failSend = 'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)';
+  await c.handleMessage('s', msg());
+  assert.equal(persisted.announced, false, 'a refused introduction is still owed');
 
-  failSend = false;
+  failSend = null;
   await c.handleMessage('s', msg());
   assert.equal(sends.length, 1);
   assert.equal(persisted.announced, true);
+
+  // The host cannot tell whether this one went out, so posting it again could repeat it.
+  persisted = freshState();
+  failSend = "capability 'messages.sendText' timed out after 30000ms";
+  await c.handleMessage('s', msg());
+  failSend = null;
+  await c.handleMessage('s', msg());
+  assert.equal(sends.length, 1);
+  assert.equal(persisted.announced, true);
+});
+
+test('a refused introduction does not cost the group the command that drew it', async () => {
+  const state = freshState();
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.getGroupAdmins.mockResolvedValue(['111@c.us']);
+  gateway.sendText = () => Promise.reject(new Error('Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)'));
+  const c = new TranslationCoordinator(translator, store, gateway, { ...OPTS, announceInGroups: true });
+
+  // The answer of the command is refused as well; what it changed is stored.
+  await assert.rejects(c.handleMessage('s', msg({ body: '/tr on' })), /quiet hours/);
+  assert.equal(state.active, true);
+});
+
+test('a /tr help that draws the introduction is answered by it', async () => {
+  const { store, gateway, translator, mocks } = makeDeps(freshState());
+  const c = new TranslationCoordinator(translator, store, gateway, { ...OPTS, announceInGroups: true });
+  await c.handleMessage('s', msg({ body: '/tr help' }));
+  assert.equal(mocks.sendText.calls.length, 1);
+});
+
+test('a /tr help whose answer was refused is answered when it is asked again', async () => {
+  const { store, gateway, translator, mocks } = makeDeps(freshState({ announced: true }));
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  const { sendText } = gateway;
+  gateway.sendText = () => Promise.reject(new Error('Session is not connected.'));
+  await assert.rejects(c.handleMessage('s', msg({ body: '/tr help' })));
+  gateway.sendText = sendText;
+  await c.handleMessage('s', msg({ body: '/tr help' }));
+  assert.equal(mocks.sendText.calls.length, 1);
 });
 
 test('non-numeric target returns help error instead of addressing phantom @c.us jid', async () => {
@@ -1021,7 +1079,7 @@ test('non-numeric target returns help error instead of addressing phantom @c.us 
   };
   let state = { sessionId: 's', chatId: 'g@g.us', active: true, participants: {}, delegatedControllers: [], announced: true };
   const store = { load: async () => state, save: async (next: typeof state) => { state = next; } };
-  const translator = { detect: async () => ({ lang: 'en', confidence: 1 }), translate: async (t: string) => t, languages: async () => ['en', 'id'], isHealthy: () => true };
+  const translator = { detect: async () => ({ lang: 'en', confidence: 1 }), translate: async (t: string) => t, languages: async () => ['en', 'id'], isHealthy: async () => true };
   const c = new TranslationCoordinator(translator, store as never, gateway as never, OPTS);
   await c.handleMessage('s', msg({ body: '/tr setlang en invalid', author: 'admin@c.us', isGroup: true }));
   assert.equal(sends.length, 1);
@@ -1044,7 +1102,7 @@ test('a delegated @lid controller promoted to admin (listed as @c.us) can run /t
     announced: true,
   };
   const store = { load: async () => state, save: async (next: typeof state) => { state = next; } };
-  const translator = { detect: async () => ({ lang: 'en', confidence: 1 }), translate: async (t: string) => t, languages: async () => ['en', 'id'], isHealthy: () => true };
+  const translator = { detect: async () => ({ lang: 'en', confidence: 1 }), translate: async (t: string) => t, languages: async () => ['en', 'id'], isHealthy: async () => true };
   const c = new TranslationCoordinator(translator, store as never, gateway as never, OPTS);
 
   await c.handleMessage('s', msg({ body: '/tr grant @user', author: '999@lid', mentionedIds: ['888@lid'], isGroup: true }));
@@ -1054,4 +1112,627 @@ test('a delegated @lid controller promoted to admin (listed as @c.us) can run /t
   await c.handleMessage('s', msg({ body: '/tr revoke 628222', author: '999@lid', isGroup: true }));
   assert.equal(state.delegatedControllers.includes('888@lid'), false);
   assert.equal(sends.length, 2);
+});
+
+// The two forms of one member's id, as the host gives them: WhatsApp's `@lid` and the phone number behind it.
+const BUDI_LID = '777000000000002@lid';
+const BUDI = '62811000002@c.us';
+const ADMIN = '111@c.us';
+const pairs = (known: Record<string, string>) => async (wid: string) => known[wid] ?? null;
+const member = (over: Partial<ParticipantState> = {}): ParticipantState => ({
+  lang: 'es', source: 'learned', enabled: true, samples: 3, updatedAt: '2026-01-01T00:00:00.000Z',
+  seenAt: '2026-01-01T00:00:00.000Z', ...over,
+});
+const lastText = (mocks: ReturnType<typeof makeDeps>['mocks']) => String(mocks.sendText.calls.at(-1)?.[2]);
+
+test('two members with the same display name are two participants', async () => {
+  for (const [spanish, indonesian] of [['111@c.us', '222@c.us'], ['111@lid', '222@lid']]) {
+    const state = freshState({ active: true, announced: true, participants: { [spanish]: member({ pushName: 'Ana' }) } });
+    const { store, gateway, translator, mocks } = makeDeps(state);
+    mocks.detect.mockResolvedValue({ lang: 'id', confidence: 90 });
+    mocks.translate.mockImplementation(async (t, s, tgt) => `[${s}->${tgt}] ${t}`);
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+    for (const body of ['selamat pagi', 'terima kasih']) {
+      await c.handleMessage('s', msg({ author: indonesian, pushName: 'Ana', body }));
+    }
+
+    assert.equal(state.participants[spanish].lang, 'es', 'her language is not relearned from the other Ana');
+    assert.equal(state.participants[indonesian]?.lang, 'id');
+    assert.match(String(mocks.sendCombinedReply.calls.at(-1)?.[3]), /\[id->es] terima kasih/);
+  }
+});
+
+test('a member ignored by phone number is not translated when their messages carry the @lid, and the other way round', async () => {
+  for (const [stored, author, body, mentionedIds] of [
+    [BUDI_LID, BUDI_LID, '/tr ignore 62811000002', []],
+    [BUDI_LID, BUDI, '/tr ignore @budi', [BUDI_LID]],
+    [BUDI, BUDI_LID, '/tr ignore @budi', [BUDI_LID]],
+  ] as Array<[string, string, string, string[]]>) {
+    const state = freshState({
+      active: true,
+      announced: true,
+      participants: { [ADMIN]: member({ lang: 'en' }), [stored]: member() },
+    });
+    const { store, gateway, translator, mocks } = makeDeps(state);
+    mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+    mocks.getGroupMembers.mockResolvedValue([ADMIN, BUDI]);
+    mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+    mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+    mocks.translate.mockResolvedValue('hello');
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+    await c.handleMessage('s', msg({ author: ADMIN, body, mentionedIds }));
+    await c.handleMessage('s', msg({ author, body: 'hola amigo' }));
+
+    assert.equal(mocks.sendCombinedReply.calls.length, 0, `${body}, stored ${stored}, author ${author}`);
+    assert.equal(Object.keys(state.participants).length, 2, 'one entry for one person');
+
+    await c.handleMessage('s', msg({ author: ADMIN, body: body.replace('ignore', 'unignore'), mentionedIds }));
+    await c.handleMessage('s', msg({ author, body: 'hola amigo' }));
+    assert.equal(mocks.sendCombinedReply.calls.length, 1, 'and included again by the same command');
+  }
+});
+
+test('a number nobody in the group has is refused instead of stored', async () => {
+  const state = freshState({ announced: true });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  mocks.getGroupMembers.mockResolvedValue([ADMIN, BUDI_LID]);
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  for (const command of ['setlang en', 'auto', 'ignore', 'unignore', 'grant']) {
+    await c.handleMessage('s', msg({ author: ADMIN, body: `/tr ${command} 62811000002` }));
+    assert.match(lastText(mocks), /can't find that number in this group/, command);
+  }
+  assert.deepEqual(state.participants, {});
+  assert.deepEqual(state.delegatedControllers, []);
+
+  // Once the host knows whose number it is, the same command reaches the member, under the id they write with.
+  mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr setlang es 62811000002' }));
+  assert.equal(state.participants[BUDI_LID]?.lang, 'es');
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr grant 62811000002' }));
+  assert.deepEqual(state.delegatedControllers, [BUDI_LID]);
+
+  // A group the host cannot read gives no reason to refuse.
+  mocks.getGroupMembers.mockResolvedValue(null);
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr ignore 62811000003' }));
+  assert.equal(state.participants['62811000003@c.us']?.enabled, false);
+});
+
+test('two stored entries of one person become one, and what an admin chose wins', async () => {
+  // What `/tr setlang`, `/tr auto` and `/tr ignore` with a number left beside the entry the messages use.
+  const cases: Array<[ParticipantState, ParticipantState, Partial<ParticipantState>]> = [
+    [member({ source: 'pinned', lang: 'id' }), member({ pushName: 'Budi' }), { source: 'pinned', lang: 'id', enabled: true }],
+    [member({ lang: null, samples: 0 }), member({ pushName: 'Budi' }), { source: 'learned', lang: 'es', enabled: true }],
+    [member({ lang: null, samples: 0, enabled: false }), member({ pushName: 'Budi' }), { lang: 'es', enabled: false }],
+  ];
+  for (const [byNumber, byMessages, expected] of cases) {
+    const state = freshState({
+      active: true,
+      announced: true,
+      participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: byNumber, [BUDI_LID]: byMessages },
+    });
+    const { store, gateway, translator, saved, mocks } = makeDeps(state);
+    mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+    mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+    mocks.translate.mockResolvedValue('hello');
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+    await c.handleMessage('s', msg({ author: BUDI_LID, pushName: 'Budi', body: 'hola amigo' }));
+
+    const stored = saved.at(-1)!.participants;
+    assert.deepEqual(Object.keys(stored), [ADMIN, BUDI_LID]);
+    const { lang, source, enabled, pushName } = stored[BUDI_LID];
+    assert.deepEqual({ lang, source, enabled, pushName }, { source: 'learned', ...expected, pushName: 'Budi' });
+    assert.equal(mocks.sendCombinedReply.calls.length, expected.enabled ? 1 : 0);
+  }
+});
+
+test('an ignored member whose id arrives in the other form is known by name while the host cannot relate the two', async () => {
+  const run = async (stored: string, author: string) => {
+    const state = freshState({
+      active: true,
+      announced: true,
+      participants: { [ADMIN]: member({ lang: 'en' }), [stored]: member({ enabled: false, pushName: 'Budi' }) },
+    });
+    const { store, gateway, translator, mocks } = makeDeps(state);
+    mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+    mocks.translate.mockResolvedValue('hello');
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+    await c.handleMessage('s', msg({ author, pushName: 'Budi', body: 'hola amigo' }));
+    return mocks.sendCombinedReply.calls.length;
+  };
+  assert.equal(await run(BUDI, BUDI_LID), 0);
+  assert.equal(await run(BUDI_LID, BUDI), 0);
+  assert.equal(await run('777000000000009@lid', BUDI_LID), 1, 'two ids of one kind are two people');
+});
+
+test('/tr revoke says so when the person holds no control, and removes them once the host can relate the ids', async () => {
+  const state = freshState({ announced: true, delegatedControllers: [BUDI_LID] });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr revoke 62811000002' }));
+  assert.match(lastText(mocks), /holds no control here/);
+  assert.deepEqual(state.delegatedControllers, [BUDI_LID]);
+
+  mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr revoke 62811000002' }));
+  assert.match(lastText(mocks), /Revoked control/, 'the earlier unanswered lookup is not held against it');
+  assert.deepEqual(state.delegatedControllers, []);
+});
+
+test('an id the host could not relate is asked about again after a minute, and at once by a command', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const state = freshState({
+    active: true,
+    announced: true,
+    participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ enabled: false }) },
+  });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.detect.mockResolvedValue({ lang: 'en', confidence: 90 });
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  const asked = () => mocks.resolveCanonicalWid.calls.length;
+
+  await c.handleMessage('s', msg({ author: '777000000000005@lid', body: 'hello there' }));
+  await c.handleMessage('s', msg({ author: '777000000000005@lid', body: 'hello again' }));
+  assert.equal(asked(), 1);
+
+  t.mock.timers.tick(60_000);
+  await c.handleMessage('s', msg({ author: '777000000000005@lid', body: 'hello once more' }));
+  assert.equal(asked(), 2);
+
+  mocks.getGroupAdmins.mockResolvedValue(['62811000005@c.us']);
+  mocks.resolveCanonicalWid.mockImplementation(pairs({ '777000000000005@lid': '62811000005@c.us' }));
+  await c.handleMessage('s', msg({ author: '777000000000005@lid', body: '/tr off' }));
+  assert.equal(state.active, false);
+});
+
+test('nothing of an ignored member goes out while the host does not answer whose id it is', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  for (const budi of [undefined, member({ lang: 'es' })]) { // with an entry of the id they write under, or without
+    const state = freshState({
+      active: true,
+      announced: true,
+      participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ enabled: false }), ...(budi && { [BUDI_LID]: budi }) },
+    });
+    const { store, gateway, translator, mocks } = makeDeps(state);
+    mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+    const write = () => c.handleMessage('s', msg({ author: BUDI_LID, body: 'buenos dias' }));
+
+    mocks.resolveCanonicalWid.mockRejectedValue(new Error('WhatsApp Web did not answer the read of contact in time'));
+    await write();
+    await write();
+    assert.equal(mocks.resolveCanonicalWid.calls.length, 1, 'asked once in five seconds, however many members there are');
+    mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+    t.mock.timers.tick(5_000);
+    await write();
+    assert.equal(mocks.detect.calls.length, 0);
+    assert.equal(state.participants[BUDI_LID].enabled, false, 'the two entries are one now');
+  }
+});
+
+test('a lookup without an answer does not hold up a group where nobody is ignored', async () => {
+  const state = freshState({
+    active: true,
+    announced: true,
+    participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ lang: 'es' }) },
+  });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+  mocks.translate.mockResolvedValue('good morning');
+  mocks.resolveCanonicalWid.mockRejectedValue(new Error('timed out'));
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  await c.handleMessage('s', msg({ author: BUDI_LID, body: 'buenos dias' }));
+  assert.equal(mocks.sendCombinedReply.calls.length, 1);
+});
+
+/** A store that keeps copies, as the host's storage does. */
+function copyingStore(state: GroupState) {
+  let stored = structuredClone(state);
+  const store: ConfigStore = {
+    load: async () => structuredClone(stored),
+    save: async (next) => { stored = structuredClone(next); },
+  };
+  return { store, stored: () => stored };
+}
+const mixedGroup = () =>
+  freshState({ active: true, announced: true, participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member() } });
+/** Everything that does not wait for the backend is done after a turn of the loop. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test('a reply the host refuses costs only the reply: what the message taught is kept', async () => {
+  const { gateway, translator, mocks } = makeDeps(mixedGroup());
+  const { store, stored } = copyingStore(mixedGroup());
+  mocks.detect.mockResolvedValue({ lang: 'fr', confidence: 90 });
+  mocks.translate.mockResolvedValue('hello');
+  gateway.sendCombinedReply = () =>
+    Promise.reject(new Error('Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)'));
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  await assert.rejects(c.handleMessage('s', msg({ author: '333@c.us', body: 'bonjour' })), /quiet hours/);
+  assert.equal(stored().participants['333@c.us']?.lang, 'fr');
+});
+
+test('a state that cannot be saved does not cost the group the translation', async () => {
+  const { store, gateway, translator, logger, mocks } = makeDeps(mixedGroup());
+  mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+  mocks.translate.mockResolvedValue('hello');
+  store.save = () => Promise.reject(new Error('Plugin storage quota exceeded'));
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS, logger);
+  await c.handleMessage('s', msg({ author: BUDI, body: 'hola amigo' }));
+  assert.equal(mocks.sendCombinedReply.calls.length, 1);
+  assert.ok(mocks.warn.calls.some((w) => (w[1] as { action?: string }).action === 'translation_state_save_failed'));
+});
+
+test('/tr off is run at once while translations wait for a slow backend, and ends them', async () => {
+  const { gateway, translator, mocks } = makeDeps(mixedGroup());
+  const { store, stored } = copyingStore(mixedGroup());
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  mocks.translate.mockResolvedValue('hello');
+  let answer!: (v: { lang: string; confidence: number }) => void;
+  translator.detect = (text) => {
+    mocks.detect.calls.push([text]);
+    return new Promise((resolve) => { answer = resolve; });
+  };
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  const waiting = ['uno dos', 'tres cuatro', 'cinco seis'].map((body) => c.handleMessage('s', msg({ author: BUDI, body })));
+  await settle();
+  void c.handleMessage('s', msg({ author: ADMIN, body: '/tr off' }));
+  await settle();
+  assert.equal(stored().active, false);
+  assert.match(lastText(mocks), /deactivated/);
+
+  answer({ lang: 'es', confidence: 90 });
+  await Promise.all(waiting);
+  assert.equal(mocks.detect.calls.length, 1, 'the waiting ones never reach the backend');
+  assert.equal(mocks.sendCombinedReply.calls.length, 0);
+});
+
+test('a command that runs while a message is at the backend is not undone by that message', async () => {
+  for (const step of ['detect', 'translate'] as const) {
+    const { gateway, translator, mocks } = makeDeps(mixedGroup());
+    const { store, stored } = copyingStore(mixedGroup());
+    mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+    mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+    mocks.translate.mockResolvedValue('hello');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const call = translator[step] as (...args: string[]) => Promise<never>;
+    (translator as unknown as Record<string, unknown>)[step] = async (...args: string[]) => {
+      await held;
+      return call(...args);
+    };
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+    const message = c.handleMessage('s', msg({ author: BUDI, body: 'hola amigo' }));
+    await settle();
+    const command = c.handleMessage('s', msg({ author: ADMIN, body: '/tr ignore @budi', mentionedIds: [BUDI] }));
+    await settle();
+    release();
+    await Promise.all([message, command]);
+
+    assert.equal(stored().participants[BUDI].enabled, false, step);
+    assert.equal(mocks.sendCombinedReply.calls.length, 0, step);
+  }
+});
+
+test('a translation that has waited more than a minute is dropped, with one warning for each burst', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { store, gateway, translator, logger, mocks } = makeDeps(mixedGroup());
+  mocks.translate.mockImplementation(async (text) => text);
+  translator.detect = async () => {
+    t.mock.timers.tick(35_000); // a slow backend, inside its own timeout
+    return { lang: 'es', confidence: 90 };
+  };
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS, logger);
+  const burst = (...bodies: string[]) => Promise.all(bodies.map((body) => c.handleMessage('s', msg({ author: BUDI, body }))));
+  const posted = () => mocks.sendCombinedReply.calls.splice(0).map((call) => String(call[3]).replace(/^.*: /, ''));
+  const warnings = () =>
+    mocks.warn.calls.filter((w) => (w[1] as { action?: string }).action === 'translation_dropped_waiting').length;
+
+  await burst('uno', 'dos', 'tres', 'cuatro', 'cinco');
+  assert.deepEqual(posted(), ['uno', 'dos']);
+  assert.equal(warnings(), 1);
+
+  await burst('seis', 'siete', 'ocho');
+  assert.deepEqual(posted(), ['seis', 'siete']);
+  assert.equal(warnings(), 2);
+});
+
+test('a slow backend holds a few messages at a time, whichever group they come from', async () => {
+  const { gateway, translator, mocks } = makeDeps(mixedGroup());
+  const { store } = copyingStore(mixedGroup());
+  const release: Array<() => void> = [];
+  translator.detect = () => new Promise((resolve) => release.push(() => resolve({ lang: 'es', confidence: 90 })));
+  mocks.translate.mockResolvedValue('hello');
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  const all = Array.from({ length: 9 }, (_, i) =>
+    c.handleMessage('s', msg({ chatId: `g${i}@g.us`, author: BUDI, body: 'hola amigo' })),
+  );
+  await settle();
+  assert.equal(release.length, 6);
+  while (release.length > 0) {
+    release.splice(0).forEach((go) => go());
+    await settle();
+  }
+  await Promise.all(all);
+  assert.equal(mocks.sendCombinedReply.calls.length, 9);
+});
+
+// LibreTranslate answers `en` with a confidence of 0 for a text it recognises no language in.
+test('a message without a recognisable language is neither translated nor learned from', async () => {
+  const state = mixedGroup();
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.translate.mockResolvedValue('hello');
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  mocks.detect.mockResolvedValue({ lang: 'en', confidence: 0 });
+  for (const body of ['10:30', '???']) await c.handleMessage('s', msg({ author: BUDI, body }));
+  assert.equal(mocks.sendCombinedReply.calls.length, 0);
+  assert.equal(state.participants[BUDI].lang, 'es');
+
+  // A compatible backend may send no confidence at all; that is not a 0.
+  mocks.detect.mockResolvedValue({ lang: 'es' });
+  await c.handleMessage('s', msg({ author: BUDI, body: 'hola amigo' }));
+  assert.equal(mocks.sendCombinedReply.calls.length, 1);
+});
+
+test('/tr setlang takes a listed language in any case, or by the code LibreTranslate used before', async () => {
+  const state = freshState({ announced: true });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  mocks.languages.mockResolvedValue(['en', 'pt', 'pt-BR', 'zh-Hans', 'zh-Hant']);
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  for (const [typed, stored] of [
+    ['zh-Hans', 'zh-Hans'], ['ZH-HANT', 'zh-Hant'], ['zh', 'zh-Hans'], ['zt', 'zh-Hant'],
+    ['pt-br', 'pt-BR'], ['pb', 'pt-BR'], ['pt', 'pt'],
+  ]) {
+    await c.handleMessage('s', msg({ author: ADMIN, body: `/tr setlang ${typed}` }));
+    assert.equal(state.participants[ADMIN].lang, stored, typed);
+  }
+  await c.handleMessage('s', msg({ author: ADMIN, body: '/tr setlang zh-xx' }));
+  assert.match(lastText(mocks), /Unsupported language "zh-xx"/);
+  assert.equal(state.participants[ADMIN].lang, 'pt');
+});
+
+test('two spellings of one language make one translation, and none for a member who speaks it', async () => {
+  const participants = {
+    [ADMIN]: member({ lang: 'en' }),
+    '222@c.us': member({ lang: 'zh', source: 'pinned' }), // stored by a version that wrote the code as typed
+    '333@c.us': member({ lang: 'zh-Hans' }),
+  };
+  const { store, gateway, translator, mocks } = makeDeps(freshState({ active: true, announced: true, participants }));
+  mocks.translate.mockResolvedValue('translated');
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+
+  mocks.detect.mockResolvedValue({ lang: 'en', confidence: 90 });
+  await c.handleMessage('s', msg({ author: ADMIN, body: 'hello there' }));
+  assert.equal(mocks.translate.calls.length, 1);
+
+  mocks.translate.calls.length = 0;
+  mocks.detect.mockResolvedValue({ lang: 'zh-Hans', confidence: 90 });
+  await c.handleMessage('s', msg({ author: '222@c.us', body: '你好朋友' }));
+  assert.deepEqual(mocks.translate.calls.map((call) => call[2]), ['en']);
+});
+
+test('a combined reply posted by this plugin on another number is not translated again', async () => {
+  const languages = ['en', 'es', 'de', 'id', 'pt-BR', 'zh', 'zh-Hans', 'fil'];
+  for (const lang of languages) {
+    const state = freshState({
+      active: true,
+      announced: true,
+      participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ lang }) },
+    });
+    const { store, gateway, translator, mocks } = makeDeps(state);
+    mocks.detect.mockResolvedValue({ lang, confidence: 90 });
+    mocks.translate.mockResolvedValue('translated');
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+    const body = formatCombinedReply([{ lang, text: 'something said' }, { lang: 'fr', text: 'quelque chose' }]);
+    await c.handleMessage('s', msg({ author: '999@c.us', body, quotes: true }));
+    assert.equal(mocks.detect.calls.length, 0, body);
+    assert.equal(state.participants['999@c.us'], undefined, body);
+  }
+});
+
+test('a message that only looks like a combined reply is still translated', async () => {
+  const state = freshState({
+    active: true,
+    announced: true,
+    participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ lang: 'id' }) },
+  });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.detect.mockResolvedValue({ lang: 'id', confidence: 90 });
+  mocks.translate.mockResolvedValue('translated');
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  for (const over of [
+    { body: 'ID: kartu saya hilang' }, // no quote
+    { body: 'OK: besok jam tujuh', quotes: true }, // no language of the group
+    { body: 'EN: kata gurunya', quotes: true }, // the plugin writes this one with its flag
+  ]) {
+    mocks.sendCombinedReply.calls.length = 0;
+    await c.handleMessage('s', msg({ author: BUDI, ...over }));
+    assert.equal(mocks.sendCombinedReply.calls.length, 1, over.body);
+  }
+});
+
+test('an answer to a command, posted by this plugin on another number, is neither translated nor learned from', async () => {
+  const { store, gateway, translator, mocks } = makeDeps(
+    freshState({ announced: true, participants: { [ADMIN]: member({ lang: 'en' }), [BUDI]: member({ pushName: 'Budi' }) } }),
+  );
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  mocks.getGroupMembers.mockResolvedValue([ADMIN, BUDI]);
+  const asked = new TranslationCoordinator(translator, store, gateway, { ...OPTS, denyReply: true });
+  const ask = (author: string, commands: string[], mentionedIds: string[] = []) =>
+    commands.reduce(
+      (before, body) => before.then(() => asked.handleMessage('s', msg({ author, body, mentionedIds })).then(() => {})),
+      Promise.resolve(),
+    );
+  await ask(ADMIN, ['/tr help', '/tr status', '/tr on', '/tr off', '/tr setlang es', '/tr setlang xx', '/tr setlang es @x']);
+  await ask(ADMIN, ['/tr auto', '/tr ignore 999', '/tr ignore @x', '/tr ignore me', '/tr unignore me']);
+  await ask(ADMIN, ['/tr grant @budi', '/tr status', '/tr revoke @budi', '/tr revoke @budi'], [BUDI]);
+  await ask('999@c.us', ['/tr on', '/tr grant me']);
+  const answers = mocks.sendText.calls.map(call => String(call[2]));
+  assert.equal(answers.length, 18);
+  // As versions before 1.3.29 wrote them.
+  answers.push('✅ Set 62811000002@c.us to es.', '✅ 777000000000002@lid set to auto-detect.', '✅ Ignoring 62811000002@c.us.');
+
+  const state = freshState({ active: true, announced: true, participants: { [BUDI]: member({ lang: 'id' }) } });
+  const other = makeDeps(state);
+  other.mocks.translate.mockResolvedValue('translated');
+  const c = new TranslationCoordinator(other.translator, other.store, other.gateway, OPTS);
+  for (const body of answers) {
+    await c.handleMessage('s', msg({ author: '999@c.us', body }));
+    assert.equal(other.mocks.detect.calls.length, 0, body);
+    assert.deepEqual(Object.keys(state.participants), [BUDI], body);
+  }
+  // What people write with the same beginning is translated.
+  for (const body of [
+    '✅ sudah selesai.',
+    '✅ Set the table.',
+    '✅ Including breakfast.',
+    '⛔ Only group admins can post here.',
+    "⚠️ I can't find that number, send it again",
+    'Translation: see the next page',
+    'Usage: one a day',
+  ]) {
+    other.mocks.sendCombinedReply.calls.length = 0;
+    await c.handleMessage('s', msg({ author: '999@c.us', body }));
+    assert.equal(other.mocks.sendCombinedReply.calls.length, 1, body);
+  }
+});
+
+test('two numbers that cannot read what a message quotes stop after one round', async () => {
+  const posts: string[] = [];
+  const inbox: Array<{ to: number; author: string; body: string }> = [];
+  const numbers = ['901@c.us', '902@c.us'];
+  const bots = numbers.map((author, i) => {
+    // No label in this group has a flag.
+    const people = { [ADMIN]: member({ lang: 'id' }), [BUDI]: member({ lang: 'vi' }) };
+    const { store, gateway, translator } = makeDeps(freshState({ active: true, announced: true, participants: people }));
+    return new TranslationCoordinator(
+      {
+        ...translator,
+        detect: async text => ({ lang: text.startsWith('VI') ? 'vi' : 'id', confidence: 90 }),
+        translate: async text => text,
+      },
+      store,
+      {
+        ...gateway,
+        sendCombinedReply: async (_s, _c, _quoted, body) => {
+          posts.push(body);
+          inbox.push({ to: 1 - i, author, body });
+        },
+      },
+      OPTS,
+    );
+  });
+  for (const to of [0, 1]) inbox.push({ to, author: ADMIN, body: 'selamat pagi' });
+  while (inbox.length > 0 && posts.length < 40) {
+    const { to, ...message } = inbox.shift()!;
+    await bots[to].handleMessage('s', msg(message));
+  }
+  assert.deepEqual(posts, ['VI: selamat pagi', 'VI: selamat pagi', 'ID: VI: selamat pagi', 'ID: VI: selamat pagi']);
+});
+
+test('a mention is translated with the name of the member, and never as a number', async () => {
+  const state = freshState({
+    active: true,
+    announced: true,
+    participants: {
+      [ADMIN]: member({ lang: 'en' }),
+      [BUDI]: member({ pushName: 'Budi' }),
+      '777000000000004@lid': member({ pushName: '+62 811-0000-004' }), // some have their number for a name
+    },
+  });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+  mocks.detect.mockResolvedValue({ lang: 'es', confidence: 90 });
+  mocks.translate.mockImplementation(async (text) => text);
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  const post = async (body: string, ...mentionedIds: string[]) => {
+    mocks.sendCombinedReply.calls.length = 0;
+    await c.handleMessage('s', msg({ author: BUDI, body, mentionedIds }));
+    return mocks.sendCombinedReply.calls.map((call) => String(call[3]).replace(/^.*?: /, ''))[0];
+  };
+
+  assert.equal(await post('hola @62811000002 buenos dias', BUDI), 'hola @Budi buenos dias');
+  assert.equal(await post('hola @777000000000002, ven', BUDI_LID), 'hola @Budi, ven');
+  assert.equal(await post('hola @777000000000009 y @777000000000009', '777000000000009@lid'), 'hola @member y @member');
+  assert.equal(await post('hola @777000000000004', '777000000000004@lid'), 'hola @…0004');
+  assert.equal(await post('escribe a ana@123456789 hoy'), 'escribe a ana@123456789 hoy');
+  assert.equal(await post('hola @777000000000002, ven', BUDI), 'hola @Budi, ven'); // named by the other id
+  for (const body of ['camisetas @150000 cada una', 'pedidos a @081234567890']) {
+    assert.equal(await post(body), body, 'a price or a phone number of a message that mentions nobody');
+  }
+  assert.equal(await post('hola @62811000002, son @150000', BUDI), 'hola @Budi, son @150000');
+  assert.equal(await post('hola @777000000000002, son @150000', BUDI), 'hola @Budi, son @150000');
+  for (const everybody of [[ADMIN, BUDI, '62811000003@c.us'], [BUDI_LID]]) {
+    assert.equal(await post('oferta: camisetas @150000', ...everybody), 'oferta: camisetas @150000', 'mentioned without a word');
+  }
+  assert.ok(!mocks.detect.calls.some((call) => /@(62811|7770)/.test(String(call[0]))), 'no number at the backend');
+
+  // Nothing but a mention is nothing to translate.
+  mocks.detect.calls.length = 0;
+  assert.equal(await post('@62811000002', BUDI), undefined);
+  assert.equal(mocks.detect.calls.length, 0);
+});
+
+test('the status and every confirmation name a member by name and last four digits, never by number', async () => {
+  const state = freshState({
+    active: true,
+    announced: true,
+    participants: { [BUDI_LID]: member({ pushName: ' Budi\nSantoso ' }), '62811000003@c.us': member({ pushName: '62811000003' }) },
+    delegatedControllers: [BUDI, '62811000004:7@c.us'],
+  });
+  const { store, gateway, translator, mocks } = makeDeps(state);
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  mocks.getGroupMembers.mockResolvedValue([ADMIN, BUDI]);
+  mocks.resolveCanonicalWid.mockImplementation(pairs({ [BUDI_LID]: BUDI }));
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  const say = async (body: string) => {
+    await c.handleMessage('s', msg({ author: ADMIN, body: `/tr ${body}`, mentionedIds: [BUDI_LID] }));
+    const text = lastText(mocks);
+    assert.doesNotMatch(text, /\d{5}/, body);
+    return text;
+  };
+
+  const status = await say('status');
+  assert.match(status, /• Budi Santoso \(…0002\): es \(learned\)/);
+  assert.match(status, /• …0003: es/);
+  assert.match(status, /Delegated controllers: Budi Santoso \(…0002\), …0004/);
+  assert.equal(await say('setlang fr @budi'), '✅ Set Budi Santoso (…0002) to fr.');
+  assert.equal(await say('auto 62811000002'), '✅ Budi Santoso (…0002) set to auto-detect.');
+  assert.equal(await say('ignore @budi'), '✅ Ignoring Budi Santoso (…0002).');
+  assert.equal(await say('unignore @budi'), '✅ Including Budi Santoso (…0002).');
+  assert.equal(await say('revoke 62811000002'), '✅ Revoked control for Budi Santoso (…0002).');
+  assert.match(await say('revoke 62811000002'), /^⚠️ Budi Santoso \(…0002\) holds no control here/);
+  assert.equal(await say('grant 62811000002'), '✅ Granted control for Budi Santoso (…0002).');
+});
+
+test('/tr help says whether translation is on, and that the linked number is not read', async () => {
+  for (const active of [true, false]) {
+    const { store, gateway, translator, mocks } = makeDeps(freshState({ active, announced: true }));
+    const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+    await c.handleMessage('s', msg({ body: '/tr help' }));
+    assert.match(lastText(mocks), active ? /I am ON in this group/ : /I am OFF in this group/);
+    assert.match(lastText(mocks), /from another number/);
+  }
+});
+
+test('/tr status reports what the backend answers now', async () => {
+  const { store, gateway, translator, mocks } = makeDeps(freshState({ announced: true }));
+  mocks.getGroupAdmins.mockResolvedValue([ADMIN]);
+  const c = new TranslationCoordinator(translator, store, gateway, OPTS);
+  for (const healthy of [true, false]) {
+    mocks.isHealthy.mockReturnValue(healthy);
+    await c.handleMessage('s', msg({ author: ADMIN, body: '/tr status' }));
+    assert.match(lastText(mocks), healthy ? /Translator: ok/ : /Translator: unreachable/);
+  }
 });

@@ -8,6 +8,27 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.33] - 2026-12-24
+
+### Fixed
+
+- After a reconnect with more than 32 chats waiting, some got no reply; replies now wait their turn.
+- A fallback reply that may already have arrived is no longer sent again before the cooldown is over; the cooldown is given back only when the gateway says that nothing was sent.
+- A `regex` rule that gets slow on a message no longer stops the whole plugin: one that needs more than 250 ms twice is switched off with a warning, and the other rules keep answering.
+- A `regex` rule refused in a session's own settings is now reported in the log, like one in the base settings.
+- `contains` and `exact` ignore the case of the Turkish dotted and dotless i too, and match an accented letter however it was typed.
+- An `exact` pattern saved with a space before or after it now matches.
+- The file name of a document sent without a caption (whatsapp-web.js) is no longer taken for a question.
+- A server clock that is set back no longer holds replies back for that long.
+- WhatsApp's own assistant is no longer answered.
+
+### Changed
+
+- Phone numbers in a logged send error are cut to their last four digits.
+- The `fallbackCooldownSec` text says that the cooldown is kept in memory and restarts with the gateway.
+- The README describes the time limit of `regex` rules and says what quiet hours (OpenWA 0.41.3 and later) and gateway automation rules mean for the replies.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.2.32] - 2026-12-21
 
 ### Changed

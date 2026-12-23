@@ -23,7 +23,8 @@ function parseHHMM(s: string): number | null {
 
 /**
  * Parse + validate a weekly schedule JSON: `{ mon..sun: "HH:MM-HH:MM" | null }`. `null`/absent = closed.
- * Throws on a non-object, an unknown day, a malformed window, `open >= close`, or no open days.
+ * Throws on a non-object, an unknown day, a malformed window, one that opens and closes at the same time (but
+ * `00:00-00:00` is all day), or no open days.
  */
 export function parseSchedule(json: string): Schedule {
   const parsed: unknown = JSON.parse(json);

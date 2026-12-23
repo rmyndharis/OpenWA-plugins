@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { drainRetries, slimForRetry, RETRY_MAX_AGE_MS, RETRY_MAX_MEDIA_B64 } from './retry.ts';
 import { MappingStore } from './mapping-store.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
-import type { PluginStorage, PluginMappingsCapability, IncomingMessage } from '../types/openwa';
+import type { PluginStorage, PluginMappingsCapability, IncomingMessage, PluginEngineReadCapability } from '../types/openwa';
 
 // A wall-clock base for queue fixtures: drainRetries drops entries older than RETRY_MAX_AGE_MS.
 const T0 = Date.now();
@@ -21,9 +21,11 @@ const fakeMappings: PluginMappingsCapability = { upsert: async () => {}, get: as
 const msg = (id: string, chatId = 'c@wa'): IncomingMessage =>
   ({ id, from: 'x', to: 'y', chatId, body: 'hi', type: 'chat', timestamp: 0, fromMe: false, isGroup: false }) as IncomingMessage;
 
+const engine = { canonicalChatId: async (_s: string, c: string) => c } as unknown as PluginEngineReadCapability;
+
 function deps() {
   const logs: string[] = [];
-  return { store: new MappingStore(fakeStorage(), fakeMappings), lock: new KeyedAsyncLock(), log: (m: string) => logs.push(m), logs };
+  return { store: new MappingStore(fakeStorage(), fakeMappings), lock: new KeyedAsyncLock(), engine, log: (m: string) => logs.push(m), logs };
 }
 
 test('drain: a successful relay removes the entry and calls relay with (sessionId, chatId, msg)', async () => {
@@ -76,13 +78,14 @@ test('drain: a successful relay whose deleteRetry throws is NOT re-posted or bum
   let bumps = 0;
   const entry = { key: 'retry:sess:m1', sessionId: 'sess', chatId: 'c@wa', msg: msg('m1'), attempts: 0, enqueuedAt: T0 + 1 };
   const store = {
-    listRetryKeys: async () => [entry.key],
+    syncRetries: async () => {},
+    waitingRetries: () => [entry],
     getRetry: async () => entry,
     deleteRetry: async () => { throw new Error('storage delete failed'); },
     bumpRetryAttempts: async () => void bumps++,
   } as unknown as MappingStore;
   const logs: string[] = [];
-  const r = await drainRetries({ store, lock: new KeyedAsyncLock(), log: (m: string) => logs.push(m) }, async () => void posts++, 5);
+  const r = await drainRetries({ store, lock: new KeyedAsyncLock(), engine, log: (m: string) => logs.push(m) }, async () => void posts++, 5);
   assert.equal(posts, 1); // relayed once
   assert.equal(bumps, 0); // a delete failure after a successful post must NOT bump attempts / re-post
   assert.equal(r.deadLettered, 0);
@@ -113,7 +116,7 @@ test('drain: a channel entry queued by an earlier version is dropped, never rela
   assert.deepEqual(calls, ['sess:628111@c.us:m2'], 'only the real chat is relayed');
 
   // And the channel entry is gone, so it cannot come back on the next tick.
-  const left = await d.store.listRetryKeys();
+  const left = await d.store.listRetries();
   assert.equal(left.length, 0, `the queue must be empty, got ${JSON.stringify(left)}`);
 });
 
@@ -144,5 +147,5 @@ test('drain: a queued HD dual-upload copy (hdCopyOf) is dropped, never relayed',
   const r = await drainRetries(d, async (s, c, m) => void calls.push(`${s}:${c}:${m.id}`), 5);
   assert.deepEqual(calls, ['sess:628111@c.us:m2']);
   assert.equal(r.deadLettered, 0);
-  assert.equal((await d.store.listRetryKeys()).length, 0);
+  assert.equal((await d.store.listRetries()).length, 0);
 });

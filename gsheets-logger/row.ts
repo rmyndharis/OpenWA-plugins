@@ -29,8 +29,10 @@ const MAX_CELL = 50000;
 // as the last character. That is not valid Unicode: it cannot be encoded as UTF-8 (the host encodes
 // the request body), so the cell is corrupted at best and rejected at worst, on exactly the oversized
 // sender-controlled body this cap exists to make safe. Back off one unit instead, the same way
-// http-action truncates its reply.
-const cap = (s: string): string => {
+// http-action truncates its reply. A crafted message can bring such a half, or a NUL, along: it is replaced,
+// because cutting it out could bare a formula the guards below have already let pass.
+export const cap = (text: string): string => {
+  const s = text.replace(/[\0\p{Surrogate}]/gu, '\ufffd');
   if (s.length <= MAX_CELL) return s;
   const last = s.charCodeAt(MAX_CELL - 1);
   const cut = last >= 0xd800 && last <= 0xdbff ? MAX_CELL - 1 : MAX_CELL;
@@ -96,12 +98,13 @@ export function buildRow(ctx: HookContext): string[] {
   // message:received / message:sent carry an IncomingMessage
   const m = (ctx.data ?? {}) as Partial<IncomingMessage>;
   const senderName = m.contact?.pushName || m.contact?.name || '';
+  const sender = m.fromMe ? m.from : (m.author ?? m.from); // in a group, `from` is the group
   // The message's own send time: from OpenWA 0.23.6 a Baileys session delivers what WhatsApp queued during a
   // disconnect after it reconnects, hours after it was sent. Unix seconds; a missing, zero, negative or
   // unrepresentable value reads as NaN or <= 0 and falls back to the handling time (an Invalid Date would
   // make toISOString throw and lose the row).
   const sent = new Date((m.timestamp ?? 0) * 1000);
   const sentAt = (sent.getTime() > 0 ? sent : handledAt).toISOString();
-  return [sentAt, sessionId, event, direction, strId(m.chatId), strId(m.from), strId(m.to),
+  return [sentAt, sessionId, event, direction, strId(m.chatId), strId(sender), strId(m.to),
           strText(senderName), strId(m.isGroup), strId(m.type), strText(m.body), strId(m.id), '', ''];
 }

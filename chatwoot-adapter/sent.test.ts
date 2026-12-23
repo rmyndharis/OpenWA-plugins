@@ -29,7 +29,6 @@ function deps(
   let convs = 0;
   const posted: Array<{ id: number; c: string; type?: string }> = [];
   const seen = new Set<string>();
-  const links = new Map<string, unknown>();
   const handovers: Array<[HandoverKey, HandoverState]> = [];
   const client = {
     searchContact: async () => null,
@@ -38,20 +37,20 @@ function deps(
     createConversation: async () => { convs++; return 55; },
     postText: async (id: number, c: string, o?: { messageType?: string }) => { posted.push({ id, c, type: o?.messageType }); return { id: 1 }; },
     postMedia: async (id: number, c: string, _f: unknown, o?: { messageType?: string }) => { posted.push({ id, c, type: o?.messageType }); return { id: 2 }; },
+    hasAgent: async () => false,
+    sourceIds: async () => [],
     ...over.client,
   };
-  const store = {
-    getByChat: async (s: string, c: string) => links.get(`${s}:${c}`) ?? null,
-    link: async (s: string, c: string, _i: string, l: unknown) => void links.set(`${s}:${c}`, l),
+  const store = Object.assign(new MappingStore(fakeSentStorage(), noMappings), {
     hasSeen: async (_k: string, id: string, scope?: string) => seen.has(`${scope ?? ''}:${id}`),
     markSeen: async (_k: string, id: string, scope?: string) => void seen.add(`${scope ?? ''}:${id}`),
     ...over.store,
-  };
-  // Default: identity canonicalization (@lid resolution tested explicitly below).
-  const engine = { canonicalChatId: async (_s: string, c: string) => c, ...over.engine };
+  });
+  // Default: identity canonicalization (@lid resolution tested explicitly below), and a contact list that knows nobody.
+  const engine = { canonicalChatId: async (_s: string, c: string) => c, getContactById: async () => null, ...over.engine };
   const d = {
     lock: new KeyedAsyncLock(), client, store, engine, instanceId: 'inst',
-    relayGroups: over.relayGroups ?? true, relayMedia: over.relayMedia ?? true, backfillLimit: 0, backfillAllOnce: false,
+    relayGroups: over.relayGroups ?? true, relayMedia: over.relayMedia ?? true, relayOwnMessages: true, backfillLimit: 0, backfillAllOnce: false,
     log: over.log ?? (() => {}),
     handover: {
       set: async (k: HandoverKey, s: HandoverState) => void handovers.push([k, s]),
@@ -227,7 +226,7 @@ test('a 404 on an own-send relay mid-flight rebuilds the mapping via ensureConve
   const { deps: d } = deps({
     store: {
       getByChat: async (_s: string, c: string) => links.get(`sess:${c}`) ?? null,
-      link: async (_s: string, c: string, _i: string, l: unknown) => void links.set(`sess:${c}`, l),
+      link: async (_s: string, c: string, _i: string, l: unknown) => { links.set(`sess:${c}`, l); return { key: c, link: l }; },
       unlinkByChatId: async (_s: string, c: string) => { unlinksChat.push(c); links.delete(`sess:${c}`); },
       unlinkByConversationId: async (_s: string, conv: number) => void unlinksConv.push(conv),
     },
@@ -236,7 +235,7 @@ test('a 404 on an own-send relay mid-flight rebuilds the mapping via ensureConve
         posts.push({ id, type: o?.messageType });
         if (id === 55) {
           const e = new Error(`Chatwoot POST .../conversations/${id}/messages -> 404`) as Error & { status?: number };
-          e.status = 404;
+          Object.assign(e, { status: 404, gone: true });
           throw e;
         }
         return { id: 1 };
@@ -257,10 +256,9 @@ test('a 404 on an own-send relay mid-flight rebuilds the mapping via ensureConve
   assert.equal(createConvCalls, 1, 'one fresh Chatwoot conversation minted (ensureConversation -> createConversation)');
 });
 
-test('a 404 on the REBUILT own-send conversation logs failure (sent is at-most-once, no retry)', async () => {
-  // Catastrophic case: the freshly-created conversation is also gone / Chatwoot is wedged. sent.ts is
-  // at-most-once (unlike inbound, which enqueues for retry), so the failure must surface once on the log
-  // and STOP — never enqueue, never re-create the contact a second time.
+test('a 404 on the REBUILT own-send conversation propagates to the retry queue (no silent loop)', async () => {
+  // Catastrophic case: the freshly-created conversation is also gone / Chatwoot is wedged. The failure must
+  // surface once on the log and go to the queue, never re-create the contact a second time.
   const unlinksConv: number[] = [];
   const logCalls: string[] = [];
   let searchCalls = 0;
@@ -272,7 +270,7 @@ test('a 404 on the REBUILT own-send conversation logs failure (sent is at-most-o
   const { deps: d } = deps({
     store: {
       getByChat: async (_s: string, c: string) => links.get(`sess:${c}`) ?? null,
-      link: async (_s: string, c: string, _i: string, l: unknown) => void links.set(`sess:${c}`, l),
+      link: async (_s: string, c: string, _i: string, l: unknown) => { links.set(`sess:${c}`, l); return { key: c, link: l }; },
       unlinkByChatId: async (_s: string, c: string) => void links.delete(`sess:${c}`),
       unlinkByConversationId: async (_s: string, conv: number) => void unlinksConv.push(conv),
     },
@@ -280,7 +278,7 @@ test('a 404 on the REBUILT own-send conversation logs failure (sent is at-most-o
       postText: async () => {
         postCalls++;
         const e = new Error('Chatwoot POST .../messages -> 404') as Error & { status?: number };
-        e.status = 404;
+        Object.assign(e, { status: 404, gone: true });
         throw e;
       },
       searchContact: async () => { searchCalls++; return { id: 9, sourceId: 'src' }; },
@@ -294,14 +292,8 @@ test('a 404 on the REBUILT own-send conversation logs failure (sent is at-most-o
   assert.equal(postCalls, 2, 'two posts attempted (one against the dead id, one against the rebuilt one — both 404)');
   assert.equal(searchCalls, 1, 'one rebuild attempt only — no second createContact');
   assert.equal(createConvCalls, 1, 'one rebuild attempt only — no second createConversation');
-  assert.ok(
-    logCalls.some(l => /own-send 404-recovery failed/.test(l)),
-    'logs WHY the rebuild itself failed (the second 404), with its own context',
-  );
-  assert.ok(
-    logCalls.some(l => /own-send relay failed/.test(l)),
-    'logs the unrecoverable own-send failure (sent does not retry)',
-  );
+  assert.deepEqual(logCalls, ['relay failed; queued for retry']);
+  assert.deepEqual((await d.store.listRetries()).map(e => [e.msg.id, e.attempts]), [['o-double-404', 1]]);
 });
 
 test('an own-send rebuild creates the contact WITH the recipient phone derived from the chat id (#114)', async () => {
@@ -316,7 +308,7 @@ test('an own-send rebuild creates the contact WITH the recipient phone derived f
   const { deps: d } = deps({
     store: {
       getByChat: async (_s: string, c: string) => links.get(`sess:${c}`) ?? null,
-      link: async (_s: string, c: string, _i: string, l: unknown) => void links.set(`sess:${c}`, l),
+      link: async (_s: string, c: string, _i: string, l: unknown) => { links.set(`sess:${c}`, l); return { key: c, link: l }; },
       unlinkByChatId: async (_s: string, c: string) => void links.delete(`sess:${c}`),
       unlinkByConversationId: async () => {},
     },
@@ -324,7 +316,7 @@ test('an own-send rebuild creates the contact WITH the recipient phone derived f
       postText: async (id: number) => {
         if (id === 55) {
           const e = new Error('Chatwoot POST -> 404') as Error & { status?: number };
-          e.status = 404;
+          Object.assign(e, { status: 404, gone: true });
           throw e;
         }
         return { id: 1 };
@@ -352,7 +344,7 @@ test('a 404 on a migrated (@lid) own-send unlinks the canonical @c.us mapping an
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '628@lid' ? '628@c.us' : c) },
     store: {
       getByChat: async (_s: string, c: string) => links.get(`sess:${c}`) ?? null,
-      link: async (_s: string, c: string, _i: string, l: unknown) => void links.set(`sess:${c}`, l),
+      link: async (_s: string, c: string, _i: string, l: unknown) => { links.set(`sess:${c}`, l); return { key: c, link: l }; },
       unlinkByChatId: async (_s: string, c: string) => { unlinksChat.push(c); links.delete(`sess:${c}`); },
       unlinkByConversationId: async () => {},
     },
@@ -361,7 +353,7 @@ test('a 404 on a migrated (@lid) own-send unlinks the canonical @c.us mapping an
         posts.push(id);
         if (id === 55) {
           const e = new Error('Chatwoot POST -> 404') as Error & { status?: number };
-          e.status = 404;
+          Object.assign(e, { status: 404, gone: true });
           throw e;
         }
         return { id: 1 };
@@ -386,6 +378,20 @@ function fakeSentStorage(): PluginStorage {
   };
 }
 
+test('a 404 of the proxy in front of Chatwoot does not move an own send to a new conversation', async () => {
+  const unlinked: string[] = [];
+  const { deps: d, counts } = deps({
+    client: { postText: async () => { throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 }); } },
+    store: {
+      getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src' }),
+      unlinkByChatId: async (_s: string, c: string) => void unlinked.push(c),
+    },
+  });
+  await handleSent(d, 'sess', 'Engine', own);
+  assert.deepEqual(unlinked, []);
+  assert.equal(counts().convs, 0);
+});
+
 test('sent 404 recovery hands the chat back to the bots when the deleted conversation held it, under the mapping key', async () => {
   const upsertKeys: HandoverKey[] = [];
   const mappings: PluginMappingsCapability = {
@@ -399,20 +405,11 @@ test('sent 404 recovery hands the chat back to the bots when the deleted convers
   const posts: number[] = [];
   const { deps: d, handovers } = deps({
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '628@lid' ? '628@c.us' : c) },
-    store: {
-      getByChat: (s: string, c: string) => mappingStore.getByChat(s, c),
-      getByConversation: (id: number) => mappingStore.getByConversation(id),
-      link: (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string; name?: string }) =>
-        mappingStore.link(s, c, i, l),
-      hasSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.hasSeen(k, id, scope),
-      markSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.markSeen(k, id, scope),
-      unlinkByChatId: (s: string, c: string, id?: number) => mappingStore.unlinkByChatId(s, c, id),
-      unlinkByConversationId: (s: string, id: number) => mappingStore.unlinkByConversationId(s, id),
-    },
+    store: overStore(mappingStore),
     client: {
       postText: async (id: number) => {
         posts.push(id);
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         return { id: 1 };
       },
       searchContact: async () => ({ id: 9, sourceId: 'newSrc' }),
@@ -436,14 +433,14 @@ test('sent 404 recovery reusing an existing open conversation does not reset han
   const { deps: d, handovers } = deps({
     store: {
       getByChat: async (_s: string, c: string) => links.get(`sess:${c}`) ?? null,
-      link: async (_s: string, c: string, _i: string, l: unknown) => void links.set(`sess:${c}`, l),
+      link: async (_s: string, c: string, _i: string, l: unknown) => { links.set(`sess:${c}`, l); return { key: c, link: l }; },
       unlinkByChatId: async (_s: string, c: string) => void links.delete(`sess:${c}`),
       unlinkByConversationId: async () => {},
     },
     client: {
       postText: async (id: number) => {
         posts.push(id);
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         return { id: 1 };
       },
       searchContact: async () => ({ id: 9, sourceId: 'newSrc' }),
@@ -460,20 +457,18 @@ test('sent 404 recovery reusing an existing open conversation does not reset han
 const rebuildingClient = (posts: number[]) => ({
   postText: async (id: number) => {
     posts.push(id);
-    if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+    if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
     return { id: 1 };
   },
   searchContact: async () => ({ id: 9, sourceId: 'newSrc' }),
   findOpenConversation: async () => null,
   createConversation: async () => 88,
 });
+// A store the test can look into, with the markers in it.
 const overStore = (mappingStore: MappingStore) => ({
-  getByChat: (s: string, c: string) => mappingStore.getByChat(s, c),
-  link: (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string }) => mappingStore.link(s, c, i, l),
+  ...mappingStore,
   hasSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.hasSeen(k, id, scope),
   markSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.markSeen(k, id, scope),
-  unlinkByChatId: (s: string, c: string, id?: number) => mappingStore.unlinkByChatId(s, c, id),
-  unlinkByConversationId: (s: string, id: number) => mappingStore.unlinkByConversationId(s, id),
 });
 const noMappings: PluginMappingsCapability = { upsert: async () => {}, get: async () => null, getByProvider: async () => null };
 
@@ -500,7 +495,7 @@ test('sent 404 recovery relays into the live conversation of the contact other i
     client: {
       postText: async (id: number) => {
         posts.push(id);
-        if (id === 60) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 60) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         return { id: 1 };
       },
       searchContact: async () => ({ id: 10, sourceId: 'lidSrc' }),
@@ -516,10 +511,11 @@ test('sent 404 recovery relays into the live conversation of the contact other i
 });
 
 test('sent 404 recovery drops both id forms linked to the deleted conversation and rebuilds once', async () => {
-  // A migrated contact whose lid was adopted onto its phone thread: two links, one conversation.
-  const mappingStore = new MappingStore(fakeSentStorage(), noMappings);
-  await mappingStore.link('sess', '621@c.us', 'inst', { conversationId: 55, contactId: 9, sourceId: 'src', handoverState: 'human' });
-  await mappingStore.link('sess', '123@lid', 'inst', { conversationId: 55, contactId: 9, sourceId: 'src' });
+  // A migrated contact whose lid was adopted onto its phone thread by an earlier version: two links, one conversation.
+  const storage = fakeSentStorage();
+  await storage.set('conv:sess:123@lid', { conversationId: 55, contactId: 9, sourceId: 'src' });
+  await storage.set('conv:sess:621@c.us', { conversationId: 55, contactId: 9, sourceId: 'src', handoverState: 'human' });
+  const mappingStore = new MappingStore(storage, noMappings);
   const posts: number[] = [];
   const { deps: d, handovers } = deps({
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '123@lid' ? '621@c.us' : c) },
@@ -548,7 +544,7 @@ test('sent 404 recovery leaves a link another recovery already moved to a live c
         if (id !== 55) return { id: 1 };
         // While this request was out, an inbound recovery relinked the chat and an agent took the result.
         await mappingStore.link('sess', '628@lid', 'inst', { conversationId: 88, contactId: 9, sourceId: 'new', handoverState: 'human', handoverAt: 2000 });
-        throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
       },
       searchContact: async () => ({ id: 9, sourceId: 'new' }),
       findOpenConversation: async () => null,
@@ -574,6 +570,8 @@ test('sent 404 recovery yields to a handover webhook that reached the new conver
   const outbound = {
     lock: d.lock, handover: d.handover, engine: d.engine, store: mappingStore, mappings: noMappings,
     conversations: { send: async () => ({}) }, inboxId: 7, log: () => {},
+    onReply: () => {},
+    clientFor: () => ({ setMessageStatus: async () => {} }),
   } as unknown as OutboundDeps;
   // Chatwoot assigns the new conversation at once. Its webhook takes the mapping key lock, which the
   // own-send does not hold (it holds the canonical one), so it lands between the link and the reset.
@@ -584,20 +582,20 @@ test('sent 404 recovery yields to a handover webhook that reached the new conver
       { updated_at: { previous_value: '2026-11-14T10:00:00.000Z', current_value: '2026-11-14T10:00:01.000Z' } },
     ],
   });
-  (d as unknown as { store: Record<string, unknown> }).store = {
-    ...overStore(mappingStore),
+  Object.assign(d.store, overStore(mappingStore), {
     link: async (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string }) => {
-      await mappingStore.link(s, c, i, l);
+      const linked = await mappingStore.link(s, c, i, l);
       await handleOutbound(outbound, { rawBody: assigned, sessionId: 'sess', verified: true } as WebhookRequest);
+      return linked;
     },
-  };
+  });
   await handleSent(d, 'sess', 'Engine', { ...own, id: 'o-404-assigned', chatId: '628@lid' });
   assert.deepEqual(posts, [55, 88]);
   assert.deepEqual(handovers.map(h => h[1]), ['human']);
   assert.equal((await mappingStore.getByChat('sess', '628@lid'))?.handoverState, 'human');
 });
 
-test('sent 404 recovery resets handover under the mapping key lock, not the canonical one it holds', async () => {
+test('sent 404 recovery waits with its handover reset for a handover webhook of the same chat', async () => {
   const mappingStore = new MappingStore(fakeSentStorage(), noMappings);
   await mappingStore.link('sess', '628@lid', 'inst', { conversationId: 55, contactId: 9, sourceId: 'oldSrc', name: 'Budi', handoverState: 'human' });
 
@@ -606,19 +604,16 @@ test('sent 404 recovery resets handover under the mapping key lock, not the cano
   const { deps: d, handovers } = deps({
     engine: { canonicalChatId: async (_s: string, c: string) => (c === '628@lid' ? '628@c.us' : c) },
     store: {
-      getByChat: (s: string, c: string) => mappingStore.getByChat(s, c),
+      ...overStore(mappingStore),
       link: async (s: string, c: string, i: string, l: { conversationId: number; contactId: number; sourceId: string }) => {
-        await mappingStore.link(s, c, i, l);
+        const linked = await mappingStore.link(s, c, i, l);
         rebuilt();
+        return linked;
       },
-      hasSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.hasSeen(k, id, scope),
-      markSeen: (k: 'wa' | 'cw', id: string, scope?: string) => mappingStore.markSeen(k, id, scope),
-      unlinkByChatId: (s: string, c: string, id?: number) => mappingStore.unlinkByChatId(s, c, id),
-      unlinkByConversationId: (s: string, id: number) => mappingStore.unlinkByConversationId(s, id),
     },
     client: {
       postText: async (id: number) => {
-        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404 });
+        if (id === 55) throw Object.assign(new Error('Chatwoot POST -> 404'), { status: 404, gone: true });
         return { id: 1 };
       },
       searchContact: async () => ({ id: 9, sourceId: 'newSrc' }),
@@ -626,9 +621,8 @@ test('sent 404 recovery resets handover under the mapping key lock, not the cano
       createConversation: async () => 88,
     },
   });
-  // A handover webhook for this chat holds the lock on the mapping's own chat id.
   let release!: () => void;
-  const webhook = d.lock.run('sess:628@lid', () => new Promise<void>(resolve => (release = resolve)));
+  const webhook = d.lock.run('sess:handover:628@lid', () => new Promise<void>(resolve => (release = resolve)));
   const run = handleSent(d, 'sess', 'Engine', { ...own, id: 'o-404-lock', chatId: '628@lid' });
   await rebuiltSignal;
   // Everything after the link is in-memory, so two event-loop turns let an unlocked reset run.

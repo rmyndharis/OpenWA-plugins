@@ -6,6 +6,72 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.32] - 2026-12-24
+
+### Fixed
+
+- Do not send a customer the business's own message again when Chatwoot's answer to the mirrored or imported copy is lost.
+- Show an agent reply that OpenWA refused or could not send as failed in Chatwoot, with the reason, and count it in the plugin health.
+- Send a failed reply again when the agent presses Retry in Chatwoot. The webhook needs `message_updated` for it.
+- Do not send a failed reply any more that the agent has deleted in Chatwoot. OpenWA's repeat of the delivery still sent it.
+- Do not send a reply a second time after a send without an answer when `relayOwnMessages` or `relayGroups` is off.
+- Send bold, italic, links and line breaks of an agent reply in WhatsApp's own formatting; customers saw `**bold**` and a backslash at every line break.
+- Send a voice message recorded in Chatwoot as an audio file that plays. Only an Ogg/Opus file goes out as a voice note.
+- Send the text of a reply with an audio attachment as its own message before it; Baileys dropped it.
+- Send a picture the Baileys engine cannot decode (BMP, over 50 megapixels) as a file.
+- Show a long or slow agent reply once in Chatwoot instead of twice, and send replies written in quick succession in order.
+- Send an agent's reply and apply an assignment at once while the history of the chat is still being imported.
+- Send an attachment of an agent only once Chatwoot has stored it. Asked for at once it was often missing, and arrived a minute late, or could arrive cut off.
+- Do not send the attachments of a reply again that went out before a later one failed.
+- Order agent replies per conversation instead of per instance when OpenWA runs with its queue.
+- Keep a chat in its Chatwoot conversation when a proxy in front of Chatwoot answers `404` during a restart; only Chatwoot's own `404` starts a new one.
+- Keep the identifier another system gave a Chatwoot contact when the adapter adopts the contact by phone number.
+- Keep a contact WhatsApp names once by phone number and once by privacy id in one Chatwoot conversation. A lost link left the chat dead in both directions.
+- Mirror an own message sent to the phone number of a contact whose chat is linked under the privacy id.
+- Queue a message instead of opening a second conversation while OpenWA cannot look up whose privacy id it is, as after a reconnect with many chats.
+- Show an answer below the message it answers in a chat named by privacy id, and no longer lose the first one in a new chat.
+- Give each WhatsApp number its own conversation with a customer who writes to several numbers of one inbox. An agent reply went out from both numbers, or from none.
+- Send agent replies again after a WhatsApp session was deleted and paired anew, from its own number also when the customer writes to another number of the inbox.
+- Send the messages of a conversation an agent starts in Chatwoot; they were dropped while Chatwoot showed them as sent.
+- Fail an agent reply that belongs to no known chat, with the reason, instead of dropping it.
+- Hold a chat for the agent Chatwoot assigned while the conversation was created, or before the adapter linked it.
+- Keep the messages that arrive while Chatwoot is unreachable or refuses the API token, for up to 7 days, and post them in order afterwards. They were dropped after two and a half minutes.
+- Retry an own message whose relay to Chatwoot failed; it was dropped after one attempt.
+- Relay a message that was on its way when OpenWA or the plugin stopped.
+- Keep the messages of a chat in order when one of them has to be retried.
+- Do not post a message twice when Chatwoot's answer to the first attempt is lost.
+- Relay queued messages as soon as their session connects after a restart, or a new API token is saved, instead of with the next message.
+- Report the plugin as unhealthy when messages have waited for Chatwoot for more than two and a half minutes.
+- Report the plugin as unhealthy, with the reason, when nothing can be relayed for a session because of its settings. Its messages were skipped while the health stayed green.
+- Cut the phone number out of errors of OpenWA in the log, the plugin health and the failed deliveries it stores.
+- Move a queued message whose conversation was deleted in Chatwoot to a new one instead of dropping it after five attempts.
+- Post the first message of a chat at its place in the imported history; what followed it came first.
+- Relay the file of a message that arrives while the history of its chat is imported; the import posted it without the file.
+- Leave your own messages out of the imported history when `relayOwnMessages` is off.
+- Leave out chats that have been open in Chatwoot for three days when the import is switched on later. Their messages were posted a second time.
+- Do not repeat the history in a conversation the adapter finds again after its link was lost.
+- Do not post an imported message twice when Chatwoot's answer to it is lost.
+- Import the history of a new chat although Chatwoot was unreachable for more than a minute meanwhile, or could not take one of its messages for the moment. That used up the three attempts.
+- Do not hold up the new messages of a chat while the import of its history goes on failing. Once it has failed twice, the next try is five minutes later.
+- Go on with the import of all chats after an outage of Chatwoot or a changed setting, and try a failed chat three times. The import was marked finished with chats missing.
+- Do not read attachments for the import when `relayMedia` is off.
+- Name a file that does not fit into the plugin's memory beside others instead of carrying it. Several large files at once stopped the plugin until somebody enabled it again.
+- Say what a message came with (`📷 Photo`, `📎 contract.pdf`) above its caption when the file does not reach Chatwoot; the agent saw the caption alone.
+- Quote the text a customer answers when that is an agent's reply, or another message Chatwoot cannot link.
+- Do not label messages sent to a group through OpenWA as `unknown`.
+- Go on relaying in both directions when the plugin storage has reached its limit, for new chats too, and say so in the plugin health. The customers' messages were lost, and an agent's reply went out five times.
+- Allow an attachment upload to Chatwoot 30 seconds instead of 15.
+- Keep the chat links and de-dup markers stored beside a failed storage read; the message or agent reply that met it is tried again instead of dropped.
+
+### Changed
+
+- Text written the WhatsApp way (`*word*`) by a canned response, an automation rule, a bot or an API client arrives as italic, because the text of a reply is Markdown now. It arrived as bold.
+- Say in the settings that the history import needs the whatsapp-web.js engine, and that the import of all chats starts with the next message.
+- Ask for the access token of an agent or administrator only. The settings also offered an agent bot's, which Chatwoot lets look up no contact.
+- Document how to enter the ingress secret in the dashboard, and that auto-assignment holds every new chat.
+- Document that OpenWA 0.32.0 does not work with the adapter, and that `RESOLVE_LID_TO_PHONE` changes nothing for it.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.9.31] - 2026-12-21
 
 ### Fixed

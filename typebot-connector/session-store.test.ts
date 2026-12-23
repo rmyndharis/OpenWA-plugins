@@ -25,64 +25,23 @@ test('set then get round-trips; clear removes', async () => {
 });
 
 // A completed flow clears its own row; an abandoned one would otherwise sit there for the life of the
-// install, and the host (before 0.26.0) stats every stored key on every write — so it taxes every later turn.
-test('pruneIdle drops abandoned rows and keeps live ones', async () => {
+// install, and the host (before 0.26.0) stats every stored key on every write, so it taxes every later turn.
+test('prune drops a row nobody has answered for seven days, on any WhatsApp session', async () => {
+  const DAY = 24 * 60 * 60 * 1000;
   const storage = fakeStorage();
   const store = new SessionStore(storage);
-  const st = (lastActivity: number): SessionState =>
-    ({ sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity });
-  await store.set('sessA:abandoned', st(0));
-  await store.set('sessA:active', st(9_000));
-  const pruned = await store.pruneIdle(10_000, 1_000, 'sessA');
-  assert.equal(pruned, 1);
-  assert.equal(await store.get('sessA:abandoned'), null);
-  assert.ok(await store.get('sessA:active'));
-});
-
-test('pruneIdle ignores keys that are not session rows', async () => {
-  const storage = fakeStorage();
-  const store = new SessionStore(storage);
+  const st = (lastActivity: number, keepMs?: number): SessionState =>
+    ({ sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity, keepMs });
+  await store.set('gone:62811@c.us', st(0));
+  await store.set('live:62822@c.us', st(DAY));
+  await store.set('gone:62833@c.us', st(0, 7 * DAY));
+  await store.set('live:62844@c.us', st(0, 14 * DAY)); // its session waits 14 days for an answer
   await storage.set('manifest', { not: 'a session' }); // a package-owned stem a bare list() can surface
-  await store.set('sessA:live', { sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity: 9_000 });
-  assert.equal(await store.pruneIdle(10_000, 1_000, 'sessA'), 0);
-  assert.deepEqual(await storage.get('manifest'), { not: 'a session' });
+  assert.equal(await store.prune(7 * DAY + 1), 2);
+  assert.deepEqual((await storage.list()).sort(), ['manifest', 'sess:live:62822@c.us', 'sess:live:62844@c.us']);
 });
 
-// Regression: the sweep threshold comes from the config resolved for the session whose message
-// triggered it, and sessionTimeoutMinutes is overridable per session. An unscoped sweep therefore
-// applied one session's (possibly 5-minute) timeout to every other session's rows and deleted flows
-// that were still live under their own, longer, timeout — a contact halfway through a long form
-// silently restarts at question one.
-test('pruneIdle never touches another session rows', async () => {
-  const store = new SessionStore(fakeStorage());
-  const st = (lastActivity: number): SessionState =>
-    ({ sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity });
-  await store.set('support:62811@c.us', st(0));       // idle 10s, support timeout is 1s
-  await store.set('sales:62822@c.us', st(0));         // equally idle, but sales' own timeout is 1 day
-  const pruned = await store.pruneIdle(10_000, 1_000, 'support');
-  assert.equal(pruned, 1);
-  assert.equal(await store.get('support:62811@c.us'), null, 'the triggering session is swept');
-  assert.ok(await store.get('sales:62822@c.us'), 'another session mid-flow row must survive');
-});
-
-// pruneIdle is scoped to the triggering session, which leaves a session that goes silent entirely — a
-// disabled or deleted tenant — with rows nothing ever lists again. Before host 0.26.0 every stored key is stat-ed on every
-// write, so those rows tax every OTHER session's turns forever. The orphan pass uses a threshold no
-// per-session sessionTimeoutMinutes can plausibly exceed, so it can only remove genuinely dead rows.
-test('pruneOrphans reclaims rows from sessions that stopped sending', async () => {
-  const store = new SessionStore(fakeStorage());
-  const st = (lastActivity: number): SessionState =>
-    ({ sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity });
-  const WEEK = 7 * 24 * 60 * 60 * 1000;
-  await store.set('gone:62811@c.us', st(0));            // dead tenant, idle far beyond any timeout
-  await store.set('live:62822@c.us', st(WEEK));         // recent enough to be someone's open flow
-  const pruned = await store.pruneOrphans(WEEK + 1, WEEK);
-  assert.equal(pruned, 1);
-  assert.equal(await store.get('gone:62811@c.us'), null, 'the silent session row is reclaimed');
-  assert.ok(await store.get('live:62822@c.us'), 'a recent row is never touched by the orphan pass');
-});
-
-test('session keys stay within OpenWA 0.28.0 184-byte storage key limit and still prune by session prefix', async () => {
+test('session keys stay within OpenWA 0.28.0 184-byte storage key limit and are still pruned', async () => {
   const inner = fakeStorage();
   const capped: PluginStorage = {
     ...inner,
@@ -97,6 +56,6 @@ test('session keys stay within OpenWA 0.28.0 184-byte storage key limit and stil
   const state: SessionState = { sessionId: 'S', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity: 0 };
   await store.set(key, state);
   assert.deepEqual(await store.get(key), state);
-  assert.equal(await store.pruneIdle(10_000, 1_000, longSession), 1);
+  assert.equal(await store.prune(8 * 24 * 60 * 60 * 1000), 1);
   assert.equal(await store.get(key), null);
 });

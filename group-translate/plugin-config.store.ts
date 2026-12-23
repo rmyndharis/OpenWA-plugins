@@ -1,6 +1,11 @@
 import { ConfigStore, GroupState } from './core/ports';
 import type { PluginStorage } from '../types/openwa';
 import { boundStorageKey } from './storage-key.ts';
+import { limitHostCalls } from './host-calls.ts';
+
+// The host takes 32 calls of one plugin at a time and refuses the others, and one moment can bring a message for every
+// group. Four are enough for calls this short, and leave the rest to the sends and the backend.
+const inStorage = limitHostCalls((call: () => Promise<unknown>) => call(), 4);
 
 // A member's learned language and display name are personal data held for a feature, not a record: they go
 // after this long without a message from that member. A choice someone made with a command (a pinned
@@ -33,12 +38,16 @@ function expireParticipants(state: GroupState, nowMs: number): boolean {
 export class PluginConfigStore implements ConfigStore {
   constructor(private readonly storage: PluginStorage) {}
 
+  private run<T>(call: (storage: PluginStorage) => Promise<T>): Promise<T> {
+    return inStorage(() => call(this.storage)) as Promise<T>;
+  }
+
   private key(sessionId: string, chatId: string): string {
     return boundStorageKey(`group:${sessionId}:${chatId}`);
   }
 
   async load(sessionId: string, chatId: string): Promise<GroupState> {
-    const stored = await this.storage.get<GroupState>(this.key(sessionId, chatId));
+    const stored = await this.run(storage => storage.get<GroupState>(this.key(sessionId, chatId)));
     return (
       stored ?? {
         sessionId,
@@ -53,7 +62,7 @@ export class PluginConfigStore implements ConfigStore {
 
   async save(state: GroupState): Promise<void> {
     expireParticipants(state, Date.now());
-    await this.storage.set(this.key(state.sessionId, state.chatId), state);
+    await this.run(storage => storage.set(this.key(state.sessionId, state.chatId), state));
   }
 
   /** Apply the expiry to every stored group, so a group nobody writes in is not kept as it is forever. */
@@ -63,12 +72,12 @@ export class PluginConfigStore implements ConfigStore {
     // so a sweep while the plugin runs cannot undo a save.
     locked: (groupKey: string, fn: () => Promise<void>) => Promise<void> = (_key, fn) => fn(),
   ): Promise<void> {
-    for (const key of await this.storage.list('group:')) {
-      const peek = await this.storage.get<GroupState>(key);
+    for (const key of await this.run(storage => storage.list('group:'))) {
+      const peek = await this.run(storage => storage.get<GroupState>(key));
       if (!peek) continue;
       await locked(`${peek.sessionId}:${peek.chatId}`, async () => {
-        const state = await this.storage.get<GroupState>(key);
-        if (state && expireParticipants(state, nowMs)) await this.storage.set(key, state);
+        const state = await this.run(storage => storage.get<GroupState>(key));
+        if (state && expireParticipants(state, nowMs)) await this.run(storage => storage.set(key, state));
       });
     }
   }

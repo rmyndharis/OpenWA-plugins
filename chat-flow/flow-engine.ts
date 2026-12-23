@@ -1,4 +1,8 @@
 import type { PluginContext } from '../types/openwa';
+import { foldCase } from './fold-case.ts';
+import { sendWhenFree } from './host-calls.ts';
+import { latinDigits } from './latin-digits.ts';
+import { errorText, sendOutcomeUnknown } from './send-outcome.ts';
 import { boundStorageKey } from './storage-key.ts';
 
 export interface FlowNode {
@@ -28,6 +32,31 @@ export interface UserState {
   misses?: number;
 }
 
+/** What a contact is shown while replies to them are on their way. */
+interface Turn {
+  replies: number;
+  /** The position of the last menu that may have reached them, or null for none. */
+  seen: UserState | null;
+  /** The position stored last. */
+  written: UserState;
+}
+
+const samePosition = (a: UserState | null, b: UserState): boolean =>
+  JSON.stringify([a?.path, a?.lastActive, a?.completed, a?.misses]) ===
+  JSON.stringify([b.path, b.lastActive, b.completed, b.misses]);
+
+// NFC, because a letter with an accent can be typed as one character or as two.
+const fold = (text: string): string => foldCase(text.normalize('NFC'));
+const foldWithDigits = (text: string): string => latinDigits(fold(text));
+
+/** The option that `input` names: spelled exactly, else in another case, else with the digits of another script. */
+function chosenKey(options: FlowNode['options'], input: string): string | undefined {
+  // Own keys only: `input` must not match an inherited Object.prototype name such as "constructor".
+  const keys = Object.keys(options ?? {});
+  const named = (as: (text: string) => string) => keys.find(key => as(key) === as(input));
+  return named(text => text) ?? named(fold) ?? named(foldWithDigits);
+}
+
 export class FlowEngine {
   private static readonly TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes state expiration
   private static readonly DEDUP_TTL_MS = 3 * 24 * 60 * 60 * 1000;
@@ -53,6 +82,7 @@ export class FlowEngine {
   /** Per (session,chat) promise chain serializing the state read→write. Self-evicts when drained. */
   private static readonly locks = new Map<string, Promise<unknown>>();
   private static readonly replyTails = new Map<string, Promise<void>>();
+  private static readonly turns = new Map<string, Turn>();
 
   /**
    * Process an incoming message and send auto-replies according to `flow` (the resolved per-session
@@ -135,16 +165,65 @@ export class FlowEngine {
     return removed;
   }
 
-  private static queueReply(context: PluginContext, sessionId: string, chatId: string, messageId: string, text: string): void {
+  private static queueReply(
+    context: PluginContext,
+    sessionId: string,
+    chatId: string,
+    messageId: string,
+    text: string,
+    stateKey: string,
+    seen: UserState | null,
+    written: UserState,
+  ): void {
+    const turn = this.turns.get(stateKey) ?? { replies: 0, seen, written };
+    turn.replies++;
+    turn.written = written;
+    this.turns.set(stateKey, turn);
     const key = `${sessionId}__${chatId}`;
     // Keep delivery order without holding the state lock or the host's five-second hook dispatch.
     const run = (this.replyTails.get(key) ?? Promise.resolve())
-      .then(() => context.messages.reply(sessionId, chatId, messageId, text))
-      .then(() => {}, err => context.logger.error('chat-flow: reply failed', err));
+      .then(() => sendWhenFree(() => context.messages.reply(sessionId, chatId, messageId, text)))
+      .then(() => true, err => {
+        context.logger.error('chat-flow: reply failed', errorText(err));
+        return sendOutcomeUnknown(err);
+      })
+      .then(mayHaveArrived => this.settle(context, stateKey, turn, written, mayHaveArrived));
     this.replyTails.set(key, run);
     void run.finally(() => {
       if (this.replyTails.get(key) === run) this.replyTails.delete(key);
     });
+  }
+
+  /**
+   * Take the outcome of a reply into account. After one that certainly was not sent the contact still looks at
+   * an earlier menu, so the stored position goes back to it: their next answer would otherwise be matched
+   * against a menu they never got. That waits until none of their replies is on its way any more.
+   */
+  private static async settle(
+    context: PluginContext,
+    stateKey: string,
+    turn: Turn,
+    written: UserState,
+    mayHaveArrived: boolean,
+  ): Promise<void> {
+    if (mayHaveArrived) turn.seen = written;
+    turn.replies--;
+    if (turn.seen === turn.written) {
+      this.turns.delete(stateKey);
+      return;
+    }
+    await this.withLock(stateKey, async () => {
+      if (turn.replies > 0) return; // Another reply is on its way, and this runs again after it.
+      this.turns.delete(stateKey);
+      const stored = await context.storage.get<UserState>(stateKey);
+      // Not when a later message ended the flow without a reply.
+      if (!samePosition(stored, turn.written)) return;
+      await context.storage.set(stateKey, {
+        ...(turn.seen ?? { path: [], completed: true }),
+        lastActive: turn.written.lastActive,
+        consumed: stored!.consumed,
+      });
+    }).catch(err => context.logger.error('chat-flow: could not go back to the earlier menu', errorText(err)));
   }
 
   private static async processLocked(
@@ -157,9 +236,8 @@ export class FlowEngine {
     messageId: string,
     sentAt: number | undefined,
   ): Promise<boolean> {
-    // No log line on the path of a message that is not the trigger, the commonest event here: since OpenWA
-    // 0.31.0 the worker admits 198 lines per 10 s whatever their level, so a backlog of ignored messages would
-    // crowd out the error line of a reply that really failed.
+    // No log line on an ordinary path: since OpenWA 0.31.0 the worker admits 198 lines per 10 s whatever their
+    // level, so a backlog of messages would crowd out the error line of a reply that really failed.
     const input = messageBody.trim();
     const stored = await context.storage.get<UserState>(stateKey);
     const now = Date.now();
@@ -175,7 +253,7 @@ export class FlowEngine {
       stored.path.every((p): p is string => typeof p === 'string')
         ? { ...stored, path: [...stored.path] }
         : null;
-    const save = async (next: UserState | null, handled: boolean): Promise<void> => {
+    const save = async (next: UserState | null, handled: boolean): Promise<UserState> => {
       const merged = Object.entries({ ...consumed, [messageId]: { t: now, handled } });
       const cappedConsumed =
         merged.length > this.MAX_CONSUMED
@@ -185,10 +263,14 @@ export class FlowEngine {
                 .slice(-this.MAX_CONSUMED),
             )
           : Object.fromEntries(merged);
-      await context.storage.set(stateKey, {
-        ...(next ?? { path: [], lastActive: now, completed: true }),
-        consumed: cappedConsumed,
-      });
+      const written = next ?? { path: [], lastActive: now, completed: true };
+      await context.storage.set(stateKey, { ...written, consumed: cappedConsumed });
+      return written;
+    };
+    const answer = async (next: UserState | null, text: string): Promise<true> => {
+      const written = await save(next, true);
+      this.queueReply(context, sessionId, chatId, messageId, text, stateKey, state, written);
+      return true;
     };
     // A message written more than LATE_AFTER_MS before the menu on screen, and delivered that late, was
     // never typed at that menu: a backlog from a disconnect. Matched here it would walk into sub-menus
@@ -196,13 +278,12 @@ export class FlowEngine {
     const sent = new Date((sentAt ?? 0) * 1000);
     const at = sent.getTime() > 0 ? sent.getTime() : Date.now();
     if (state && Date.now() - at > this.LATE_AFTER_MS && state.lastActive - at > this.LATE_AFTER_MS) {
-      context.logger.debug('[FlowEngine] Message sent before the current menu. Ignoring.');
       await save(state, true);
       return true;
     }
 
     const trigger = flow.trigger.trim();
-    const isTriggerWord = trigger !== '' && input.toLowerCase() === trigger.toLowerCase();
+    const isTriggerWord = trigger !== '' && foldWithDigits(input) === foldWithDigits(trigger);
 
     let currentNode: FlowNode = { text: flow.greeting, options: flow.options };
     if (state && !isTriggerWord) {
@@ -235,52 +316,29 @@ export class FlowEngine {
         }
         return false;
       }
-      context.logger.debug('[FlowEngine] Starting new flow', { greeting: flow.greeting });
       // Store the state BEFORE the greeting goes out. A write that fails after a delivered greeting
       // leaves the flow unstarted, and with the documented empty `trigger` the next message reads as
       // another first message and greets again: one outbound message per inbound message, uncapped.
-      // The other order is self-healing, because state whose greeting never arrived answers the next
-      // message with the fallback at the bottom of this method, which repeats the greeting text.
-      await save({ path: [], lastActive: now }, true);
-      this.queueReply(context, sessionId, chatId, messageId, flow.greeting);
-      return true;
+      // The other order is self-healing: `settle` takes the state back when the greeting certainly was not
+      // sent, and otherwise the fallback at the bottom of this method repeats the greeting text.
+      return answer({ path: [], lastActive: now }, flow.greeting);
     }
 
     // If trigger word is received while in flow, restart the flow
-    if (isTriggerWord) {
-      context.logger.debug('[FlowEngine] Trigger word received during active flow. Restarting flow.');
-      await save({ path: [], lastActive: now }, true);
-      this.queueReply(context, sessionId, chatId, messageId, flow.greeting);
-      return true;
-    }
+    if (isTriggerWord) return answer({ path: [], lastActive: now }, flow.greeting);
 
-    // Check if user input matches any option of the current node
-    context.logger.debug('[FlowEngine] Current node options', {
-      options: currentNode.options ? Object.keys(currentNode.options) : null,
-    });
-    // Object.hasOwn, not a bare `options[input]`: the user-supplied `input` must not match inherited
-    // Object.prototype names (e.g. "constructor", "toString", "__proto__"), which would otherwise be a
-    // truthy false-match and send `reply(undefined)`.
-    const nextNode =
-      currentNode.options && Object.hasOwn(currentNode.options, input) ? currentNode.options[input] : undefined;
-
-    if (nextNode) {
-      context.logger.debug('[FlowEngine] Input matched option');
-      state.path.push(input);
-      state.lastActive = Date.now();
-      state.misses = 0; // progress: the miss budget is per stall, not per flow
+    const key = chosenKey(currentNode.options, input);
+    if (key !== undefined) {
+      const nextNode = currentNode.options![key];
+      const hasOptions = nextNode.options && Object.keys(nextNode.options).length > 0;
       // Record the move before the reply goes out, for the same reason as the greeting above. Sending a
       // sub-menu the stored path never moved to means the contact's next answer is matched against the
       // menu they were shown a level up, where the same key usually names a different option.
-      if (nextNode.options && Object.keys(nextNode.options).length > 0) {
-        context.logger.debug('[FlowEngine] Next node has sub-options. Saving updated path.');
-        await save(state, true);
-      } else {
-        context.logger.debug('[FlowEngine] Leaf node reached. Clearing flow state.');
-        await save(null, true);
-      }
-      this.queueReply(context, sessionId, chatId, messageId, nextNode.text);
-      return true;
+      return answer(
+        // Progress resets the misses: the budget is per stall, not per flow. A leaf ends the flow.
+        hasOptions ? { ...state, path: [...state.path, key], lastActive: Date.now(), misses: 0 } : null,
+        nextNode.text,
+      );
     } else if (!currentNode.options || Object.keys(currentNode.options).length === 0) {
       // The resolved node is a leaf with no way forward (config changed under the user). End the flow
       // instead of looping "Invalid option" forever; the next trigger starts cleanly.
@@ -296,15 +354,10 @@ export class FlowEngine {
         await save(null, false);
         return false;
       }
-      context.logger.debug('[FlowEngine] Input did not match any options. Replying with fallback.');
       const invalidMsg = `Invalid option. Please choose one of the available options:\n\n${currentNode.text}`;
       // Recorded BEFORE the reply, like every other branch here: a reply that goes out against a miss
       // the store never counted is a miss that never expires the budget.
-      state.misses = misses;
-      state.lastActive = Date.now();
-      await save(state, true);
-      this.queueReply(context, sessionId, chatId, messageId, invalidMsg);
-      return true;
+      return answer({ ...state, misses, lastActive: Date.now() }, invalidMsg);
     }
   }
 }

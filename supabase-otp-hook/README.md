@@ -2,7 +2,7 @@
 
 > Deliver Supabase Auth phone OTPs over WhatsApp. Supabase's Send SMS hook (Standard Webhooks-signed) is
 > verified host-side, and the plugin sends the OTP via an OpenWA WhatsApp session — with synchronous
-> feedback to Supabase (401 on a bad signature, 503 on a dead session, 204 on accept).
+> feedback to Supabase (401 on a bad signature, 503 on a stopped or failed session, 204 on accept).
 
 ![type: extension](https://img.shields.io/badge/type-extension-blue.svg)
 ![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)
@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `supabase-otp-hook` |
-| **Version** | 0.3.26 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.3.27 |
+| **Released** | 2026-12-24 |
 | **Status** | beta |
 | **Author** | maplerichie |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.16 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.16 (tested 0.41.5) |
 | **Keywords** | supabase, auth, otp, sms, whatsapp, verification, standard-webhooks, openwa |
 | **Repository** | [OpenWA-plugins/supabase-otp-hook](https://github.com/rmyndharis/OpenWA-plugins/tree/main/supabase-otp-hook) |
 <!-- END DETAILS -->
@@ -36,19 +36,25 @@
   with a query string, which no signature covers) sends nothing.
 - **Configurable message** — `{appName}` and `{otp}` placeholders.
 - **Synchronous feedback** — the host verifies the signature (→ **401** on failure) and runs a
-  `session-alive` preflight (→ **503** on a dead WhatsApp session) before accepting, returning
-  **204** on success. Supabase learns immediately whether the OTP could be handed
-  off; a dead session no longer gets swallowed as a silent 202. The ack carries no body and no content
-  type, the one shape Supabase accepts from every supported host: Auth refuses a 200 or 202 whose
+  `session-alive` preflight (→ **503** when the WhatsApp session is stopped or its status is `failed`)
+  before accepting, returning **204** on success. A 204 says that OpenWA took the delivery, not that the
+  code can be sent: a session that reconnects, waits for a QR scan or needs action passes the preflight.
+  Its codes fail, are retried and end in the dead letters, while Supabase counts them as sent, so watch
+  the session's status or `GET /api/plugins/supabase-otp-hook/health`. The ack carries no body and no
+  content type, the one shape Supabase accepts from every supported host: Auth refuses a 200 or 202 whose
   content type does not parse to `application/json`, OpenWA 0.20.0 through 0.23.5 force `text/plain`
   on every ingress response, and 0.23.6 honors a declared `application/json` again.
-- **Fail-fast WhatsApp send** — a send that fails immediately (no live engine, the plugin not activated
-  for the session, the concurrent-capability limit) fails the delivery, so the host retries it and
-  dead-letters it for redrive instead of dropping the OTP, and
-  `GET /api/plugins/supabase-otp-hook/health` reports the last failure. A send that is only slow
-  finishes in the background: the ingress worker dispatch is bounded to 5 s, and an overrun would be
-  retried into a duplicate OTP. On OpenWA 0.32.0+ the host also clamps in-dispatch capability calls to
-  that remaining ingress budget and deduplicates send calls per delivery across retries.
+- **Failed sends are retried**: the plugin waits up to 4 s for a send to fail. A failure inside that time
+  (no live engine, the plugin not activated for the session, a connection that closed, a number that is
+  not on WhatsApp) fails the delivery, so the host retries it and dead-letters it for redrive instead of
+  dropping the OTP, and `GET /api/plugins/supabase-otp-hook/health` reports the last failure. After a
+  failure that leaves open whether the message went out, the retry can bring the same code twice. A send
+  that is still running after 4 s finishes in the background: the ingress worker dispatch is bounded to
+  5 s, and an overrun would be retried into a duplicate OTP. If such a send fails later, health and the
+  log show it, but nothing retries it. OpenWA shows typing before a text for half a second plus 45 ms a
+  character, so keep the whole message under about 60 characters to stay inside the 4 s. On OpenWA
+  0.32.0+ the host also clamps in-dispatch capability calls to that remaining ingress budget and
+  deduplicates send calls per delivery across retries.
 - **Per-user ordering + dedup** — ordered per `user.id`. On a host that supports `dedupOn`, dedup is
   keyed on the signed body, so an Auth retry of one hook invocation collapses instead of sending a
   second code, while a new sign-in carries a freshly generated OTP in that body and is not collapsed.
@@ -56,22 +62,27 @@
   retry: Auth mints a fresh `webhook-id` per attempt. Ordering and the retry/DLQ path need
   `QUEUE_ENABLED=true` on the host; with the queue off, ingress runs inline, takes no ordering lock,
   and makes one inline attempt. If that throws, the delivery is dead-lettered and the host's reconciler
-  replays it after about a minute (up to five attempts by default), so a code can arrive late.
+  replays it after one to two minutes (up to five attempts by default). By then the code has expired
+  unless you give it time, see [Code lifetime](#code-lifetime).
 
 ## What it does
 
 Supabase calls the OpenWA ingress URL. The host verifies the Standard Webhooks signature against the
-instance secret (→ 401 on a mismatch), runs the `session-alive` preflight (→ 503 on a dead session),
-persists the event for dedup, fast-acks Supabase with a bodiless **204**, then dispatches the
-sandboxed handler async from the ingress worker (retry + DLQ). The handler parses `{ user: { phone },
-sms: { otp } }`, normalizes the phone to `<digits>@c.us`, and fires the WhatsApp send in the background
-to stay within the worker's 5 s dispatch budget.
+instance secret (→ 401 on a mismatch), runs the `session-alive` preflight (→ 503 on a stopped or failed
+session), persists the event for dedup, fast-acks Supabase with a bodiless **204**, then dispatches the
+sandboxed handler async from the ingress worker (retry + DLQ). The handler takes the code from `sms.otp`
+and the number from `sms.phone`, which Supabase Auth sends from v2.180.0 on; without it, from
+`user.phone`, or from `user.new_phone` when a user adds a first phone number. It normalizes the number to
+`<digits>@c.us`, fires the WhatsApp send, and waits up to 4 s for it to fail, which stays within the
+worker's 5 s dispatch budget.
 
 ## Setup
 
 Requires OpenWA v0.8.16+ (the `standard-webhooks` signature scheme and the `response`/preflight
 ingress contract) with a logged-in WhatsApp session, and a Supabase project with phone auth on Supabase
 Auth v2.172.0+ (every Supabase Cloud project qualifies; an older self-hosted Auth rejects the 204 ack).
+Phone changes and phone MFA need Auth v2.180.0+: an older version does not tell the hook which number a
+code is for, so the code goes to the number on file.
 
 **Install the plugin, then set its base config, then enable it** (see [Install](#install) below) — in
 that order. Enabling validates the plugin's **base** (`*`) config and refuses to start without
@@ -118,18 +129,40 @@ curl -X POST "$OPENWA/api/integration/plugins/supabase-otp-hook/instances" \
 
 `secret` is optional: omit it and OpenWA auto-generates one, revealing the plaintext once in the
 create response. Either way, copy the **ingress URL** and the **plaintext secret** from the response:
-`https://<host>/api/ingress/supabase-otp-hook/default/send-sms`.
+`https://<host>/api/ingress/supabase-otp-hook/default/send-sms`. Supabase only accepts a secret that
+starts with `v1,whsec_`, and a generated one comes without it: give Supabase `v1,whsec_<generated secret>`.
 
 > The secret can only be set here or through `POST .../instances/:id/regenerate-secret` (which also
 > reveals the new plaintext once). The instance PATCH endpoint accepts `enabled`, `sessionScope` and
 > `config` only; it rejects a `secret` field with a 400. The secret is re-read per delivery, so a
-> regenerate needs no restart (paste the new value into Supabase).
+> regenerate needs no restart (paste the new value into Supabase, with `v1,whsec_` in front; until then its
+> requests are refused with 401). When Supabase holds two secrets for the hook
+> (`v1,whsec_<a>|v1,whsec_<b>`), the instance must hold the last one; from OpenWA 0.41.4 it can be either.
 
-**2. Create the Supabase Send SMS hook.** Dashboard → Authentication → Auth Hooks → Add hook → Send SMS hook → HTTPS. Paste the ingress URL, and set the hook's secret to the instance secret from step 1 (Supabase's form accepts a pasted secret; its Generate secret button is the alternative, used before minting the instance).
+**2. Create the Supabase Send SMS hook.** Dashboard → Authentication → Auth Hooks → Add hook → Send SMS hook → HTTPS. Paste the ingress URL, and set the hook's secret to the instance secret from step 1, in the form `v1,whsec_<secret>` (Supabase's form accepts a pasted secret; its Generate secret button is the alternative, used before minting the instance).
 
 **3. Enable phone auth.** Supabase → Authentication → Providers → Phone → enable, set SMS provider to the hook.
 
-**4. Test.** Trigger a phone-OTP sign-in. Supabase receives 204 and the OTP arrives in WhatsApp. A dead WhatsApp session yields 503 (visible to Supabase); a bad signature yields 401.
+**4. Test.** Trigger a phone-OTP sign-in. Supabase receives 204 and the OTP arrives in WhatsApp. A stopped WhatsApp session yields 503 (visible to Supabase); a bad signature yields 401.
+
+### Code lifetime
+
+Supabase Auth lets an SMS code expire after 60 s unless you set another time, and it counts from before the
+hook is called. A code that OpenWA has to retry can arrive after that, even after the new code the user asked
+for. Set the lifetime to 300 s or more (`sms_otp_exp` in the Supabase Management API, `GOTRUE_SMS_OTP_EXP` on a
+self-hosted Auth), or run OpenWA with `QUEUE_ENABLED=true`, whose retries come after 5 s and 15 s. Do not
+redrive the dead letter of an old code; let the user ask for a new one.
+
+### Quiet hours and sending caps
+
+OpenWA can refuse a send before it goes out, and Supabase has had its 204 by then. Give the session that
+sends codes room:
+
+- Quiet hours (OpenWA 0.41.3 and later) refuse every code until they end. Exempt the session with
+  `PATCH /api/sessions/<id>/config` and `{ "quietHours": false }`.
+- With `SEND_PACING_ENABLED=true`, a code for someone who never wrote to this number counts as a new
+  conversation. Keep `SEND_PACING_COLD_DAILY_CAP` and `SEND_PACING_WARMUP_SCHEDULE` above the sign-ins of a
+  busy day.
 
 ## Install
 
@@ -155,7 +188,7 @@ curl -X POST "$OPENWA/api/plugins/supabase-otp-hook/enable" \
 | Key | Type | Required | Description |
 | --- | --- | --- | --- |
 | `appName` | string | yes | Inserted into the message template's `{appName}` placeholder. |
-| `messageTemplate` | textarea | no (default `{appName} \| Your verification code is {otp}`) | WhatsApp message body. `{appName}` and `{otp}` are replaced. |
+| `messageTemplate` | textarea | no (default `{appName} \| Your verification code is {otp}`) | WhatsApp message body. `{appName}` and `{otp}` are replaced. Keep it short: under about 60 characters in all, a send that fails is still retried. WhatsApp can restrict a number that sends many first messages to people who have never written to it. |
 | `fallbackSessionId` | string | yes unless `sessionScope` names one session | Sending session when the instance is not bound to one. Used whenever `sessionScope` is blank **or** the wildcard `*`; ignored only when it names a real session. |
 | `debug` | boolean | no (default `false`) | Log inbound deliveries (resolved session/chatId), sends, and send failures. |
 
@@ -166,7 +199,7 @@ Session scope (which session sends) is also set at instance mint time, not in th
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.38.0+, when an enabled wildcard (`*`) instance exists alongside concrete instances (or when multiple enabled wildcard instances exist), the host withholds base `plugin.config` so each instance must carry its own config. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.38.0+, when an enabled wildcard (`*`) instance exists alongside concrete instances (or when multiple enabled wildcard instances exist), the host withholds base `plugin.config` so each instance must carry its own config. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - **OpenWA** ≥ 0.8.16 — Integration SDK v1 with the `standard-webhooks` ingress signature scheme and
   the `response`/preflight contract (`ctx.registerWebhook`, `webhook:ingress` permission).
@@ -187,13 +220,17 @@ Checked against the OpenWA v0.41.2 worker runtime with isolated services. This c
   `Retry-After: 5`, as for a dead session, and nothing is stored or sent; the retry is accepted once
   the plugin is running.
 - **Supabase** — HTTP Send SMS hook with Standard Webhooks signing. SQL (Postgres function) hook variant not supported.
-- **WhatsApp** — may rate-limit or require an approved business template for business-initiated messages. Adjust `messageTemplate` to match your approved wording.
+- **WhatsApp** can restrict a number that sends many first messages to people who have never written to it, and a code for a new user is such a message. No template has to be approved: that is a rule of the official WhatsApp Business API, which OpenWA does not use.
 
 ### Per-session config
 
 **Supported.** Every config field (`appName`, `messageTemplate`, `fallbackSessionId`, `debug`) may be
 overridden per WhatsApp session via the dashboard; an override takes effect on the next delivery (config
-is re-read per delivery). For example, two sessions can brand the OTP message differently. Note: this
+is re-read per delivery). For example, two sessions can brand the OTP message differently. From OpenWA
+0.18.0 on, the instance's own `config` wins over the override and over the base config: with the `appName`
+of the mint example above, an `appName` override does nothing. Change such a field with
+`PATCH /api/integration/plugins/supabase-otp-hook/instances/<id>`, or mint the instance without `config`,
+since the base config has to hold `appName` anyway. Note: this
 plugin's inbound channel is the Supabase webhook (not a WhatsApp message), so a per-session override
 applies to the session the instance is bound to (`sessionScope`) — bind each instance to a session, or
 set `fallbackSessionId`.
@@ -202,8 +239,8 @@ set `fallbackSessionId`.
 
 - Webhook secret stored as the instance secret (masked on dashboard reads after mint).
 - Signature verified **host-side, before any send or plugin code runs**, constant-time compare, 5-min replay window.
-- A bad signature returns **401** synchronously. A dead session returns **503** synchronously **only under
-  Option A** — the host-side preflight probes the instance's `sessionScope`, so a blank scope (Option B)
+- A bad signature returns **401** synchronously. A stopped or failed session returns **503** synchronously
+  **only under Option A**: the host-side preflight probes the instance's `sessionScope`, so a blank scope (Option B)
   skips the check and the delivery is acked `204` before the plugin runs. Neither case reaches plugin code.
 - Permissions: `webhook:ingress` + `messages:send` only (liveness is checked host-side, so no `engine:read`).
 

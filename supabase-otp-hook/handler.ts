@@ -3,8 +3,8 @@
 // Runs ASYNC. The host verifies the Standard Webhooks signature (manifest signature.scheme:
 // 'standard-webhooks') and runs the `session-alive` preflight BEFORE dispatching this handler, then
 // fast-acks Supabase (204) and enqueues this handler from the ingress worker (BullMQ, retry + DLQ). So
-// by the time we run, the request is authentic and the sending session is live; this handler only
-// parses the payload and fires the WhatsApp send.
+// by the time we run, the request is authentic and the sending session was neither stopped nor failed (one
+// that reconnects passes); this handler only parses the payload and fires the WhatsApp send.
 //
 // The return value is ignored — only whether this handler THROWS matters: a throw makes the host retry
 // (3×, backoff) then DLQ for redrive. Returning completes the JOB, but that is not quite "no retry":
@@ -25,6 +25,7 @@
 //   the worker dispatch has a 5 s budget, and an overrun is a retry → DUPLICATE OTP.
 
 import type { WebhookRequest, PluginMessagingCapability } from '../types/openwa';
+import { errorText } from './send-outcome.ts';
 
 export interface SupabaseSmsConfig {
   appName: string;
@@ -45,8 +46,8 @@ export interface HandlerDeps {
 }
 
 interface SupabaseSmsPayload {
-  user?: { phone?: unknown };
-  sms?: { otp?: unknown };
+  user?: { phone?: unknown; new_phone?: unknown };
+  sms?: { otp?: unknown; phone?: unknown; sms_type?: unknown };
 }
 
 /** Validate operator config defensively (host form is advisory, not enforced). */
@@ -77,7 +78,6 @@ export function phoneToChatId(phone: unknown): string | undefined {
   return digits.length > 0 ? `${digits}@c.us` : undefined;
 }
 
-/** Substitute {appName} and {otp} into the template in a single pass. */
 /**
  * A chat id reduced to what a diagnostic actually needs: enough to correlate two lines about the same
  * chat, not enough to identify its owner. Debug output is what gets pasted into a support thread or
@@ -88,21 +88,26 @@ export function maskChatId(chatId: string): string {
   return local.length <= 4 ? `***@${domain}` : `***${local.slice(-4)}@${domain}`;
 }
 
+/** Substitute {appName} and {otp} into the template in a single pass. */
 export function composeMessage(template: string, otp: string, appName: string): string {
   return template.replace(/\{appName\}|\{otp\}/g, token => (token === '{appName}' ? appName : otp));
 }
 
 /**
- * How long the handler waits for the send to fail before leaving it to finish in the background. Long
- * enough for the capability round trip that carries an instant rejection (plugin not activated for the
- * session, session has no live engine, at the concurrent-capability limit), and far short of the host's
- * 5 s dispatch budget, whose overrun is reported as a failed delivery and retried into a duplicate OTP.
+ * How long the handler waits for the send to fail before leaving it to finish in the background. The host
+ * shows typing before a text, for half a second plus 45 ms a character, so what WhatsApp makes of the
+ * message is known only after that: about 2.5 s for the default template. The window ends a second short of
+ * the host's 5 s dispatch budget, whose overrun is reported as a failed delivery and retried into a
+ * duplicate OTP.
  */
-const SEND_FAILFAST_MS = 1500;
+const SEND_FAILFAST_MS = 4000;
+
+// The host's texts for a call it ended itself.
+const HOST_ENDED = /^(?:webhook dispatch|capability '[^']+') timed out after \d+ms$/;
 
 /**
- * Handle one Supabase Send SMS delivery. The host has already verified the signature and confirmed the
- * session is live; this parses the payload and fires the WhatsApp send. See the file header.
+ * Handle one Supabase Send SMS delivery. The host has already verified the signature and that the
+ * session is neither stopped nor failed; this parses the payload and fires the WhatsApp send. See the file header.
  */
 export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Promise<void> {
   const cfg = deps.config;
@@ -122,10 +127,18 @@ export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Pro
     return;
   }
 
-  const chatId = phoneToChatId(payload?.user?.phone);
+  // `user.phone` is the number on file: for a phone change that is the OLD one, and an MFA code may be meant for
+  // another one. Supabase Auth names the recipient itself, in `sms.phone`, from v2.180.0 on. `new_phone` serves a
+  // user who has no number yet and nothing else, because an abandoned change leaves it in every later payload.
+  const chatId =
+    phoneToChatId(payload?.sms?.phone) ??
+    phoneToChatId(payload?.user?.phone) ??
+    (payload?.sms?.sms_type === 'mfa' ? undefined : phoneToChatId(payload?.user?.new_phone));
   const otp = typeof payload?.sms?.otp === 'string' ? payload.sms.otp : undefined;
   if (!chatId || !otp) {
     deps.log('supabase-otp-hook: missing phone or otp; not retrying', { hasPhone: !!chatId, hasOtp: !!otp });
+    // Nobody gets this code and Supabase was told 204, so health has to show it.
+    deps.onSendResult?.(`Supabase sent ${chatId ? 'no code' : 'no phone number'}`);
     return;
   }
 
@@ -168,23 +181,22 @@ export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Pro
   // Never the code itself: it is a live credential, and debug is on exactly when output is being shared.
   if (cfg.debug) deps.log('supabase-otp-hook: sending OTP', { debug: true, sessionId, chatId: maskChatId(targetChatId), textLength: text.length });
 
-  // The send is raced against a short deadline rather than fired and forgotten. The two failure modes
-  // pull in opposite directions and both are real:
+  // The send is raced against a deadline rather than fired and forgotten. The two failure modes pull in
+  // opposite directions and both are real:
   //
   //  - A send that is only SLOW must outlive this handler. The worker dispatch is bounded to 5 s
   //    (INGRESS_DISPATCH_TIMEOUT_MS) and an overrun reaches the host as a failed delivery, which retries
   //    the job and sends the contact a DUPLICATE OTP.
-  //  - A send that has ALREADY FAILED must not be swallowed. The capability layer rejects instantly when
-  //    the plugin is not activated for the session, when the session has no live engine, and when the
-  //    plugin is at its concurrent-capability limit. Supabase was acked 204 before this handler ran and
-  //    never retries such a delivery itself, so backgrounding it lost the code outright, with one warn
-  //    line to show for it.
+  //  - A send that has FAILED must not be swallowed. Supabase was acked 204 before this handler ran and
+  //    never retries such a delivery itself, so backgrounding the failure lost the code outright, with one
+  //    warn line to show for it.
   //
   // Throwing inside the window hands the delivery back to the host, which retries it with backoff and
-  // writes a dead-letter row for redrive once the attempts are spent. Nothing was delivered in that
-  // case, so a retry cannot duplicate anything. On OpenWA 0.32.0+ the host also clamps webhook
-  // capability deadlines to INGRESS_DISPATCH_TIMEOUT_MS and deduplicates send calls per delivery
-  // across retries; keeping failFastMs at 2000 ms still protects older (>=0.15.0) hosts.
+  // writes a dead-letter row for redrive once the attempts are spent. Most failures mean that nothing was
+  // sent; after one that leaves it open, the retry can bring the same code a second time. On OpenWA 0.32.0+
+  // the host also clamps webhook capability deadlines to INGRESS_DISPATCH_TIMEOUT_MS and deduplicates send
+  // calls per delivery across retries.
+  let returned = false;
   const settled = deps.messages.sendText(sessionId, targetChatId, text).then(
     () => {
       if (cfg.debug) deps.log('supabase-otp-hook: sendText ok', { debug: true, sessionId, chatId: maskChatId(targetChatId) });
@@ -192,7 +204,15 @@ export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Pro
       return null;
     },
     (err: unknown) => {
-      const error = err instanceof Error ? err.message : String(err);
+      const error = errorText(err);
+      // The host ends a call with the delivery's budget, whatever becomes of the message, and it usually
+      // arrives. Health keeps what it says: this is neither a delivered code nor a lost one.
+      if (returned && HOST_ENDED.test(error)) {
+        deps.log('supabase-otp-hook: no result for a slow send; the code may have arrived', {
+          sessionId, chatId: maskChatId(targetChatId), error,
+        });
+        return error;
+      }
       deps.log('supabase-otp-hook: sendText failed', {
         sessionId, chatId: maskChatId(targetChatId), error,
       });
@@ -213,6 +233,7 @@ export async function handleSendSms(deps: HandlerDeps, req: WebhookRequest): Pro
     timer = setTimeout(() => resolve(pending), failFastMs);
   });
   const outcome = await Promise.race([settled, deadline]);
+  returned = true;
   clearTimeout(timer);
   if (outcome !== pending && outcome !== null) {
     throw new Error(`supabase-otp-hook: WhatsApp send failed: ${outcome}`);

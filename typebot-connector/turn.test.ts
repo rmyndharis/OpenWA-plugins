@@ -1,11 +1,26 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, PluginConversationsCapability, ConversationSendEnvelope, PluginStorage } from '../types/openwa';
 import type { TypebotConfig, NormalizedResponse, Awaiting, SessionState } from './typebot-types.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import { SessionStore } from './session-store.ts';
-import { handleTurn, type TurnDeps } from './turn.ts';
+import * as turn from './turn.ts';
+import type { TurnDeps } from './turn.ts';
 import { TypebotHttpError } from './typebot-client.ts';
+
+// How long the connector waits for more files is no matter here, so that time passes at once.
+mock.timers.enable({ apis: ['setTimeout'] });
+const handleTurn: typeof turn.handleTurn = async (...args) => {
+  let done = false;
+  const over = () => { done = true; };
+  const running = turn.handleTurn(...args);
+  running.then(over, over);
+  while (!done) {
+    await new Promise(resolve => setImmediate(resolve));
+    mock.timers.tick(3000);
+  }
+  return running;
+};
 
 const cfg: TypebotConfig = { apiHost: 'https://typebot.io', publicId: 'bot', respondInGroups: true, sessionTimeoutMinutes: 30, passContactVariables: true };
 
@@ -23,6 +38,8 @@ const msg = (over: Partial<IncomingMessage> = {}): IncomingMessage =>
   ({ id: 'm', from: 'x', to: 'y', chatId: 'c@c.us', body: 'hi', type: 'chat', timestamp: 0,
      fromMe: false, isGroup: false, ...over }) as IncomingMessage;
 
+const canonicalId = async (_: string, id: string) => id;
+
 function deps(clientOver: Partial<Record<'startChat' | 'continueChat' | 'uploadFile', unknown>>, storage = fakeStorage()) {
   const sent: ConversationSendEnvelope[] = [];
   const conversations: PluginConversationsCapability = { send: async e => void sent.push(e) };
@@ -32,7 +49,7 @@ function deps(clientOver: Partial<Record<'startChat' | 'continueChat' | 'uploadF
     uploadFile: async (_s: string, _b: string, _f: unknown) => (typeof clientOver.uploadFile === 'function' ? (clientOver.uploadFile as any)(_s, _b, _f) : clientOver.uploadFile) ?? 'https://cdn/f',
   };
   const store = new SessionStore(storage);
-  const d: TurnDeps = { cfg, client: client as any, store, lock: new KeyedAsyncLock(), conversations, now: () => 1000, log: () => {} };
+  const d: TurnDeps = { cfg, client: client as any, store, lock: new KeyedAsyncLock(), conversations, canonicalId, now: () => 1000, log: () => {} };
   return { d, sent, store };
 }
 
@@ -123,7 +140,7 @@ test('cards and omitted attachments leave the current text input pending', async
     assert.equal(uploaded, 0, incoming.type);
     assert.equal(sent.length, 1, incoming.type);
     assert.equal(sent[0].type, 'text');
-    assert.deepEqual(await store.get('sess:c@c.us'), state, incoming.type);
+    assert.deepEqual(await store.get('sess:c@c.us'), { ...state, askedAt: 1000, seenIds: ['m'] }, incoming.type);
   }
 });
 
@@ -140,7 +157,7 @@ test('an image without a caption leaves an audio-only text input pending', async
   assert.equal(continued, 0);
   assert.equal(uploaded, 0);
   assert.deepEqual(sent.map(s => s.text), ['Please type your answer to continue.']);
-  assert.deepEqual(await store.get('sess:c@c.us'), state);
+  assert.deepEqual(await store.get('sess:c@c.us'), { ...state, askedAt: 1000, seenIds: ['m'] });
 });
 
 test('expired session (404) → clear + startChat restart, new state persisted', async () => {
@@ -150,7 +167,7 @@ test('expired session (404) → clear + startChat restart, new state persisted',
     input: { kind: 'text', blockId: 'b2', attachmentsEnabled: false },
   };
   const { d, sent, store } = deps({
-    continueChat: () => { throw new TypebotHttpError(404, 'gone'); },
+    continueChat: () => { throw new TypebotHttpError(404, '{"message":"Session expired. You need to start a new session.","code":"NOT_FOUND"}'); },
     startChat: restarted,
   });
   await store.set('sess:c@c.us', { sessionId: 'S1', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity: 1000 });
@@ -158,6 +175,87 @@ test('expired session (404) → clear + startChat restart, new state persisted',
   assert.deepEqual(sent.map(s => s.text), ['Restarted']);
   const state = await store.get('sess:c@c.us');
   assert.equal(state?.sessionId, 'S2');
+});
+
+// The host's own abort text, its text for a call it gave up on, and what a proxy in front of Typebot answers.
+const TIMEOUTS = [
+  new Error('The operation was aborted due to timeout'),
+  new Error("capability 'net.fetch' timed out after 30000ms"),
+  new TypebotHttpError(504, 'Gateway Timeout'),
+];
+
+test('a turn that takes too long ends the flow with a notice, and the next message starts again', async () => {
+  // Typebot finishes the turn although nobody waits for it, so the next message would answer a question the
+  // contact has never seen.
+  for (const error of TIMEOUTS) {
+    let starts = 0;
+    let slow = true;
+    const answers: unknown[] = [];
+    const { d, sent, store } = deps({
+      startChat: () => ({ sessionId: `S${++starts}`, bubbles: [{ kind: 'text', markdown: 'Your question?' }], input: { kind: 'text', blockId: 'q', attachmentsEnabled: false } }),
+      continueChat: (_s: string, m: unknown) => {
+        answers.push(m);
+        if (slow) throw error;
+        return { bubbles: [], input: undefined };
+      },
+    });
+    await handleTurn(d, 'sess', 'Engine', msg({ id: 'a' }));
+    await handleTurn(d, 'sess', 'Engine', msg({ id: 'b', body: 'where is my parcel?' }));
+    assert.equal(sent.at(-1)?.text, 'Sorry, that took too long. Please send a message to start again.', error.message);
+    assert.equal(await store.get('sess:c@c.us'), null, error.message);
+    slow = false;
+    await handleTurn(d, 'sess', 'Engine', msg({ id: 'c', body: 'are you there?' }));
+    assert.deepEqual(answers, ['where is my parcel?'], error.message);
+    assert.equal(starts, 2, error.message);
+  }
+});
+
+test('a first message whose start takes too long is answered as well', async () => {
+  const { d, sent, store } = deps({ startChat: () => { throw TIMEOUTS[0]; } });
+  await handleTurn(d, 'sess', 'Engine', msg());
+  assert.deepEqual(sent.map(s => s.text), ['Sorry, that took too long. Please send a message to start again.']);
+  assert.equal(await store.get('sess:c@c.us'), null);
+});
+
+test('any other failure of Typebot keeps the step and asks for the answer again', async () => {
+  // The last one is what a proxy says while the Typebot behind it restarts.
+  for (const error of [new TypebotHttpError(500, 'boom'), new Error('connect ECONNREFUSED 203.0.113.7:443'), new TypebotHttpError(404, '404 page not found\n')]) {
+    let away = true;
+    const answers: unknown[] = [];
+    const { d, sent, store } = deps({
+      continueChat: (_: string, m: unknown) => {
+        if (away) throw error;
+        answers.push(m);
+        return { bubbles: [{ kind: 'text', markdown: 'Noted.' }] };
+      },
+    });
+    let minutes = 29;
+    d.now = () => minutes * 60_000;
+    await store.set('sess:c@c.us', { sessionId: 'S1', awaiting: { kind: 'text', blockId: 'b', attachmentsEnabled: false }, lastActivity: 0 });
+    await assert.rejects(handleTurn(d, 'sess', 'Engine', msg({ id: 'a', body: 'Budi' })), error);
+    assert.deepEqual(sent.map(s => s.text), ['Sorry, that did not come through. Please send it again.']);
+    away = false;
+    minutes = 58; // the time to answer runs from the notice
+    await handleTurn(d, 'sess', 'Engine', msg({ id: 'b', body: 'Budi' }));
+    assert.deepEqual(answers, ['Budi']);
+    assert.equal(sent.at(-1)?.text, 'Noted.');
+  }
+});
+
+test('a message that finds Typebot away starts no flow and gets no answer', async () => {
+  const error = new Error('fetch failed');
+  const { d, sent, store } = deps({ startChat: () => { throw error; } });
+  await assert.rejects(handleTurn(d, 'sess', 'Engine', msg()), error);
+  assert.deepEqual(sent, []);
+  assert.equal(await store.get('sess:c@c.us'), null);
+});
+
+test('an upload that takes too long is asked for again and keeps the step', async () => {
+  const { d, sent, store } = deps({ uploadFile: () => { throw TIMEOUTS[0]; } });
+  await store.set('sess:c@c.us', { sessionId: 'S1', awaiting: { kind: 'file', blockId: 'f' }, lastActivity: 1000 });
+  await handleTurn(d, 'sess', 'Engine', msg({ type: 'image', body: '', media: { mimetype: 'image/png', data: 'AAAA' } }));
+  assert.match(sent[0].text ?? '', /upload failed/);
+  assert.equal((await store.get('sess:c@c.us'))?.sessionId, 'S1');
 });
 
 // ── Contact variables (0.1.1) ───────────────────────────────────────────────────────────────────────
@@ -179,7 +277,7 @@ function depsCapturingVars() {
   };
   const d: TurnDeps = {
     cfg, client: client as any, store: new SessionStore(fakeStorage()), lock: new KeyedAsyncLock(),
-    conversations, now: () => 1000, log: () => {},
+    conversations, canonicalId, now: () => 1000, log: () => {},
   };
   return { d, seen };
 }
@@ -246,7 +344,7 @@ test('one failed part does not silence the rest of the turn', async () => {
   };
   const d: TurnDeps = {
     cfg, client: client as any, store: new SessionStore(fakeStorage()), lock: new KeyedAsyncLock(),
-    conversations, now: () => 1000, log: () => {},
+    conversations, canonicalId, now: () => 1000, log: () => {},
   };
   await handleTurn(d, 'sess', 'Engine', msg()); // must not reject
   assert.equal(calls, 2, 'every part was attempted');
@@ -353,7 +451,7 @@ test('at an optional file step a late skip word is ignored and a live one skips'
   await handleTurn(d, 'sess', 'Engine', msg({ body: 'Lewati', timestamp: ago(60) }));
   assert.deepEqual(sent, [], 'the late one gets no answer, not even a fallback');
   assert.deepEqual(calls.answers, []);
-  await handleTurn(d, 'sess', 'Engine', msg({ body: 'Lewati', timestamp: ago(0) }));
+  await handleTurn(d, 'sess', 'Engine', msg({ id: 'm2', body: 'Lewati', timestamp: ago(0) }));
   assert.deepEqual(calls.answers, [undefined]);
 });
 
@@ -386,7 +484,7 @@ test('unsupported input delivers its notice and clears stored session so subsequ
   assert.match(sent[1].text ?? '', /can't be shown on WhatsApp/);
   assert.equal(await store.get('sess:c@c.us'), null, 'unsupported input must not remain persisted as awaiting');
 
-  await handleTurn(d, 'sess', 'Engine', msg({ body: 'hi again' }));
+  await handleTurn(d, 'sess', 'Engine', msg({ id: 'm2', body: 'hi again' }));
   assert.equal(continues, 0, 'next message must not call continueChat on the unsupported block');
   assert.equal(starts, 2, 'next message starts a fresh flow');
 });
@@ -415,7 +513,7 @@ test('changing publicId or apiHost invalidates stored session from the previous 
   assert.equal((await first.store.get('sess:c@c.us'))?.sessionId, 'S-1');
 
   const secondCfg: TypebotConfig = { ...cfg, publicId: 'other-bot' };
-  await handleTurn({ ...first.d, cfg: secondCfg }, 'sess', 'Engine', msg({ body: 'next' }));
+  await handleTurn({ ...first.d, cfg: secondCfg }, 'sess', 'Engine', msg({ id: 'm2', body: 'next' }));
   assert.equal(continues, 0, 'must not continue S-1 against a newly configured publicId');
   assert.equal(starts, 2, 'starts a fresh session on the new bot');
   assert.equal((await first.store.get('sess:c@c.us'))?.sessionId, 'S-2');
@@ -445,41 +543,52 @@ test('duplicate non-empty msg.id does not advance an active Typebot session twic
   assert.equal((await store.get('sess:c@c.us'))?.awaiting.blockId, 'b2');
 });
 
-test('expired session (400/404) during uploadFile clears state and restarts the flow instead of looping', async () => {
-  for (const status of [400, 404]) {
-    let starts = 0;
-    const { d, store, sent } = deps({
-      uploadFile: () => {
-        throw new TypebotHttpError(status, 'Session not found');
-      },
-      startChat: () => {
-        starts++;
-        return {
-          sessionId: 'S-NEW',
-          bubbles: [{ kind: 'text', markdown: 'Welcome back' }],
-          input: { kind: 'text', blockId: 'b-start', attachmentsEnabled: false },
-        };
-      },
-    });
-    await store.set('sess:c@c.us', {
-      sessionId: 'S-EXPIRED',
-      awaiting: { kind: 'file', blockId: 'b-file' },
-      lastActivity: 1_000_000,
-      botKey: `${cfg.apiHost}|${cfg.publicId}`,
-    });
-    await handleTurn(
-      d,
-      'sess',
-      'Engine',
-      msg({
-        id: `m-${status}`,
-        type: 'image',
-        body: '',
-        media: { mimetype: 'image/png', data: Buffer.from('x').toString('base64'), filename: 'a.png' },
-      }),
-    );
-    assert.equal(starts, 1);
-    assert.equal((await store.get('sess:c@c.us'))?.sessionId, 'S-NEW');
-    assert.equal(sent.some(s => s.text === 'Welcome back'), true);
+const receipt: Awaiting = { kind: 'file', blockId: 'b-file' };
+const sendPhoto = async (error: Error, awaiting: Awaiting = receipt) => {
+  let starts = 0;
+  const { d, store, sent } = deps({
+    uploadFile: () => { throw error; },
+    startChat: () => {
+      starts++;
+      return { sessionId: 'S-NEW', bubbles: [{ kind: 'text', markdown: 'Welcome back' }], input: { kind: 'text', blockId: 'b-start', attachmentsEnabled: false } };
+    },
+  });
+  await store.set('sess:c@c.us', { sessionId: 'S-OLD', awaiting, lastActivity: 1000, botKey: `${cfg.apiHost}|${cfg.publicId}` });
+  await handleTurn(d, 'sess', 'Engine', msg({ type: 'image', body: '', media: { mimetype: 'image/heic', data: 'AAAA' } }));
+  return { starts, texts: sent.map(s => s.text), row: await store.get('sess:c@c.us') };
+};
+
+test('an upload for a session Typebot no longer has restarts the flow', async () => {
+  for (const text of ["Can't find session", "Can't find typebot", "Can't find currentBlockId in session state", 'Current block does not expect file upload']) {
+    const { starts, texts, row } = await sendPhoto(new TypebotHttpError(400, JSON.stringify({ message: text, code: 'BAD_REQUEST' })));
+    assert.equal(starts, 1, text);
+    assert.deepEqual(texts, ['Welcome back'], text);
+    assert.equal(row?.sessionId, 'S-NEW', text);
+  }
+});
+
+test('a file Typebot does not accept is answered with the reason and keeps the flow', async () => {
+  const kind = 'That kind of file is not accepted here. Please send a different one';
+  const size = 'That file is too large. Please send a smaller one';
+  const failed = 'Sorry, that upload failed. Please try sending the file again';
+  const optional: Awaiting = { ...receipt, skipLabel: 'Lewati' };
+  const attachment: Awaiting = { kind: 'text', blockId: 'b', attachmentsEnabled: true };
+  for (const [error, awaiting, want] of [
+    [new TypebotHttpError(400, '{"message":"File type image/heic not allowed"}'), receipt, `${kind}.`],
+    [new TypebotHttpError(400, '{"message":"File type image/heic not allowed"}'), optional, `${kind}. Or reply "Lewati" to skip this step.`],
+    [new TypebotHttpError(400, '{"message":"File size exceeds the 2MB limit"}'), receipt, `${size}.`],
+    [new TypebotHttpError(400, '{"message":"File size exceeds the 10MB limit"}'), attachment, `${size}, or type to continue.`],
+    [new TypebotHttpError(400, '<Error><Code>EntityTooLarge</Code></Error>'), receipt, `${size}.`],
+    [new TypebotHttpError(413, 'File size limit exceeded'), receipt, `${size}.`],
+    // These say nothing about the session: a wrong signature, a missing bucket, no route for uploads at all.
+    [new TypebotHttpError(400, '<Error><Code>AuthorizationHeaderMalformed</Code></Error>'), receipt, `${failed}.`],
+    [new TypebotHttpError(404, '<Error><Code>NoSuchBucket</Code></Error>'), receipt, `${failed}.`],
+    [new TypebotHttpError(404, 'Not found'), receipt, `${failed}.`],
+  ] as Array<[Error, Awaiting, string]>) {
+    const { starts, texts, row } = await sendPhoto(error, awaiting);
+    assert.deepEqual(texts, [want]);
+    assert.equal(starts, 0, want);
+    assert.equal(row?.sessionId, 'S-OLD', want);
+    assert.deepEqual(row?.awaiting, awaiting);
   }
 });

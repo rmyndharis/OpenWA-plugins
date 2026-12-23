@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.31 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.9.32 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.41.5) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -57,21 +57,73 @@ the order Chatwoot committed them: one committed before the last change applied 
 ignored, whatever order the webhooks arrive in. A chat whose conversation was deleted in Chatwoot while
 an agent held it returns to the bots when the next message creates its replacement.
 
+### Contacts and conversations
+
+- **One conversation per contact and WhatsApp number.** A customer who writes to two numbers of one inbox has a
+  conversation with each, and an agent's reply goes out from the number its conversation belongs to.
+- **An agent can write first.** A message in a conversation an agent starts goes to the WhatsApp chat the contact
+  came from, and the answer comes back into it. A contact without such a chat, or whose phone number was changed in
+  Chatwoot since, gets it at that number. With several numbers on one inbox, the one that has a chat with the contact
+  sends it. Which one writes to a contact that is new to all of them is not defined, so give each number its own
+  inbox if agents write first.
+- **Auto-assignment holds a chat.** Where Chatwoot gives every new conversation to an agent, the other bots answer
+  its first message at most: newer Chatwoot versions assign the agent a moment after they create the conversation.
+  Turn auto-assignment off for the inbox if the bots are to answer first.
+- **Chatwoot's automatic messages stay in Chatwoot.** The greeting, the out-of-office message and the CSAT survey of
+  the inbox are not sent to WhatsApp, although agents see them in the conversation.
+
+### How messages arrive
+
+- **An agent's text** is Markdown, as Chatwoot's editor writes it, and is sent in WhatsApp's own formatting. Stars
+  typed the WhatsApp way (`*word*`) are Markdown too, and arrive as italic. A bold or italic word arrives plain where
+  another star or underscore on its line, as in `*123#`, would break its formatting, and so does a bold text with a
+  masked number like `0812****5678`.
+- **A file an agent sends** goes out about two seconds after Chatwoot announces it, because Chatwoot stores a file only
+  after it has announced the message.
+- **An audio file** goes out as a voice note only when it is Ogg/Opus (`.ogg`, `.oga`, `.opus`), and as an audio file
+  otherwise, like the MP3 Chatwoot records in an API inbox. Text written with it goes out first, on its own.
+- **A picture the Baileys engine cannot decode**, such as a BMP or one of over 50 megapixels, goes out as a file.
+- **A document** arrives as `file` on Baileys with an OpenWA up to 0.41.3, and under its own name otherwise.
+- **A file that does not reach Chatwoot**, because it is too large, could not be downloaded, or `relayMedia` is off,
+  is named by a line such as `📷 Photo` or `📎 contract.pdf`, with its caption below.
+- **A quoted message** that Chatwoot cannot link, such as an agent's reply, stands above the answer as text, cut to
+  300 characters.
+
+### Failed replies
+
+A reply that OpenWA refuses (quiet hours, a daily allowance) or cannot send, such as one with an attachment it
+cannot fetch, is shown as failed in Chatwoot, with OpenWA's reason, and counts in the plugin health. OpenWA repeats
+the delivery on its own, for some minutes or, with `QUEUE_ENABLED=true`, for some seconds, and the reply turns to
+sent if one gets through. **Retry** on the message in Chatwoot sends it again as well, and a failed reply an agent
+deletes there is not sent any more. The webhook has to carry `message_updated` for both. A reply whose send ended
+without an answer is not marked, because the customer may have it.
+
+A reply written while OpenWA is down never reaches the adapter. With an account-level webhook, Chatwoot shows it
+as sent and does not deliver it again. With the inbox's own webhook, Chatwoot itself marks it as failed, and
+**Retry** sends it once OpenWA is back, up to a day later. To use that webhook (Chatwoot v4.13.0 or newer), open
+the settings of the API inbox, set its **Webhook URL** to the ingress URL of step 3, and use the webhook secret
+shown there for the instance. It carries every event, an account-level webhook only those it is subscribed to.
+Set up one of the two, not both.
+
 ## Setup
 
 > **Chatwoot version:** you need Chatwoot **v4.12.0 or newer** — the first release whose account-level
 > webhooks carry a per-webhook secret and a timestamped HMAC signature (`X-Chatwoot-Signature` +
 > `X-Chatwoot-Timestamp`). Older releases send unsigned webhooks, which OpenWA rejects with a 401.
-> Agent-bot / inbox webhooks are **not** supported — use an account-level webhook (Integrations → Webhooks).
+> On Chatwoot Cloud the plan of the account has to include API access and webhooks.
+> An agent bot's webhook is **not** supported. From v4.13.0 the inbox's own webhook URL is signed too and can
+> take the place of the account-level webhook of step 2, see [Failed replies](#failed-replies).
 
 1. **Chatwoot — API-channel inbox.** Create an API-channel inbox and note its **inbox ID**.
-2. **Chatwoot — account-level webhook.** Integrations → Webhooks → add a webhook subscribed to
-   `message_created`, `conversation_updated`, and `conversation_status_changed`; copy the webhook **secret** shown on the edit form.
+2. **Chatwoot: account-level webhook.** Integrations → Webhooks → add a webhook subscribed to
+   `message_created`, `message_updated`, `conversation_updated`, and `conversation_status_changed`; copy the webhook **secret** shown on the edit form.
    Chatwoot generates this secret itself and won't accept a custom one — so it must be copied **into**
    OpenWA (the reverse direction is impossible).
-3. **OpenWA — mint an instance with that secret.** OpenWA verifies every webhook delivery against the
-   instance's ingress secret, so it must equal the Chatwoot secret from step 2. Mint via the REST API
-   (the only path that accepts a secret today):
+3. **OpenWA: create an instance with that secret.** OpenWA verifies every webhook delivery against the
+   instance's ingress secret, so it must equal the Chatwoot secret from step 2. In the dashboard (OpenWA 0.10.2
+   or newer), open the plugin's **Instances**, choose **Create instance**, and enter the id of your WhatsApp
+   session as **Session scope**, the Chatwoot secret as **Ingress secret**, and the `config` object below as
+   **Config**. The REST API does the same on every version:
 
    ```bash
    curl -X POST "$OPENWA/api/integration/plugins/chatwoot-adapter/instances" \
@@ -89,14 +141,14 @@ an agent held it returns to the bots when the next message creates its replaceme
      }'
    ```
 
-   The response reveals the **ingress URL** (once):
-   `{BASE_URL}/api/ingress/chatwoot-adapter/{instanceId}/chatwoot`.
+   The dashboard and every API response show the **ingress URL** of the instance:
+   `{BASE_URL}/api/ingress/chatwoot-adapter/{instanceId}/chatwoot`. Only the secret is shown just once.
 
-   > ⚠️ **Do not mint the instance from the dashboard**: its instance form has no secret field and
-   > auto-generates a random one that can never match Chatwoot's — every agent reply then fails with a
-   > 401 (see [Troubleshooting](#troubleshooting)). If you already did, delete the instance and re-mint
-   > via the API above; an instance's secret cannot be edited after minting (only regenerated to a new
-   > random one).
+   > ⚠️ **Do not leave the secret empty.** OpenWA then generates a random one that can never match
+   > Chatwoot's, and every agent reply fails with a 401 (see [Troubleshooting](#troubleshooting)). The
+   > dashboard of an OpenWA before 0.10.2 has no field for it, so use the REST API there. An instance's
+   > secret cannot be edited later (only regenerated to a new random one): delete the instance and create
+   > it again.
 4. **Chatwoot — set the webhook URL** to the ingress URL from step 3.
 
 ## Install
@@ -119,19 +171,31 @@ curl -X POST "$OPENWA/api/plugins/chatwoot-adapter/enable" \
 | Key | Type | Required | Description |
 | --- | --- | --- | --- |
 | `baseUrl` | string | yes | Public `https` URL of your Chatwoot (Cloud or public-domain self-hosted). Its host is auto-added to the outbound allowlist. Private/LAN hosts are not supported. |
-| `apiToken` | string (secret) | yes | A Chatwoot access token with access to the API-channel inbox. |
+| `apiToken` | string (secret) | yes | The access token of a Chatwoot agent or administrator (Profile > Access Token) with access to the API-channel inbox. The token of an agent bot does not work, because Chatwoot lets no bot look up contacts. |
 | `accountId` | number | yes | Your Chatwoot account id. |
 | `inboxId` | number | yes | The API-channel inbox id this adapter posts into and relays replies from. |
 | `relayGroups` | boolean | no (default `true`) | Relay group chats (one synthetic contact per group, sender-prefixed). |
 | `relayMedia` | boolean | no (default `true`) | Upload inbound media to Chatwoot as attachments. |
 | `relayOwnMessages` | boolean | no (default `true`) | Mirror messages you send from your own phone into Chatwoot, so an agent sees both sides of the conversation. Turn it off to relay only what contacts send you. |
-| `backfillLimit` | number | no (default `0`) | When a chat first opens in Chatwoot, import this many recent messages (both directions) so agents see prior context. Attachments come with the newest 25 messages (a larger window cannot be read with its media inside the host's 30-second budget); older media arrives as a placeholder line. `0` disables it; clamped to 100 host-side. Needs OpenWA 0.8.6+ and the whatsapp-web.js engine (Baileys has no history support). |
-| `backfillAllOnce` | boolean | no (default `false`) | Also run a one-time sweep importing every existing chat's history on setup. Needs `backfillLimit` > 0. Runs once per session. |
+| `backfillLimit` | number | no (default `0`) | When a chat first opens in Chatwoot, import this many recent messages (both directions, or only the contact's side with `relayOwnMessages` off) so agents see prior context. Attachments come with the newest 25 messages (a larger window cannot be read with its media inside the host's 30-second budget); older media arrives as a placeholder line. `0` disables it; clamped to 100 host-side. Needs the whatsapp-web.js engine (Baileys has no history support). |
+| `backfillAllOnce` | boolean | no (default `false`) | Also run a one-time sweep importing every existing chat's history. It starts with the next message the session receives. Needs `backfillLimit` > 0 and the whatsapp-web.js engine. Runs once per session. |
 
 History import copies messages, not WhatsApp's view of a chat. Imported messages keep their order, but
-Chatwoot shows each at the time it was imported, since its API cannot set the displayed time. Profile
+Chatwoot shows each at the time it was imported, since its API cannot set the displayed time. Where Chatwoot
+took no messages for a while during an import, a new message can stand above older ones. Profile
 pictures are not copied, nor is a chat's pinned, archived or muted state (Chatwoot has no pinned
 conversations).
+
+Only a chat that is new in Chatwoot is imported. One that has been open there for three days without an
+import, because the import was switched on later for example, is left as it is: the adapter no longer knows
+which of its messages Chatwoot already has.
+
+An import with messages missing is tried again. That of all chats goes on with a message that arrives at least
+five minutes later, also after Chatwoot stopped answering or the settings changed. That of a single chat goes
+on with the chat's next message, and once it has failed twice, with one at least five minutes later; what
+arrives in between is relayed at once. A chat whose import fails three times is left out, and the plugin health
+counts it. An outage of Chatwoot does not count, nor does a try whose new message it did not take either, and
+one in which it could only not take some of the history for the moment counts for a quarter.
 
 The Chatwoot webhook **secret** and the instance's **session scope** are set when you mint the instance (they
 are not part of the config above).
@@ -144,10 +208,13 @@ public host is added to the outbound allowlist). To use a self-hosted Chatwoot:
 
 - Put it behind a public domain with TLS, or expose it through a tunnel (Cloudflare Tunnel, ngrok, …) and set
   `baseUrl` to that public URL.
+- If OpenWA is on a private or LAN address, set `SAFE_FETCH_ALLOW_PRIVATE_NETWORK=true` in the environment of
+  Chatwoot v4.14.1 or newer. It does not call a webhook at such an address otherwise, and v4.14.0 never does.
 - Media flows through this URL both ways — inbound uploads (`attachments[]`) and the host fetching an outbound
   attachment. A tunnel or reverse proxy with a small body-size limit can return **502/530** on large files; raise
-  the limit (e.g. nginx `client_max_body_size`, or your tunnel's max request size). Oversized inbound media that
-  the engine already dropped for size is relayed as a short placeholder instead of an empty message.
+  the limit (e.g. nginx `client_max_body_size`, or your tunnel's max request size). An upload has 30 seconds, the
+  most OpenWA gives a plugin's request; a file over about 150 KB that needs longer is only named
+  (see [How messages arrive](#how-messages-arrive)).
 
 ## Troubleshooting
 
@@ -157,30 +224,30 @@ Work down this list:
 
 | Cause | Check | Fix |
 | --- | --- | --- |
-| The instance's ingress secret ≠ the Chatwoot webhook secret (by far the most common — every instance minted from the dashboard has an auto-generated secret that can't match Chatwoot's) | Compare the secret on the Chatwoot webhook edit form with the one the instance was minted with | Delete the instance and re-mint via the REST API with `secret` = the Chatwoot webhook secret (Setup step 3) |
+| The instance's ingress secret ≠ the Chatwoot webhook secret (by far the most common: an instance created without a secret has an auto-generated one that can't match Chatwoot's) | Compare the secret on the Chatwoot webhook edit form with the one the instance was created with | Delete the instance and create it again with the Chatwoot webhook secret (Setup step 3) |
 | The Chatwoot webhook was re-created (or its secret reset) after the instance was minted | Same as above | Re-mint the instance with the new secret. From OpenWA 0.36.0, deleting a session's only instance returns the chats agents hold there to the bots (see [Compatibility](#compatibility)) |
 | Clock skew beyond the 300-second signature tolerance | Compare `date -u` on the Chatwoot and OpenWA hosts | Sync both hosts with NTP |
 | Chatwoot older than v4.12.0 | Its account webhooks are unsigned | Upgrade Chatwoot |
 
 Inbound is unaffected by all of these because it authenticates to Chatwoot's REST API with the
-`apiToken`, not through the webhook. A **404** (instead of 401) means the URL itself is wrong — unknown
-instance id or route — so re-copy the ingress URL from the mint response.
+`apiToken`, not through the webhook. A **404** (instead of 401) means that the URL is wrong or the instance is
+disabled, so copy the ingress URL again from the instance in the dashboard.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped across inbound, own-send, history-backfill, and retry-drain paths so HD photos and videos are not relayed twice.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services, and in a local OpenWA against Chatwoot 4.21.0, with a stand-in for WhatsApp. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. A photo or video that WhatsApp delivers in several qualities is relayed once: OpenWA marks the copies (`hdCopyOf`) from 0.34.0 on Baileys and from 0.41.3 on both engines, and the adapter skips them everywhere.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
   sandbox-bridged `engine.getChatHistory` for the history backfill, and `engine.canonicalChatId` for `@lid`
   resolution.
+- **OpenWA 0.32.0 does not work with this adapter.** It refuses the requests to Chatwoot that a plugin makes after
+  its hook has answered, so messages from WhatsApp stay in the retry queue. 0.32.1 fixes it, and relays them.
 - **Agent attachments need OpenWA 0.34.1 or later.** Chatwoot hands an attachment over as a link that
   redirects to the stored file (`/rails/active_storage/blobs/redirect/...`). OpenWA follows a media redirect
   from 0.34.1, up to five hops, each checked by its SSRF guard; earlier hosts refuse it, so an agent reply
-  that carries an attachment, its text included, fails and is retried into the dead-letter queue. A hop from
-  `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`. On OpenWA
-  0.38.0+ (Baileys), outbound image attachments that are SVG or exceed 50M pixels are also refused with
-  `400` before writing to the socket.
+  that carries an attachment, its caption included, fails and is retried into the dead-letter queue. A hop from
+  `https` to `http` is still refused unless `PLUGIN_DOWNLOAD_ALLOW_INSECURE_REDIRECTS=true`.
 - **From OpenWA 0.41.0, agent handover also silences OpenWA's built-in automation rules.** While a chat is
   in `human` or `closed` handover, `AutomationRulesService` skips built-in auto-replies without consuming
   their cooldown, and resumes when the chat returns to `bot`.
@@ -220,43 +287,65 @@ Checked against the OpenWA v0.41.2 worker runtime with isolated services. A webh
 - **A quoted agent reply that may have been delivered is not repeated.** When Chatwoot's "Reply to" cannot be
   quoted because the message is no longer available, the reply is sent again without the quote. Any other
   failure, including OpenWA 0.31.0's "may or may not have been sent" for a send cut short by a page reload or
-  a lost connection, fails the delivery instead and the host's retry decides, which keeps this adapter's
-  duplicate-over-loss posture for agent replies (a retry can deliver a reply twice, a lost one is never silent).
+  a lost connection, fails the delivery instead and the host repeats it. When the reply shows up among the
+  account's own messages within two minutes, the adapter knows that it went out and does not send it again.
+  Otherwise the repeat can deliver it twice, which this adapter prefers to a reply that is lost in silence.
 - **A message whose id the engine could not read is relayed.** When the WhatsApp engine cannot read a message
   id (whatsapp-web.js after WhatsApp Web renames the field) the message arrives with an empty id. It is posted
   without a de-duplication marker, so a re-delivery can show twice in Chatwoot, which beats dropping it.
-- **`@lid` migration** — when a contact migrates to WhatsApp's `@lid` addressing, their conversation is kept
-  from splitting as long as the lid→phone mapping is known (after any reply to them). To resolve it on
-  every inbound too — closing the gap for a contact you've only ever received from — set
-  `RESOLVE_LID_TO_PHONE=true` in OpenWA.
-
-  Two residual cases remain, and both produce a second Chatwoot contact for the same person rather than
-  any loss of messages: a contact whose very first message arrives under their privacy id while Chatwoot
-  already knows them by phone number, and a chat whose stored mapping is lost. Once a chat is mapped the
-  adapter never creates a second conversation for it, so this cannot happen to a thread already in use.
-  If you do end up with a duplicate, merging the two contacts in Chatwoot is safe.
+- **`@lid` migration**: a contact that WhatsApp names by phone number and by privacy id (`@lid`) keeps one
+  conversation. The adapter asks OpenWA whose id it is, and the engine's contact list for a chat it does not know
+  yet. Only when neither knows the number does the first message of such a contact open a conversation, and a
+  Chatwoot contact, under the privacy id, also if Chatwoot has the person by phone number already. Merging the two
+  contacts in Chatwoot is safe. `RESOLVE_LID_TO_PHONE` changes nothing here: OpenWA looks that number up after the
+  plugin has the message.
+- **A session deleted and paired again** takes over the conversations of its number with OpenWA 0.11.0 or newer. An
+  older one does not tell the adapter that the former session is gone: an agent's reply in one of its conversations
+  is not sent, although Chatwoot shows it as sent, and the next message of the customer opens a new conversation.
+  With several numbers on one inbox, the adapter knows the new session by its number, which it learns as the session
+  connects or from the first message it receives. An agent's reply before that can go out from another number, so
+  create the instance of the new session before you scan the QR code. The same goes for the conversations of a session
+  that was deleted before the adapter saw it connect.
 - **Chatwoot** — account-level webhooks with timestamped HMAC signing (see Setup).
 
 ### Known limitations
 
 - **Mapping storage grows with use (by design).** A conversation mapping is never pruned: deleting one
   would sever a live thread, and there is no safe signal that a Chatwoot conversation will never be
-  written to again. Growth is a few small entries per WhatsApp chat ever relayed, held in a fixed number
+  written to again. Growth is about 700 bytes per WhatsApp chat ever relayed, held in a fixed number
   of sharded storage keys so the key count stays constant however many chats are relayed. `healthCheck`
   reports retry-queue and dead-letter health if you need operational signals. The dedup markers, by
   contrast, expire after 3 days (an hourly sweep removes them while the plugin is enabled), and each of
   their 256 storage buckets keeps at most its 400 newest.
-- **Queued messages are kept for 7 days at most.** The retry queue is the one place message content (and
-  a small attachment) waits in storage. An entry still queued 7 days after its relay failed is dropped,
-  logged and counted as a dead letter. The check runs hourly while the plugin is enabled, whether or not
+- **OpenWA's storage limit can be reached at about 25,000 chats.** From 0.11.0 it gives a plugin 50 MiB
+  (`PLUGIN_STORAGE_MAX_BYTES`), of which the dedup markers of a busy account and a full retry queue take up to
+  16 MiB each. Beyond that, messages and agent replies still get through, but what is new about a chat is kept in
+  memory only, and the plugin reports itself unhealthy. Raise the limit then: a chat that was opened meanwhile finds
+  its open conversation again with its next message after the restart.
+- **Run it on one OpenWA node.** Where several nodes share a database, two of them that store something at the same
+  moment can overwrite each other's chat link or delivery marker, and OpenWA does not hand a Chatwoot webhook to the
+  node that runs the session.
+- **Messages wait for Chatwoot for 7 days at most, and 80 at a time.** Each message is stored in the retry
+  queue until Chatwoot has it, so neither an outage of Chatwoot nor a restart of OpenWA loses it. While
+  Chatwoot does not answer, or refuses the API token, the messages wait and are then posted in their order,
+  and the plugin reports itself unhealthy once one has waited 2.5 minutes. The queue is the one place message
+  content (and a small attachment) waits in storage. It holds 80 messages of all sessions together: once it is
+  full, each further one that cannot be relayed takes the place of the oldest. A message Chatwoot refuses
+  for what it contains is given up after 5 tries. One that fails while Chatwoot takes others, because a
+  firewall in front of it blocks the text for example, does not hold up its chat and is tried again for the
+  7 days. One still queued after 7 days is dropped, logged and
+  counted as a dead letter. That check runs hourly while the plugin is enabled, whether or not
   any session has sent an event; a disabled plugin runs no code, so it next runs on the first check after
   the plugin is enabled again.
+- **Files take 100 MB of memory at most.** That is the total for all messages on their way to Chatwoot,
+  those of a history import included. A file that finds no room beside the others arrives as a line that
+  names its kind, such as `🎥 Video`, and stays in WhatsApp.
 
 ### Existing installations
 
-Mappings, delivery markers, retry entries, and history imports are bound to the Chatwoot origin, account, and inbox. Changing any of these settings starts a separate destination. Queued messages for a different destination stay held until that destination is active again and its WhatsApp session dispatches a fresh event, for 7 days at most. Configuration updates clear captured session settings, so retry processing waits for a fresh event from each session.
+Mappings, delivery markers, retry entries, and history imports are bound to the Chatwoot origin, account, and inbox. Changing any of these settings starts a separate destination. Queued messages for a different destination stay held until that destination is active again and its WhatsApp session dispatches a fresh event, for 7 days at most. After a configuration update, the queue goes on at once for sessions without settings of their own, and for the others with their next event.
 
-Older mappings and queued messages lack a destination identity. Existing mappings are preserved but rebuilt through the configured account's contact lookup on the next inbound WhatsApp message. Agent replies and handover events that still depend on an older mapping fail for retry rather than being acknowledged and dropped. If the host's retry budget expires before the mapping is rebuilt, redrive the retained ingress delivery after the next inbound message. Older queued customer messages are never replayed, because their original destination cannot be established safely, and are dropped once they are 7 days old. Configured history may be imported again when a mapping is rebuilt because old delivery markers cannot be attributed to the current destination.
+Older mappings and queued messages lack a destination identity. Existing mappings are preserved but rebuilt through the configured account's contact lookup on the next inbound WhatsApp message, or from the contact an agent's reply names. Handover events that still depend on an older mapping fail for retry rather than being acknowledged and dropped. If the host's retry budget expires before the mapping is rebuilt, redrive the retained ingress delivery after the next inbound message. Older queued customer messages are never replayed, because their original destination cannot be established safely, and are dropped once they are 7 days old. A mapping rebuilt to an open conversation that holds WhatsApp messages does not import their history again.
 
 ### Per-session config
 
@@ -269,16 +358,23 @@ store isolates them. The per-session `baseUrl` is auto-added to the outbound all
 `allowConfigHosts`.
 
 **Caveat for the retry queue.** A session's config resolves only while OpenWA is dispatching an event for
-that session, and the queue of failed inbound relays is drained on a timer instead. A queued message is
-re-posted only once the plugin has seen an event for its session (its next message in either direction)
-since it was last enabled; until then it stays queued and counted under pending retries in the plugin's
-health, rather than being posted to whichever Chatwoot the base config names. A message still queued 7
-days after it failed is dropped and counted as a dead letter.
+that session, and the queue is drained on a timer instead. A queued message is
+re-posted only once the plugin has seen an event for its session since it was last enabled: the session
+connecting, as after a restart of OpenWA, a message in either direction, or a webhook for an instance bound
+to that session. Until then it stays queued and counted under pending retries in the plugin's
+health, rather than being posted to whichever Chatwoot the base config names. A message still queued after 7
+days is dropped and counted as a dead letter.
+
+**Change what the instance sets on the instance.** From OpenWA 0.18.0 a webhook delivery takes each field that
+the instance has in its own config from there, whatever the override says, while a message from WhatsApp goes
+by the override. An override of `inboxId` alone, for example, posts into one inbox and ignores the replies from
+it. Editing the instance changes both directions (dashboard, or
+`PATCH /api/integration/plugins/chatwoot-adapter/instances/{instanceId}`).
 
 **Host overrides and the API token.** From OpenWA 0.26.0 an override or instance that points
 `baseUrl` at another origin than the layer beneath does not inherit the stored `apiToken`; set `apiToken`
-in that override too. Without it the plugin does not relay the message, and does not queue it for retry:
-the hook fails with `missing/invalid config: apiToken`.
+in that override too. Without it the plugin relays nothing for that session and queues nothing either. Its health
+says `nothing is relayed for session <id>`, with the setting that is missing.
 
 ## Security
 
@@ -291,7 +387,7 @@ the hook fails with `missing/invalid config: apiToken`.
 
 ### Stored data
 
-The plugin keeps four kinds of record in plugin storage. Message text and attachments are stored only in
+The plugin keeps five kinds of record in plugin storage. Message text and attachments are stored only in
 the retry queue, and no credential is stored: records are tagged with the Chatwoot origin, account id and
 inbox id they belong to, never the API token.
 
@@ -299,36 +395,42 @@ inbox id they belong to, never the API token.
   session id and chat id (for a one-to-one chat, built from the contact's phone number or privacy id) and
   the Chatwoot contact and conversation ids, recorded both by chat and by conversation. The chat's record
   also holds the WhatsApp display name and phone number last sent to its Chatwoot contact (one-to-one
-  chats only), its history-import state, and the handover last applied through that conversation with the
-  time Chatwoot committed it. There is no expiry and no cap, because deleting a mapping would cut a live
-  chat off from its Chatwoot thread: a mapping is removed only when a message relayed into it finds its
-  Chatwoot conversation deleted, and a new one replaces it; otherwise it is kept until the plugin is
-  uninstalled. That includes mappings for a Chatwoot origin, account or inbox no
-  longer configured, and those written by versions before 0.9.14. A version before 0.9.6 kept each
-  mapping in its own `conv:` or `wa:` key instead of a bucket; those keys are kept until the plugin is
-  uninstalled too.
+  chats only), the contact's phone-number id when the chat is named by privacy id, the time it was linked,
+  its history-import state, whether its assignee has been read, and the handover last applied through that
+  conversation with the time Chatwoot committed it. There is no expiry and no cap, because deleting a
+  mapping would cut a live chat off from its Chatwoot thread: a mapping is removed only when a message
+  relayed into it finds its Chatwoot conversation deleted, and a new one replaces it, or when a session
+  paired again takes the conversation over; otherwise it is kept until the plugin is uninstalled. That
+  includes mappings for a Chatwoot origin, account or inbox no longer configured, and those written by
+  versions before 0.9.14. A version before 0.9.6 kept each mapping in its own `conv:` or `wa:` key instead
+  of a bucket; those keys are kept until the plugin is uninstalled too.
 - `seenb:s0` to `seenb:s255`, delivery markers: the ids of the WhatsApp and Chatwoot messages relayed in
   either direction, each tagged with its WhatsApp session and the time it was recorded, so a redelivered
-  message is not posted twice. On whatsapp-web.js hosts a WhatsApp message id contains the chat id, and
+  message is not posted twice, and the ids of the agent replies that failed.
+  On whatsapp-web.js hosts a WhatsApp message id contains the chat id, and
   in a group the sender's id, so it can carry a phone number. A marker is deleted once it is 3 days old,
   when its bucket is next written or by an hourly sweep while the plugin is enabled, and each bucket keeps
   only its 400 newest markers (102,400 in all). Per-message `seen:` keys left by a version before 0.6.0
   are swept the same way.
-- `retry:` keys, one per queued message and named after its destination, session and message id (or chat
-  id when the message has none): an incoming WhatsApp message whose relay to Chatwoot failed, as OpenWA
+- `retry:` keys, one per message on its way to Chatwoot and named after its destination, session and message
+  id (or chat id when the message has none): a WhatsApp message, received or your own, as OpenWA
   delivered it, with its text, chat and sender ids, the sender's display name, any quoted text or
   location, and an attachment under about 150 KB even when `relayMedia` is off (a larger attachment and
-  an order's token are left out), plus its attempt count and the time it was queued. An entry is deleted
-  when it is relayed, after 5 failed retries, or when it is more than 7 days old; with 80 entries queued,
-  each new one drops the oldest. The 7-day limit is checked hourly while the plugin is enabled. An entry
-  is retried (every 30 seconds) only once a WhatsApp message or a session-scoped Chatwoot webhook of its
-  own session has reached the plugin since it was last enabled or reconfigured, and only for the
+  an order's token are left out), plus its attempt count and the time it came in. An entry is deleted
+  when Chatwoot has the message, usually within a second, after Chatwoot has refused it 5 times, or when it
+  is more than 7 days old; with 80 entries queued, each new one that fails drops the oldest. The 7-day limit
+  is checked hourly while the plugin is enabled. An entry
+  is retried (every 30 seconds) only once an event of its session has reached the plugin (see
+  [Per-session config](#per-session-config)), and only for the
   configured Chatwoot destination, never for one queued before 0.9.14; otherwise it stays until the
   7-day limit removes it.
 - `backfill:all:<session id>` markers, prefixed with the destination from 0.9.14, one per destination
   and session: set once the one-time history sweep
-  (`backfillAllOnce`) has finished for a session. They hold no personal data and are kept until the
-  plugin is uninstalled.
+  (`backfillAllOnce`) has finished for a session, or has tried it three times. They hold no personal data
+  and are kept until the plugin is uninstalled.
+- `numbers`: the id and WhatsApp number of each session of yours that connected or received a message while the plugin
+  was on, by which it knows a session that was paired again. The 1,000 newest are kept, also of deleted sessions,
+  until the plugin is uninstalled.
 
 For each chat it links, the plugin also has OpenWA keep a row in the host's conversation-mapping table
 (`ctx.mappings`): the session id, the chat id, the Chatwoot conversation and the chat's handover state,

@@ -8,6 +8,29 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-24
+
+### Fixed
+
+- While the gateway refuses every send of a session (quiet hours, a spent daily allowance), not every message goes to the provider any more: after a refused answer the plugin leaves that session's messages alone for 60 seconds.
+- An answer is no longer lost when other plugins hold all of the gateway's `net.fetch` slots for a moment; the call waits for one.
+- Links, sums, dial codes (`*123#`) and code in an answer arrive as the model wrote them; the Markdown conversion used to change characters inside them.
+- Inline code in an answer is shown as code; its backticks were dropped. A code block no longer begins with the name of its language.
+- Bold, italic and struck text that runs over several lines is formatted on each of them. WhatsApp showed the marks instead.
+- A bold text that holds a star or an italic word at its edge, like `**5 * 3 = 15**` or `**Note: *important***`, is formatted. WhatsApp showed its stars.
+- A star or underscore of the text no longer takes the mark of a bold or italic word after it on the line: `Dial *123# for **help**` was shown as `Dial 123# for *help`. Such a word arrives without its formatting.
+- The stars of a masked number or address, like `0812****5678` or `j***@shop.example`, stay in a bold text, which arrives without its bold: WhatsApp cannot show both. The number was shown as `08125678`.
+- A star or underscore the model escaped (`\*`, `my\_file`) arrives without its backslash.
+- The file name of a document sent without a caption (whatsapp-web.js) is no longer sent to the provider and answered.
+- WhatsApp's own assistant is no longer answered.
+
+### Changed
+
+- Phone numbers in a logged send error are cut to their last four digits.
+- The warning at eight open provider calls says what it counts: eight answers still in progress, sending included.
+- The README says that `chat-flow` with an empty `trigger` leaves this plugin almost nothing, that gateway automation rules answer as well, and that an answer in progress still goes out after a person takes the chat over.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.1.16] - 2026-12-21
 
 ### Changed

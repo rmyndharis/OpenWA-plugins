@@ -1,7 +1,7 @@
 {
   "id": "voice-transcription",
   "name": "Voice Note Transcription",
-  "version": "1.3.19",
+  "version": "1.3.20",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Transcribes inbound WhatsApp voice notes to text via an OpenAI-compatible speech-to-text backend (self-hosted Speaches/faster-whisper or hosted Groq/OpenAI) and delivers a `message.transcription` event to your webhook \u2014 so bots and AI can read and reply to audio. Off the message-delivery path; disabled until enabled.",
@@ -21,7 +21,7 @@
   ],
   "status": "beta",
   "minOpenWAVersion": "0.8.0",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "provides": [
     "transcription"
   ],
@@ -67,14 +67,14 @@
       "model": {
         "type": "string",
         "title": "Model",
-        "default": "small",
-        "description": "Whisper model name, e.g. small, base, whisper-large-v3-turbo."
+        "default": "Systran/faster-whisper-small",
+        "description": "Model name as your backend knows it: Systran/faster-whisper-small on Speaches (download it there first), whisper-large-v3-turbo on Groq, whisper-1 on OpenAI."
       },
       "language": {
         "type": "string",
         "title": "Language hint",
         "default": "",
-        "description": "Optional BCP-47 hint (e.g. es). Blank = auto-detect."
+        "description": "Optional ISO 639-1 language code (e.g. es). Blank = auto-detect."
       },
       "provider": {
         "type": "string",
@@ -159,11 +159,11 @@
         },
         "model": {
           "title": "Modelo",
-          "description": "Nombre del modelo de Whisper, p. ej., small, base, whisper-large-v3-turbo."
+          "description": "Nombre del modelo tal como lo conoce tu backend: Systran/faster-whisper-small en Speaches (desc\u00e1rgalo all\u00ed primero), whisper-large-v3-turbo en Groq, whisper-1 en OpenAI."
         },
         "language": {
           "title": "Sugerencia de idioma",
-          "description": "Sugerencia BCP-47 opcional (p. ej., es). Vac\u00edo = detecci\u00f3n autom\u00e1tica."
+          "description": "C\u00f3digo de idioma ISO 639-1 opcional (p. ej., es). Vac\u00edo = detecci\u00f3n autom\u00e1tica."
         },
         "provider": {
           "title": "Etiqueta del proveedor",
@@ -216,11 +216,11 @@
         },
         "model": {
           "title": "Mod\u00e8le",
-          "description": "Nom du mod\u00e8le Whisper, par exemple small, base, whisper-large-v3-turbo."
+          "description": "Nom du mod\u00e8le tel que votre backend le conna\u00eet\u00a0: Systran/faster-whisper-small sur Speaches (\u00e0 y t\u00e9l\u00e9charger d'abord), whisper-large-v3-turbo sur Groq, whisper-1 sur OpenAI."
         },
         "language": {
           "title": "Indication de langue",
-          "description": "Indication BCP-47 facultative (par exemple es). Vide = d\u00e9tection automatique."
+          "description": "Code de langue ISO 639-1 facultatif (par exemple es). Vide = d\u00e9tection automatique."
         },
         "provider": {
           "title": "\u00c9tiquette du fournisseur",
@@ -273,11 +273,11 @@
         },
         "model": {
           "title": "Modello",
-          "description": "Nome del modello Whisper, ad es. small, base, whisper-large-v3-turbo."
+          "description": "Nome del modello come lo conosce il tuo backend: Systran/faster-whisper-small su Speaches (scaricalo prima l\u00ec), whisper-large-v3-turbo su Groq, whisper-1 su OpenAI."
         },
         "language": {
           "title": "Suggerimento lingua",
-          "description": "Suggerimento BCP-47 facoltativo (ad esempio es). Vuoto = rilevamento automatico."
+          "description": "Codice lingua ISO 639-1 facoltativo (ad esempio es). Vuoto = rilevamento automatico."
         },
         "provider": {
           "title": "Etichetta del provider",
@@ -330,11 +330,11 @@
         },
         "model": {
           "title": "\u0627\u0644\u0646\u0645\u0648\u0630\u062c",
-          "description": "\u0627\u0633\u0645 \u0646\u0645\u0648\u0630\u062c Whisper\u060c \u0645\u062b\u0644 small \u0623\u0648 base \u0623\u0648 whisper-large-v3-turbo."
+          "description": "\u0627\u0633\u0645 \u0627\u0644\u0646\u0645\u0648\u0630\u062c \u0643\u0645\u0627 \u062a\u0639\u0631\u0641\u0647 \u062e\u062f\u0645\u062a\u0643 \u0627\u0644\u062e\u0644\u0641\u064a\u0629: Systran/faster-whisper-small \u0641\u064a Speaches (\u0646\u0632\u0650\u0651\u0644\u0647 \u0647\u0646\u0627\u0643 \u0623\u0648\u0644\u0627\u064b)\u060c whisper-large-v3-turbo \u0641\u064a Groq\u060c whisper-1 \u0641\u064a OpenAI."
         },
         "language": {
           "title": "\u062a\u0644\u0645\u064a\u062d \u0627\u0644\u0644\u063a\u0629",
-          "description": "\u062a\u0644\u0645\u064a\u062d \u0627\u062e\u062a\u064a\u0627\u0631\u064a \u0628\u0635\u064a\u063a\u0629 BCP-47 (\u0645\u062b\u0644 es). \u0641\u0627\u0631\u063a = \u0627\u0643\u062a\u0634\u0627\u0641 \u062a\u0644\u0642\u0627\u0626\u064a."
+          "description": "\u0631\u0645\u0632 \u0644\u063a\u0629 \u0627\u062e\u062a\u064a\u0627\u0631\u064a \u0648\u0641\u0642 ISO 639-1 (\u0645\u062b\u0644 es). \u0641\u0627\u0631\u063a = \u0627\u0643\u062a\u0634\u0627\u0641 \u062a\u0644\u0642\u0627\u0626\u064a."
         },
         "provider": {
           "title": "\u062a\u0633\u0645\u064a\u0629 \u0627\u0644\u0645\u0632\u0648\u0651\u062f",
@@ -387,11 +387,11 @@
         },
         "model": {
           "title": "\u05de\u05d5\u05d3\u05dc",
-          "description": "\u05e9\u05dd \u05de\u05d5\u05d3\u05dc Whisper, \u05dc\u05d3\u05d5\u05d2\u05de\u05d4 small, base, whisper-large-v3-turbo."
+          "description": "\u05e9\u05dd \u05d4\u05de\u05d5\u05d3\u05dc \u05db\u05e4\u05d9 \u05e9\u05d4\u05e9\u05d9\u05e8\u05d5\u05ea \u05d4\u05e2\u05d5\u05e8\u05e4\u05d9 \u05e9\u05dc\u05da \u05de\u05db\u05d9\u05e8 \u05d0\u05d5\u05ea\u05d5: Systran/faster-whisper-small \u05d1-Speaches (\u05d9\u05e9 \u05dc\u05d4\u05d5\u05e8\u05d9\u05d3 \u05d0\u05d5\u05ea\u05d5 \u05e9\u05dd \u05ea\u05d7\u05d9\u05dc\u05d4), whisper-large-v3-turbo \u05d1-Groq, whisper-1 \u05d1-OpenAI."
         },
         "language": {
           "title": "\u05e8\u05de\u05d6 \u05e9\u05e4\u05d4",
-          "description": "\u05e8\u05de\u05d6 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9 \u05d1\u05ea\u05e7\u05df BCP-47 (\u05dc\u05d3\u05d5\u05d2\u05de\u05d4 es). \u05e8\u05d9\u05e7 = \u05d6\u05d9\u05d4\u05d5\u05d9 \u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9."
+          "description": "\u05e7\u05d5\u05d3 \u05e9\u05e4\u05d4 \u05d0\u05d5\u05e4\u05e6\u05d9\u05d5\u05e0\u05dc\u05d9 \u05d1\u05ea\u05e7\u05df ISO 639-1 (\u05dc\u05d3\u05d5\u05d2\u05de\u05d4 es). \u05e8\u05d9\u05e7 = \u05d6\u05d9\u05d4\u05d5\u05d9 \u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9."
         },
         "provider": {
           "title": "\u05ea\u05d5\u05d5\u05d9\u05ea \u05e1\u05e4\u05e7",
@@ -444,11 +444,11 @@
         },
         "model": {
           "title": "\u0c2e\u0c4b\u0c21\u0c32\u0c4d",
-          "description": "Whisper \u0c2e\u0c4b\u0c21\u0c32\u0c4d \u0c2a\u0c47\u0c30\u0c41, \u0c09\u0c26\u0c3e. small, base, whisper-large-v3-turbo."
+          "description": "\u0c2e\u0c40 \u0c2c\u0c4d\u0c2f\u0c3e\u0c15\u0c4d\u200c\u0c0e\u0c02\u0c21\u0c4d\u200c\u0c15\u0c41 \u0c24\u0c46\u0c32\u0c3f\u0c38\u0c3f\u0c28 \u0c2e\u0c4b\u0c21\u0c32\u0c4d \u0c2a\u0c47\u0c30\u0c41: Speaches \u0c32\u0c4b Systran/faster-whisper-small (\u0c2e\u0c41\u0c02\u0c26\u0c41\u0c17\u0c3e \u0c05\u0c15\u0c4d\u0c15\u0c21 \u0c21\u0c4c\u0c28\u0c4d\u200c\u0c32\u0c4b\u0c21\u0c4d \u0c1a\u0c47\u0c2f\u0c02\u0c21\u0c3f), Groq \u0c32\u0c4b whisper-large-v3-turbo, OpenAI \u0c32\u0c4b whisper-1."
         },
         "language": {
           "title": "\u0c2d\u0c3e\u0c37\u0c3e \u0c38\u0c42\u0c1a\u0c28",
-          "description": "\u0c10\u0c1a\u0c4d\u0c1b\u0c3f\u0c15 BCP-47 \u0c38\u0c42\u0c1a\u0c28 (\u0c09\u0c26\u0c3e. es). \u0c16\u0c3e\u0c33\u0c40 = \u0c2d\u0c3e\u0c37\u0c28\u0c41 \u0c06\u0c1f\u0c4b\u0c2e\u0c47\u0c1f\u0c3f\u0c15\u0c4d\u200c\u0c17\u0c3e \u0c17\u0c41\u0c30\u0c4d\u0c24\u0c3f\u0c38\u0c4d\u0c24\u0c41\u0c02\u0c26\u0c3f."
+          "description": "\u0c10\u0c1a\u0c4d\u0c1b\u0c3f\u0c15 ISO 639-1 \u0c2d\u0c3e\u0c37\u0c3e \u0c15\u0c4b\u0c21\u0c4d (\u0c09\u0c26\u0c3e. es). \u0c16\u0c3e\u0c33\u0c40 = \u0c2d\u0c3e\u0c37\u0c28\u0c41 \u0c06\u0c1f\u0c4b\u0c2e\u0c47\u0c1f\u0c3f\u0c15\u0c4d\u200c\u0c17\u0c3e \u0c17\u0c41\u0c30\u0c4d\u0c24\u0c3f\u0c38\u0c4d\u0c24\u0c41\u0c02\u0c26\u0c3f."
         },
         "provider": {
           "title": "\u0c2a\u0c4d\u0c30\u0c4a\u0c35\u0c48\u0c21\u0c30\u0c4d \u0c32\u0c47\u0c2c\u0c41\u0c32\u0c4d",
@@ -501,11 +501,11 @@
         },
         "model": {
           "title": "\u6a21\u578b",
-          "description": "Whisper \u6a21\u578b\u540d\u79f0\uff0c\u4f8b\u5982 small\u3001base\u3001whisper-large-v3-turbo\u3002"
+          "description": "\u4f60\u7684\u540e\u7aef\u6240\u4f7f\u7528\u7684\u6a21\u578b\u540d\u79f0\uff1aSpeaches \u4e3a Systran/faster-whisper-small\uff08\u9700\u5148\u5728\u5176\u4e2d\u4e0b\u8f7d\uff09\uff0cGroq \u4e3a whisper-large-v3-turbo\uff0cOpenAI \u4e3a whisper-1\u3002"
         },
         "language": {
           "title": "\u8bed\u8a00\u63d0\u793a",
-          "description": "\u53ef\u9009\u7684 BCP-47 \u8bed\u8a00\u63d0\u793a\uff08\u4f8b\u5982 es\uff09\u3002\u7559\u7a7a\u8868\u793a\u81ea\u52a8\u68c0\u6d4b\u3002"
+          "description": "\u53ef\u9009\u7684 ISO 639-1 \u8bed\u8a00\u4ee3\u7801\uff08\u4f8b\u5982 es\uff09\u3002\u7559\u7a7a\u8868\u793a\u81ea\u52a8\u68c0\u6d4b\u3002"
         },
         "provider": {
           "title": "\u63d0\u4f9b\u5546\u6807\u7b7e",
@@ -558,11 +558,11 @@
         },
         "model": {
           "title": "\u6a21\u578b",
-          "description": "Whisper \u6a21\u578b\u540d\u7a31\uff0c\u4f8b\u5982 small\u3001base\u3001whisper-large-v3-turbo\u3002"
+          "description": "\u4f60\u7684\u5f8c\u7aef\u6240\u4f7f\u7528\u7684\u6a21\u578b\u540d\u7a31\uff1aSpeaches \u70ba Systran/faster-whisper-small\uff08\u9808\u5148\u5728\u7576\u4e2d\u4e0b\u8f09\uff09\uff0cGroq \u70ba whisper-large-v3-turbo\uff0cOpenAI \u70ba whisper-1\u3002"
         },
         "language": {
           "title": "\u8a9e\u8a00\u63d0\u793a",
-          "description": "\u53ef\u9078\u7684 BCP-47 \u8a9e\u8a00\u63d0\u793a\uff08\u4f8b\u5982 es\uff09\u3002\u7559\u7a7a\u5373\u81ea\u52d5\u5075\u6e2c\u3002"
+          "description": "\u53ef\u9078\u7684 ISO 639-1 \u8a9e\u8a00\u4ee3\u78bc\uff08\u4f8b\u5982 es\uff09\u3002\u7559\u7a7a\u5373\u81ea\u52d5\u5075\u6e2c\u3002"
         },
         "provider": {
           "title": "\u63d0\u4f9b\u8005\u6a19\u7c64",
@@ -615,11 +615,11 @@
         },
         "model": {
           "title": "\u092e\u0949\u0921\u0932",
-          "description": "Whisper \u092e\u0949\u0921\u0932 \u0915\u093e \u0928\u093e\u092e, \u091c\u0948\u0938\u0947 small, base, whisper-large-v3-turbo\u0964"
+          "description": "\u092e\u0949\u0921\u0932 \u0915\u093e \u0928\u093e\u092e, \u091c\u0948\u0938\u093e \u0906\u092a\u0915\u093e \u092c\u0948\u0915\u090f\u0902\u0921 \u091c\u093e\u0928\u0924\u093e \u0939\u0948: Speaches \u092a\u0930 Systran/faster-whisper-small (\u092a\u0939\u0932\u0947 \u0935\u0939\u093e\u0901 \u0921\u093e\u0909\u0928\u0932\u094b\u0921 \u0915\u0930\u0947\u0902), Groq \u092a\u0930 whisper-large-v3-turbo, OpenAI \u092a\u0930 whisper-1\u0964"
         },
         "language": {
           "title": "\u092d\u093e\u0937\u093e \u0939\u093f\u0902\u091f",
-          "description": "\u0935\u0948\u0915\u0932\u094d\u092a\u093f\u0915 BCP-47 \u0939\u093f\u0902\u091f (\u091c\u0948\u0938\u0947 es)\u0964 \u0916\u093e\u0932\u0940 = \u092d\u093e\u0937\u093e \u0905\u092a\u0928\u0947-\u0906\u092a \u092a\u0939\u091a\u093e\u0928\u0940 \u091c\u093e\u0924\u0940 \u0939\u0948\u0964"
+          "description": "\u0935\u0948\u0915\u0932\u094d\u092a\u093f\u0915 ISO 639-1 \u092d\u093e\u0937\u093e \u0915\u094b\u0921 (\u091c\u0948\u0938\u0947 es)\u0964 \u0916\u093e\u0932\u0940 = \u092d\u093e\u0937\u093e \u0905\u092a\u0928\u0947-\u0906\u092a \u092a\u0939\u091a\u093e\u0928\u0940 \u091c\u093e\u0924\u0940 \u0939\u0948\u0964"
         },
         "provider": {
           "title": "\u092a\u094d\u0930\u094b\u0935\u093e\u0907\u0921\u0930 (Provider) \u0932\u0947\u092c\u0932",
@@ -672,11 +672,11 @@
         },
         "model": {
           "title": "Modell",
-          "description": "Name des Whisper-Modells, z. B. small, base, whisper-large-v3-turbo."
+          "description": "Modellname, wie ihn Ihr Backend kennt: Systran/faster-whisper-small bei Speaches (dort zuerst herunterladen), whisper-large-v3-turbo bei Groq, whisper-1 bei OpenAI."
         },
         "language": {
           "title": "Sprachhinweis",
-          "description": "Optionaler BCP-47-Sprachhinweis (z. B. es). Leer = automatische Erkennung."
+          "description": "Optionaler Sprachcode nach ISO 639-1 (z. B. es). Leer = automatische Erkennung."
         },
         "provider": {
           "title": "Anbieterbezeichnung",
@@ -729,11 +729,11 @@
         },
         "model": {
           "title": "Model",
-          "description": "Whisper model adı, örneğin small, base, whisper-large-v3-turbo."
+          "description": "Arka ucunuzun tanıdığı model adı: Speaches için Systran/faster-whisper-small (önce orada indirin), Groq için whisper-large-v3-turbo, OpenAI için whisper-1."
         },
         "language": {
           "title": "Dil ipucu",
-          "description": "İsteğe bağlı BCP-47 dil ipucu (örneğin es). Boş = otomatik algılama."
+          "description": "İsteğe bağlı ISO 639-1 dil kodu (örneğin es). Boş = otomatik algılama."
         },
         "provider": {
           "title": "Sağlayıcı etiketi",
@@ -786,11 +786,11 @@
         },
         "model": {
           "title": "Modelo",
-          "description": "Nome do modelo Whisper, ex.: small, base, whisper-large-v3-turbo."
+          "description": "Nome do modelo como o seu backend o conhece: Systran/faster-whisper-small no Speaches (baixe-o lá primeiro), whisper-large-v3-turbo no Groq, whisper-1 na OpenAI."
         },
         "language": {
           "title": "Idioma sugerido",
-          "description": "Sugestão BCP-47 opcional (ex.: es). Em branco = detecção automática."
+          "description": "Código de idioma ISO 639-1 opcional (ex.: es). Em branco = detecção automática."
         },
         "provider": {
           "title": "Nome do provedor",
@@ -843,11 +843,11 @@
         },
         "model": {
           "title": "모델",
-          "description": "Whisper 모델 이름입니다. 예: small, base, whisper-large-v3-turbo."
+          "description": "백엔드에서 사용하는 모델 이름입니다. Speaches: Systran/faster-whisper-small(먼저 그곳에서 다운로드), Groq: whisper-large-v3-turbo, OpenAI: whisper-1."
         },
         "language": {
           "title": "언어 힌트",
-          "description": "선택 사항인 BCP-47 힌트입니다(예: es). 비워 두면 자동으로 감지합니다."
+          "description": "선택 사항인 ISO 639-1 언어 코드입니다(예: es). 비워 두면 자동으로 감지합니다."
         },
         "provider": {
           "title": "제공업체 이름",
@@ -900,11 +900,11 @@
         },
         "model": {
           "title": "Model",
-          "description": "Nama model Whisper, misalnya small, base, whisper-large-v3-turbo."
+          "description": "Nama model seperti yang dikenal backend Anda: Systran/faster-whisper-small di Speaches (unduh dulu di sana), whisper-large-v3-turbo di Groq, whisper-1 di OpenAI."
         },
         "language": {
           "title": "Petunjuk bahasa",
-          "description": "Petunjuk BCP-47 opsional (misalnya es). Kosong = deteksi otomatis."
+          "description": "Kode bahasa ISO 639-1 opsional (misalnya es). Kosong = deteksi otomatis."
         },
         "provider": {
           "title": "Label penyedia",

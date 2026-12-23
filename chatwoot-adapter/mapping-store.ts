@@ -3,8 +3,8 @@ import type { PluginStorage, PluginMappingsCapability, IncomingMessage } from '.
 import { KeyedAsyncLock } from './chat-lock.ts';
 import { boundStorageKey } from './storage-key.ts';
 
-// A failed inbound relay held for retry. The full message (incl. media) is stored so the retry re-posts
-// it faithfully. `enqueuedAt` is a wall-clock ms used only to pick the oldest entry to drop on overflow.
+// A message Chatwoot does not have yet. The full message (incl. media) is stored so the retry re-posts
+// it faithfully. `enqueuedAt` is the wall-clock ms it came in at; the queue keeps its order and its age limit by it.
 export interface RetryEntry {
   destination?: string;
   sessionId: string;
@@ -12,6 +12,17 @@ export interface RetryEntry {
   msg: IncomingMessage;
   attempts: number;
   enqueuedAt: number;
+}
+
+type NewRetry = Omit<RetryEntry, 'attempts'> & { attempts?: number };
+
+/** What the retry queue knows of a stored message without reading it. */
+export interface QueuedMessage extends Omit<RetryEntry, 'msg'> {
+  key: string;
+  /** On its way to Chatwoot, or behind another message of its chat that is: not the drain's to relay. */
+  live: boolean;
+  /** How often it has failed since the start of the plugin. The drain begins with the chats that failed least. */
+  failures: number;
 }
 
 export interface ChatLink {
@@ -33,6 +44,11 @@ export interface ChatLink {
   // costs ONE idempotent PUT of the correct value, which IS the fix for every row written before this
   // field existed.
   phone?: string;
+  // The contact's phone id (`<digits>@c.us`), when it was known as the chat was linked under its lid. An own message
+  // can name the contact by it. A link from before 0.9.32 has none; there `phone` tells the same.
+  phoneId?: string;
+  // Whether the agent Chatwoot assigned without announcing it has been looked up (relay.ts, readAssignee).
+  assigneeRead?: boolean;
   // History-import state. Kept on this document rather than in its own key: the host re-measures the
   // 50 MiB quota by stat-ing every key on every write, so key COUNT is a per-message cost. `done` and
   // `attempts` stay separate on purpose — a retry budget that ran out must never be recorded as a
@@ -43,6 +59,8 @@ export interface ChatLink {
   // chat was already handled by the old scheme, and re-importing it duplicates its whole window.
   backfillDone?: boolean;
   backfillAttempts?: number;
+  /** When the chat was linked, in epoch ms: how old what was relayed into the conversation can be. */
+  linkedAt?: number;
 }
 
 // Single-document-per-chat mapping over ctx.storage, mirrored into the core ctx.mappings row so the
@@ -51,9 +69,8 @@ export interface ChatLink {
 // autoincrement, so anything keyed by id alone collides across tenants. The reverse map and dedup markers
 // are therefore scoped by the WA sessionId (the one identity both the inbound hook and the outbound
 // ingress delivery share). An UNSCOPED reverse key is kept for deliveries that arrive without a session
-// scope and for rows written before scoping existed. It is claimed only while unclaimed: once a second
-// session links the same conversation id it is marked ambiguous, because whichever session wrote it last
-// would otherwise receive the other one's agent replies. Single-tenant hosts are unaffected.
+// scope and for rows written before scoping existed. Every key names its destination as well, and within one
+// a conversation belongs to exactly one chat of one session (see `link`), so the unscoped key names its owner.
 // Retention window for `seen:` de-dup markers, and how often expired ones are pruned. Hardcoded (mirroring
 // the retry-timer constants in retry.ts) — a generous default that outlasts any realistic WhatsApp message
 // re-delivery, so pruning never re-posts a duplicate. Bumping the TTL is a one-line change.
@@ -80,6 +97,12 @@ export const SEEN_SHARDS = 256;
 // rest of the 50 MiB quota to the chat mappings. 400 markers per bucket still cover about 14 hours at 1
 // message a second (up to two markers each), far longer than an echo or a reconnect redelivery takes.
 export const SEEN_MAX_PER_SHARD = 400;
+// The markers the storage refused, up to four for each message.
+const MAX_UNSTORED_MARKERS = 2000;
+
+// Session id -> its WhatsApp number, for all destinations.
+const NUMBERS = 'numbers';
+const MAX_NUMBERS = 1000;
 
 // FNV-1a (32-bit). Only needs to spread ids evenly across buckets — not to resist collisions, since a
 // bucket stores the full logical id as its entry key and a collision merely shares a file.
@@ -99,16 +122,69 @@ type SeenBucket = Record<string, number>;
 // One mapping bucket: the standalone storage key a mapping used to live under -> its value.
 type MapBucket = Record<string, unknown>;
 
-/** The unscoped reverse mapping: a session's chat, or a marker that two sessions claim this id. */
+/** The unscoped reverse mapping: a session's chat, or what 0.9.31 left when two sessions shared the conversation. */
 type LegacyRev = { sessionId: string; chatId: string } | { ambiguous: true };
+
+/** A linked chat, as the index of all links has it. */
+export interface LinkedChat {
+  sessionId: string;
+  chatId: string;
+  /** The conversation its messages go to. */
+  conversationId: number;
+  /** The contact's phone id, when it is known. */
+  phoneId?: string;
+}
+
+export type ConversationOwner = Pick<LinkedChat, 'sessionId' | 'chatId'> & { conversationId?: number };
+
+/** A link and the id of the chat it is stored under. */
+export interface StoredLink {
+  key: string;
+  link: ChatLink;
+}
+
+// A forward key of any destination: ...conv:<session>:<chat>.
+const LINK_KEY = /conv:([^:]+):([^:]+)$/;
+
+// The host's refusal to bind a conversation twice. OpenWA 0.8.0 passed on the text of its database instead.
+function boundAlready(err: unknown): boolean {
+  return /mapping conflict|unique constraint/i.test(err instanceof Error ? err.message : String(err));
+}
+
+// Whether two ids are one contact's lid and phone id. Two numbers, or two lids, are two chats, also when an agent has
+// merged their contacts in Chatwoot.
+function sameContact(a: Pick<LinkedChat, 'chatId' | 'phoneId'>, b: Pick<LinkedChat, 'chatId' | 'phoneId'>): boolean {
+  const [phoneA, phoneB] = [a, b].map(c => (c.chatId.endsWith('@c.us') ? c.chatId : c.phoneId));
+  return phoneA && phoneB ? phoneA === phoneB : a.chatId.split('@')[1] !== b.chatId.split('@')[1];
+}
 
 export function destinationIdentity(config: { baseUrl: string; accountId: number; inboxId: number }): string {
   return JSON.stringify([new URL(config.baseUrl).origin, config.accountId, config.inboxId]);
 }
 
+/** What every destination's view of the one plugin storage shares. */
+interface SharedState {
+  bucketLock: KeyedAsyncLock;
+  /** Keys that exist, as far as this worker has seen. Complete once `listed` is set. */
+  known: Set<string>;
+  listed: boolean;
+  listing?: Promise<void>;
+  /** Every link by its forward key, for the questions a key does not answer. Complete once `linksRead` resolves. */
+  links: Map<string, LinkedChat>;
+  linksRead?: Promise<void>;
+  /** The mappings the storage had no room for, by their key. */
+  unstored: Map<string, unknown>;
+  /** The newest markers the storage did not take. */
+  unstoredMarkers: Set<string>;
+  /** The retry queue by storage key. An earlier run's messages are in it once `queueRead` resolves. */
+  queue: Map<string, QueuedMessage>;
+  queueRead?: Promise<void>;
+  startedAt: number;
+}
+
 export class MappingStore {
 
-  // Serializes the read-modify-write inside markSeen, per bucket. A bucket holds many markers, so two
+  // bucketLock serializes the read-modify-write inside markSeen, per bucket. A bucket holds many markers, so two
   // concurrent marks — an inbound on one chat and the echo marker for a different conversation — can
   // hash into the SAME bucket and interleave their get/set, and the later write would drop the earlier
   // marker. The surrounding per-chat and per-conversation locks cannot prevent it: they are keyed by
@@ -121,12 +197,112 @@ export class MappingStore {
     private readonly storage: PluginStorage,
     private readonly mappings: PluginMappingsCapability,
     readonly destination?: string,
-    private readonly bucketLock = new KeyedAsyncLock(),
+    private readonly shared: SharedState = {
+      bucketLock: new KeyedAsyncLock(), known: new Set(), listed: false, links: new Map(), unstored: new Map(), unstoredMarkers: new Set(), queue: new Map(), startedAt: Date.now(),
+    },
     private readonly assertCurrent: () => void = () => {},
   ) {}
 
+  private get bucketLock(): KeyedAsyncLock {
+    return this.shared.bucketLock;
+  }
+
   forDestination(config: { baseUrl: string; accountId: number; inboxId: number }, assertCurrent?: () => void): MappingStore {
-    return new MappingStore(this.storage, this.mappings, destinationIdentity(config), this.bucketLock, assertCurrent);
+    return new MappingStore(this.storage, this.mappings, destinationIdentity(config), this.shared, assertCurrent);
+  }
+
+  // Up to OpenWA 0.41.3 the host answers a read that failed with null, and a listing that failed with [], as if
+  // nothing were stored. Believed, a write replaces a whole bucket with its one new entry, and an agent's reply is
+  // dropped because its conversation looks unknown. So null counts only for a key the storage does not list. One case
+  // is left: the first listing after a start failing together with the read. From 0.41.4 both reject, which passes
+  // through here unchanged.
+  private async read<T>(key: string): Promise<T | null> {
+    const { known } = this.shared;
+    for (let again = false; ; again = true) {
+      const value = await this.storage.get<T>(key);
+      if (value !== null && value !== undefined) {
+        known.add(key);
+        return value;
+      }
+      if (!this.shared.listed) await this.learnKeys();
+      if (!known.has(key)) return null;
+      if (again) break;
+    }
+    const keys = await this.storage.list();
+    if (keys.length > 0 && !keys.includes(key)) {
+      known.delete(key); // deleted by somebody else
+      return null;
+    }
+    throw new Error('the plugin storage could not be read');
+  }
+
+  private learnKeys(): Promise<void> {
+    return (this.shared.listing ??= this.storage
+      .list()
+      .then(keys => {
+        for (const key of keys) this.shared.known.add(key);
+        this.shared.listed = keys.length > 0;
+      })
+      .finally(() => void (this.shared.listing = undefined)));
+  }
+
+  private async write(key: string, value: unknown): Promise<void> {
+    await this.storage.set(key, value);
+    this.shared.known.add(key);
+  }
+
+  private async remove(key: string): Promise<void> {
+    await this.storage.delete(key);
+    this.shared.known.delete(key);
+  }
+
+  // Keeps the index in step with what is stored under a forward key; any other key is not its concern.
+  private indexLink(key: string, value: unknown): void {
+    const parts = LINK_KEY.exec(key);
+    if (!parts) return;
+    const link = value as ChatLink | null | undefined;
+    if (!link) return void this.shared.links.delete(key);
+    const digits = link.phone?.replace(/\D/g, '');
+    this.shared.links.set(key, {
+      sessionId: parts[1],
+      chatId: parts[2],
+      conversationId: link.conversationId,
+      phoneId: link.phoneId ?? (digits ? `${digits}@c.us` : undefined),
+    });
+  }
+
+  private async readLinks(): Promise<void> {
+    if (!this.shared.listed) await this.learnKeys();
+    // Nothing listed: a new install, or a listing that failed (see read). Asked again with the next question.
+    if (!this.shared.listed) {
+      if (this.shared.known.size > 0) throw new Error('the plugin storage could not be read');
+      return;
+    }
+    // A link from before bucketing has a key of its own, and names no destination. The buckets come last, because
+    // readMapped prefers them.
+    for (const key of [...this.shared.known]) if (key.startsWith(this.qualified('conv:'))) this.indexLink(key, await this.read(key));
+    for (const bucketKey of [...this.shared.known]) {
+      if (!bucketKey.startsWith('mapb:')) continue;
+      await this.bucketLock.run(bucketKey, async () => {
+        for (const [key, value] of Object.entries((await this.read<MapBucket>(bucketKey)) ?? {})) this.indexLink(key, value);
+      });
+    }
+  }
+
+  /** The chats of this destination that `match` accepts, in whatever session. */
+  async linkedChats(match: (chat: LinkedChat) => boolean): Promise<LinkedChat[]> {
+    this.shared.linksRead ??= this.readLinks().then(
+      () => void (this.shared.listed || (this.shared.linksRead = undefined)),
+      err => {
+        this.shared.linksRead = undefined;
+        throw err;
+      },
+    );
+    await this.shared.linksRead;
+    const prefix = this.qualified('conv:');
+    const found: LinkedChat[] = [];
+    for (const [key, chat] of this.shared.links) if (match(chat) && key.startsWith(prefix)) found.push(chat);
+    return found;
   }
 
   private qualified(key: string): string {
@@ -181,10 +357,55 @@ export class MappingStore {
   // legacy read this is not a per-message cost: any chat this version has written has a bucket entry, so
   // only a chat with no mapping at all pays the second read.
   private async readMapped<T>(key: string): Promise<T | null> {
-    const bucket = await this.storage.get<MapBucket>(this.mapBucketKey(shardOf(key)));
+    const { unstored } = this.shared;
+    if (unstored.has(key)) return unstored.get(key) as T;
+    const bucket = await this.read<MapBucket>(this.mapBucketKey(shardOf(key)));
     const hit = bucket?.[key];
     if (hit !== undefined) return hit as T;
-    return this.storage.get<T>(key);
+    return this.read<T>(key);
+  }
+
+  // Writes one mapping into its bucket. A storage at its limit takes nothing new, and then the mapping is kept in memory:
+  // its chat goes on in both directions, and after a restart its next message finds the conversation in Chatwoot again.
+  // Returns whether it is stored. The caller holds the lock of the bucket.
+  private async putMapped(bucketKey: string, bucket: MapBucket, key: string, value: unknown): Promise<boolean> {
+    const { unstored } = this.shared;
+    try {
+      await this.write(bucketKey, { ...bucket, [key]: value });
+      unstored.delete(key);
+    } catch (err) {
+      if (!/storage quota exceeded/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      unstored.set(key, value);
+    }
+    this.indexLink(key, value);
+    return !unstored.has(key);
+  }
+
+  /** How many chats have a link, or a change of it, that the storage has no room for. */
+  unstoredChats(): number {
+    return [...this.shared.unstored.keys()].filter(key => LINK_KEY.test(key)).length;
+  }
+
+  /** Stores what the storage had no room for, as far as it has now. */
+  async storeUnstored(): Promise<void> {
+    const { unstored } = this.shared;
+    for (const key of [...unstored.keys()]) {
+      const bucketKey = this.mapBucketKey(shardOf(key));
+      await this.bucketLock.run(bucketKey, async () => {
+        if (unstored.has(key)) await this.putMapped(bucketKey, (await this.read<MapBucket>(bucketKey)) ?? {}, key, unstored.get(key));
+      });
+    }
+  }
+
+  /**
+   * Adds the phone number to links under a privacy id that lack it: the gateway did not know it then, or a version up to
+   * 0.9.31 got no second message of the chat. A message that names the contact by number does not find such a link.
+   */
+  async learnNumbers(sessionId: string, canonicalChatId: (sessionId: string, chatId: string) => Promise<string>): Promise<void> {
+    for (const { chatId } of await this.linkedChats(c => c.sessionId === sessionId && c.chatId.endsWith('@lid') && !c.phoneId)) {
+      const phoneId = await canonicalChatId(sessionId, chatId);
+      if (phoneId.endsWith('@c.us')) await this.patch(sessionId, chatId, { phoneId });
+    }
   }
 
   // Write one mapping into its bucket, then retire the standalone key it used to live under so an
@@ -198,12 +419,10 @@ export class MappingStore {
     // chats that hash together would interleave and the later write would erase the earlier chat's
     // mapping. A lost mapping re-creates that chat's Chatwoot conversation and splits its thread. The
     // per-chat locks cannot prevent it: they are keyed by chat, and a shard is shared across chats.
-    await this.bucketLock.run(bucketKey, async () => {
-      const bucket = (await this.storage.get<MapBucket>(bucketKey)) ?? {};
-      bucket[key] = value;
-      await this.storage.set(bucketKey, bucket);
-    });
-    await this.storage.delete(key).catch(() => undefined);
+    const stored = await this.bucketLock.run(bucketKey, async () =>
+      this.putMapped(bucketKey, (await this.read<MapBucket>(bucketKey)) ?? {}, key, value),
+    );
+    if (stored) await this.remove(key).catch(() => undefined);
   }
 
   // Drop one mapping from its bucket AND the standalone key. Both: readMapped falls back to the
@@ -215,14 +434,17 @@ export class MappingStore {
   private async deleteMapped(key: string, only?: (value: unknown) => boolean): Promise<void> {
     const bucketKey = this.mapBucketKey(shardOf(key));
     const dropped = await this.bucketLock.run(bucketKey, async () => {
-      const bucket = await this.storage.get<MapBucket>(bucketKey);
-      if (only && !only(bucket?.[key] ?? (await this.storage.get(key)))) return false;
-      if (!bucket || !(key in bucket)) return true;
-      delete bucket[key];
-      await this.storage.set(bucketKey, bucket);
+      const bucket = await this.read<MapBucket>(bucketKey);
+      if (only && !only(this.shared.unstored.get(key) ?? bucket?.[key] ?? (await this.read(key)))) return false;
+      this.shared.unstored.delete(key);
+      if (bucket && key in bucket) {
+        delete bucket[key];
+        await this.write(bucketKey, bucket);
+      }
+      this.indexLink(key, null);
       return true;
     });
-    if (dropped && Buffer.byteLength(key, 'utf8') <= 184) await this.storage.delete(key);
+    if (dropped && Buffer.byteLength(key, 'utf8') <= 184) await this.remove(key);
   }
 
   async getByChat(sessionId: string, chatId: string): Promise<ChatLink | null> {
@@ -230,31 +452,63 @@ export class MappingStore {
     // A cached destination may become active again after another destination replaced the core row.
     if (link && this.destination) {
       const key = { sessionId, chatId, instanceId: sessionId };
+      const provider = this.qualified(String(link.conversationId));
       const current = await this.mappings.get(key);
-      if (current?.providerConversationId !== this.qualified(String(link.conversationId))) {
+      if (current?.providerConversationId !== provider) {
         this.assertCurrent();
-        await this.mappings.upsert(key, this.qualified(String(link.conversationId)));
+        try {
+          await this.mappings.upsert(key, provider);
+        } catch (err) {
+          const row = boundAlready(err) ? await this.mappings.getByProvider(sessionId, provider) : null;
+          if (!row) throw err;
+          if (row.sessionId === sessionId && row.chatId === chatId) return link;
+          // The conversation went to another chat meanwhile, so this chat gets one of its own.
+          await this.unlinkByChatId(sessionId, chatId, link.conversationId);
+          return null;
+        }
       }
     }
     return link;
   }
 
-  // Resolve the WA chat for a Chatwoot conversation. With a `sessionId` (a delivery that carries its
-  // session scope), the tenant-scoped key wins — isolating two accounts that share a conversation id.
-  // Without one, fall back to the unscoped key (single-tenant / pre-scope data), same as before.
-  async getByConversation(
-    conversationId: number,
-    sessionId?: string,
-  ): Promise<{ sessionId: string; chatId: string } | null> {
-    if (sessionId) {
-      const scoped = await this.readMapped<{ sessionId: string; chatId: string }>(this.revKey(sessionId, conversationId));
-      if (scoped) return scoped;
-    }
-    const legacy = await this.readMapped<LegacyRev>(this.legacyRevKey(conversationId));
-    // Marked once a second session claimed the same conversation id. A scope-less delivery carries
-    // nothing that says which tenant it belongs to, so there is no right answer to pick here.
-    if (!legacy || 'ambiguous' in legacy || (sessionId && legacy.sessionId !== sessionId)) return null;
-    return legacy;
+  /**
+   * The chat a conversation belongs to, or null when no chat of this destination has or had it. `conversationId` in the
+   * answer is the one the chat uses now: another one when this is an earlier thread of it, none when it has no link.
+   *
+   * Up to 0.9.31 two sessions could share a conversation, and an agent's reply went out from both numbers or from none.
+   * The first of them that asks after the update (`prefer`) keeps it; the other gets its own with its next message.
+   */
+  async owner(conversationId: number, prefer: string[] = []): Promise<ConversationOwner | null> {
+    const chats: ConversationOwner[] = await this.linkedChats(c => c.conversationId === conversationId);
+    if (chats.length === 1) return chats[0];
+    return this.withConversation(conversationId, async () => {
+      const key = this.legacyRevKey(conversationId);
+      const legacy = await this.readMapped<LegacyRev>(key);
+      const named = legacy && !('ambiguous' in legacy) ? legacy : null;
+      if (!chats.length && named) chats.push(named);
+      if (!chats.length) {
+        for (const sessionId of prefer) {
+          const chat = await this.readMapped<ConversationOwner>(this.revKey(sessionId, conversationId));
+          if (chat) chats.push(chat);
+        }
+      }
+      const chat = chats.find(c => c.sessionId === named?.sessionId) ?? chats.find(c => prefer.includes(c.sessionId)) ?? chats[0];
+      if (!chat) return null;
+      const { sessionId, chatId } = chat;
+      if (sessionId !== named?.sessionId && prefer.includes(sessionId)) await this.writeMapped(key, { sessionId, chatId });
+      return { sessionId, chatId, conversationId: (await this.readMapped<ChatLink>(this.fwdKey(sessionId, chatId)))?.conversationId };
+    });
+  }
+
+  /** Whether the conversation a chat of this session is linked to is not another session's (see `owner`). */
+  async keeps(sessionId: string, conversationId: number): Promise<boolean> {
+    return ((await this.owner(conversationId, [sessionId]))?.sessionId ?? sessionId) === sessionId;
+  }
+
+  /** The chat of a conversation, for a delivery with or without a session scope. Null when it is another session's. */
+  async getByConversation(conversationId: number, sessionId?: string): Promise<{ sessionId: string; chatId: string } | null> {
+    const chat = await this.owner(conversationId, sessionId ? [sessionId] : []);
+    return chat && (!sessionId || chat.sessionId === sessionId) ? { sessionId: chat.sessionId, chatId: chat.chatId } : null;
   }
 
   async hasLegacyConversation(conversationId: number, sessionId?: string): Promise<boolean> {
@@ -264,39 +518,96 @@ export class MappingStore {
     return Boolean(legacy && ('ambiguous' in legacy || !sessionId || legacy.sessionId === sessionId));
   }
 
-  // Ordering is the durability contract, not a style choice: the FORWARD key is written LAST, as the
-  // commit marker for the whole link.
-  //
-  // It is the key `ensureConversation` short-circuits on, so writing it first (as this did) meant a
-  // worker restart, or a storage quota rejection, between the two writes left a chat that looked
-  // linked but had no reverse entry. Inbound kept relaying, `getByConversation` kept returning null,
-  // and every agent reply for that chat was dropped, forever, because nothing re-links a chat whose
-  // forward key is present. Written last, the same interruption simply leaves the chat unlinked, and
-  // the next inbound message re-runs `ensureConversation`, which resolves the SAME contact and the
-  // SAME open conversation from Chatwoot before creating anything, so the retry is idempotent and
-  // costs no duplicate. A reverse entry with no forward key is inert until then, and points at the
-  // chat it always did.
-  async link(sessionId: string, chatId: string, instanceId: string, link: ChatLink): Promise<void> {
+  /**
+   * Whether the gateway knows that the session of `chat` is gone. Asked by claiming one of its conversations for
+   * `sessionId`, which the gateway allows only then. A gateway before 0.11.0 cannot tell and always refuses. It cannot
+   * be asked about a session without a conversation: asked only about sessions that do not run, this calls it gone.
+   */
+  async sessionGone(chat: ConversationOwner, sessionId: string): Promise<boolean> {
+    const [held] = chat.conversationId === undefined ? await this.linkedChats(c => c.sessionId === chat.sessionId) : [chat];
+    if (!held) return true;
+    const provider = this.qualified(String(held.conversationId));
     this.assertCurrent();
-    // Mirror into the core mapping table FIRST so a ConversationMappingConflict or inactive-session
-    // rejection fails cleanly before touching any reverse-lookup keys in plugin storage.
-    await this.mappings.upsert({ sessionId, chatId, instanceId }, this.qualified(String(link.conversationId)));
-    this.assertCurrent();
-    const rev = { sessionId, chatId };
-    await this.writeMapped(this.revKey(sessionId, link.conversationId), rev); // tenant-scoped lookup
-    // The unscoped key exists only so mappings written before scoping keep resolving. A Chatwoot
-    // conversation id is unique per ACCOUNT, not per gateway, so two relayed accounts collide on it as
-    // a matter of course — and whoever linked last used to win the key. Claim it only while it is
-    // unclaimed, and mark it unusable once a second session claims the same id.
-    const legacyKey = this.legacyRevKey(link.conversationId);
-    await this.bucketLock.run(`reverse:${legacyKey}`, async () => {
-      const legacy = await this.readMapped<LegacyRev>(legacyKey);
-      if (!legacy) await this.writeMapped(legacyKey, rev);
-      else if (!('ambiguous' in legacy) && (legacy.sessionId !== sessionId || legacy.chatId !== chatId)) {
-        await this.writeMapped(legacyKey, { ambiguous: true });
-      }
+    try {
+      await this.mappings.upsert({ sessionId, chatId: held.chatId, instanceId: chat.sessionId }, provider);
+      return true;
+    } catch (err) {
+      if (!boundAlready(err)) throw err;
+      // Another session may have made this claim before, and it could only because the owner is gone.
+      const row = await this.mappings.getByProvider(chat.sessionId, provider).catch(() => null);
+      return row !== null && row.sessionId !== chat.sessionId;
+    }
+  }
+
+  /** Keeps the WhatsApp number of a session, by which the session that takes the place of a deleted one is known. */
+  async noteNumber(sessionId: string, number: string): Promise<void> {
+    await this.bucketLock.run(NUMBERS, async () => {
+      const { [sessionId]: before, ...others } = (await this.read<Record<string, string>>(NUMBERS)) ?? {};
+      if (before !== number) await this.write(NUMBERS, Object.fromEntries([...Object.entries(others).slice(1 - MAX_NUMBERS), [sessionId, number]]));
     });
-    await this.writeMapped(this.fwdKey(sessionId, chatId), link); // commit marker, see above
+  }
+
+  /** The other sessions that have or had the number of this one, the newest last. */
+  async sameNumber(sessionId: string): Promise<string[]> {
+    const numbers = (await this.read<Record<string, string>>(NUMBERS)) ?? {};
+    return Object.keys(numbers).filter(s => s !== sessionId && numbers[s] === numbers[sessionId]);
+  }
+
+  // The reverse keys of one conversation change one after the other.
+  private withConversation<T>(conversationId: number, work: () => Promise<T>): Promise<T> {
+    return this.bucketLock.run(`reverse:${this.legacyRevKey(conversationId)}`, work);
+  }
+
+  /**
+   * Links a chat to a conversation. Returns the link as it stands, which is that of the contact's other id when it had
+   * the conversation first, or null when the conversation is another chat's: of this session, or of another one that
+   * still exists. A conversation of a session that is gone changes hands.
+   */
+  async link(sessionId: string, chatId: string, instanceId: string, link: ChatLink): Promise<StoredLink | null> {
+    this.assertCurrent();
+    const { conversationId } = link;
+    return this.withConversation(conversationId, async () => {
+      for (const chat of await this.linkedChats(c => c.conversationId === conversationId)) {
+        if (chat.sessionId === sessionId) {
+          if (chat.chatId === chatId) continue;
+          const other = sameContact(chat, { chatId, phoneId: link.phoneId }) && (await this.getByChat(sessionId, chat.chatId));
+          return other ? { key: chat.chatId, link: other } : null;
+        }
+        if (!(await this.sessionGone(chat, sessionId))) return null;
+        await this.unlinkByChatId(chat.sessionId, chat.chatId, conversationId);
+        await this.deleteMapped(this.revKey(chat.sessionId, conversationId));
+        link = { ...link, backfillDone: true }; // the thread has its history, an import would repeat it
+      }
+      // Mirror into the core mapping table FIRST so a ConversationMappingConflict or inactive-session
+      // rejection fails cleanly before touching any reverse-lookup keys in plugin storage.
+      const provider = this.qualified(String(conversationId));
+      let key = chatId;
+      try {
+        await this.mappings.upsert({ sessionId, chatId, instanceId }, provider);
+      } catch (err) {
+        // The table has it under the contact's other id, whose link here is gone.
+        const row = boundAlready(err) ? await this.mappings.getByProvider(instanceId, provider) : null;
+        if (row?.sessionId !== sessionId) throw err;
+        if (!sameContact(row, { chatId, phoneId: link.phoneId })) return null;
+        key = row.chatId;
+      }
+      this.assertCurrent();
+      // Ordering is the durability contract, not a style choice: the FORWARD key is written LAST, as the
+      // commit marker for the whole link.
+      //
+      // It is the key a relay looks for first, so writing it first (as this did) meant a worker restart, or a
+      // storage quota rejection, between the two writes left a chat that looked linked but had no reverse
+      // entry. Inbound kept relaying and every agent reply for that chat was dropped, forever, because nothing
+      // re-links a chat whose forward key is present. Written last, the same interruption simply leaves the
+      // chat unlinked, and the next inbound message resolves the SAME contact and the SAME open conversation
+      // from Chatwoot before creating anything, so the retry is idempotent and costs no duplicate. A reverse
+      // entry with no forward key is inert until then, and points at the chat it always did.
+      const rev = { sessionId, chatId: key };
+      await this.writeMapped(this.revKey(sessionId, conversationId), rev); // tenant-scoped lookup
+      await this.writeMapped(this.legacyRevKey(conversationId), rev); // for a delivery without a session scope
+      await this.writeMapped(this.fwdKey(sessionId, key), link); // commit marker, see above
+      return { key, link };
+    });
   }
 
   // The read, the merge and the write share the bucket lock. Callers hold different chat locks for one
@@ -307,16 +618,14 @@ export class MappingStore {
     this.assertCurrent();
     const key = this.fwdKey(sessionId, chatId);
     const bucketKey = this.mapBucketKey(shardOf(key));
-    const wrote = await this.bucketLock.run(bucketKey, async () => {
-      const bucket = (await this.storage.get<MapBucket>(bucketKey)) ?? {};
-      const existing = (bucket[key] ?? (await this.storage.get<ChatLink>(key))) as ChatLink | null | undefined;
+    const stored = await this.bucketLock.run(bucketKey, async () => {
+      const bucket = (await this.read<MapBucket>(bucketKey)) ?? {};
+      const existing = (this.shared.unstored.get(key) ?? bucket[key] ?? (await this.read<ChatLink>(key))) as ChatLink | null | undefined;
       if (!existing || (conversationId !== undefined && existing.conversationId !== conversationId)) return false;
-      bucket[key] = { ...existing, ...patch };
-      await this.storage.set(bucketKey, bucket);
-      return true;
+      return this.putMapped(bucketKey, bucket, key, { ...existing, ...patch });
     });
     // Retire the standalone key an earlier version wrote, as writeMapped does.
-    if (wrote) await this.storage.delete(key).catch(() => undefined);
+    if (stored) await this.remove(key).catch(() => undefined);
   }
 
   // Idempotency markers, split so the caller controls WHEN the mark lands (outbound marks only AFTER a
@@ -324,22 +633,23 @@ export class MappingStore {
   // isolates a tenant's markers; both sides of a given `kind` must pass the same scope.
   async hasSeen(kind: 'wa' | 'cw', id: string, scope?: string): Promise<boolean> {
     const logicalId = this.seenId(kind, id, scope);
-    const bucket = await this.storage.get<SeenBucket>(this.seenBucketKey(shardOf(logicalId)));
+    if (this.shared.unstoredMarkers.has(logicalId)) return true;
+    const bucket = await this.read<SeenBucket>(this.seenBucketKey(shardOf(logicalId)));
     if (bucket && bucket[logicalId] !== undefined) return true;
     // Upgrade path: a marker written by <=0.5.7 lives in its own key. Missing it would re-post an inbound
     // message on WhatsApp re-delivery and — worse, via the 'cw' marker — send a Chatwoot reply to the
     // recipient a SECOND time.
     //
     // There is deliberately no "no legacy keys left, stop looking" flag. The only way to decide that is a
-    // storage listing, and the host's list() swallows its own errors and resolves [] — indistinguishable
-    // from genuinely empty. A flag built on that retires permanently on one transient failure, and the
+    // storage listing, and up to OpenWA 0.41.3 a failed one is indistinguishable from a genuinely empty
+    // one. A flag built on that retires permanently on one transient failure, and the
     // failure it causes is a duplicate message the CUSTOMER sees. The price of not having it is one extra
     // read per not-yet-seen message, against the 43k stat calls per write this release removed.
     // Legacy per-message `seen:` keys predate destination qualification (<=0.5.7). A destination-scoped
     // store never wrote those keys and must not spend an extra storage read looking for a prefixed key
     // that cannot exist.
     if (this.destination) return false;
-    return Boolean(await this.storage.get(this.legacySeenKey(kind, id, scope)));
+    return Boolean(await this.read(this.legacySeenKey(kind, id, scope)));
   }
 
   async markSeen(kind: 'wa' | 'cw', id: string, scope?: string, nowMs: number = Date.now()): Promise<void> {
@@ -348,7 +658,7 @@ export class MappingStore {
     // Serialized per bucket: see bucketLock. Every await between the read and the write is an IPC
     // round-trip to the host, so the window is wide, not theoretical.
     await this.bucketLock.run(key, async () => {
-      const bucket = (await this.storage.get<SeenBucket>(key)) ?? {};
+      const bucket = (await this.read<SeenBucket>(key)) ?? {};
       // Age the bucket out on write and keep its newest SEEN_MAX_PER_SHARD markers, so growth is bounded
       // without a global scan, by count as well as by time. A bucket that stops receiving writes is aged out
       // by pruneSeen's hourly sweep instead: its ids are WhatsApp message ids, which on whatsapp-web.js
@@ -359,7 +669,13 @@ export class MappingStore {
         .sort((a, b) => b[1] - a[1])
         .slice(0, SEEN_MAX_PER_SHARD - 1);
       for (const [k, t] of kept) next[k] = t;
-      await this.storage.set(key, next);
+      await this.write(key, next);
+    }).catch(err => {
+      // Then it is kept in memory. Without it a reply goes out again each time Chatwoot announces a change of it.
+      const { unstoredMarkers } = this.shared;
+      unstoredMarkers.add(logicalId);
+      if (unstoredMarkers.size > MAX_UNSTORED_MARKERS) unstoredMarkers.delete(unstoredMarkers.values().next().value!);
+      throw err;
     });
   }
 
@@ -378,13 +694,13 @@ export class MappingStore {
       // Under markSeen's own lock for that bucket, so a marker written meanwhile is never lost.
       await this.bucketLock.run(key, async () => {
         const bucket = await this.storage.get<SeenBucket>(key);
-        if (!bucket) return;
+        if (!bucket) return; // gone, or unreadable: the next pass has another try
         const kept = Object.entries(bucket).filter(([, t]) => nowMs - t <= ttlMs);
         const expired = Object.keys(bucket).length - kept.length;
         if (expired === 0) return;
         pruned += expired;
-        if (kept.length) await this.storage.set(key, Object.fromEntries(kept));
-        else await this.storage.delete(key);
+        if (kept.length) await this.write(key, Object.fromEntries(kept));
+        else await this.remove(key);
       });
     }
     const keys = (await this.storage.list('seen:')).filter(k => k.startsWith('seen:'));
@@ -399,7 +715,7 @@ export class MappingStore {
         await this.storage.set(key, { t: nowMs }); // legacy/malformed marker → adopt
         adopted++;
       } else if (nowMs - t > ttlMs) {
-        await this.storage.delete(key);
+        await this.remove(key);
         pruned++;
       }
     }
@@ -408,19 +724,76 @@ export class MappingStore {
 
   // Durable run-once marker for the one-time bulk history sweep, per WA session.
   async isBulkBackfilled(sessionId: string): Promise<boolean> {
-    return Boolean(await this.storage.get(boundStorageKey(this.qualified(`backfill:all:${sessionId}`))));
+    return Boolean(await this.read(boundStorageKey(this.qualified(`backfill:all:${sessionId}`))));
   }
   async setBulkBackfilled(sessionId: string): Promise<void> {
-    await this.storage.set(boundStorageKey(this.qualified(`backfill:all:${sessionId}`)), 1);
+    await this.write(boundStorageKey(this.qualified(`backfill:all:${sessionId}`)), 1);
   }
 
-  // ---- Inbound retry queue (durable, over ctx.storage) --------------------------------------------
-  // Individual keys `retry:<sessionId>:<msgId>` — one per failed relay — so concurrent enqueues never
+  // ---- Retry queue (durable, over ctx.storage) ----------------------------------------------------
+  // Individual keys `retry:<sessionId>:<msgId>`, one per message, so concurrent enqueues never
   // read-modify-write a shared array. The list is filtered by the `retry:` prefix defensively (the host
   // list(prefix) already narrows, but a fake that ignores the arg would otherwise leak other keys).
 
-  private retryKey(sessionId: string, msgId: string): string {
-    return boundStorageKey(`retry:${this.qualified(`${sessionId}:${msgId}`)}`);
+  private retryKey(sessionId: string, id: string): string {
+    return boundStorageKey(`retry:${this.qualified(`${sessionId}:${id}`)}`);
+  }
+
+  private keyOf({ sessionId, chatId, enqueuedAt, msg }: NewRetry): string {
+    return this.retryKey(sessionId, msg.id || `${chatId}:${enqueuedAt}:${randomBytes(4).toString('hex')}`);
+  }
+
+  /** Whether a message is on its way to Chatwoot, or waits for it. */
+  isQueued(sessionId: string, msgId: string): boolean {
+    return this.shared.queue.has(this.retryKey(sessionId, msgId));
+  }
+
+  private async storeRetry(key: string, { msg, ...entry }: NewRetry, live: boolean): Promise<void> {
+    const queued = { attempts: 0, ...entry, ...(this.destination ? { destination: this.destination } : {}) };
+    this.shared.queue.set(key, { ...queued, key, live, failures: 0 });
+    try {
+      await this.storage.set(key, { ...queued, msg } satisfies RetryEntry);
+    } catch (err) {
+      this.shared.queue.delete(key);
+      throw err;
+    }
+  }
+
+  /** Takes in the messages an earlier run left. Cheap once it has: it reads only what this worker did not store. */
+  async syncRetries(): Promise<void> {
+    const { queue, startedAt } = this.shared;
+    for (const key of await this.retryKeys()) {
+      if (queue.has(key)) continue;
+      const e = await this.storage.get<RetryEntry>(key);
+      if (!e || queue.has(key)) continue;
+      const { sessionId, chatId, destination, attempts, enqueuedAt } = e;
+      // Newer than this worker, so another node of the gateway stored it, and is relaying it at this moment.
+      if (enqueuedAt > startedAt + 1000 && Date.now() - enqueuedAt < 60_000) continue;
+      queue.set(key, { key, sessionId, chatId, destination, attempts, enqueuedAt, live: false, failures: 0 });
+    }
+  }
+
+  /** The messages that wait for another try, oldest first. */
+  waitingRetries(): QueuedMessage[] {
+    return [...this.shared.queue.values()].filter(e => !e.live).sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+  }
+
+  /**
+   * Stores a message as its relay starts, so a stop of the plugin cannot lose it. Resolves to its key, or to null when
+   * it is stored already, the queue has no room, or the storage refuses it. Never rejects: the relay goes on anyway.
+   */
+  async holdRetry(entry: NewRetry, maxPending: number): Promise<string | null> {
+    this.shared.queueRead ??= this.syncRetries().catch(() => void (this.shared.queueRead = undefined));
+    await this.shared.queueRead;
+    const key = this.keyOf(entry);
+    if (this.shared.queue.has(key) || this.shared.queue.size >= maxPending) return null;
+    return this.storeRetry(key, entry, true).then(() => key, () => null);
+  }
+
+  /** Leaves a message its relay did not get through to the queue. */
+  releaseRetry(key: string): void {
+    const e = this.shared.queue.get(key);
+    if (e) e.live = false;
   }
 
   private async retryKeys(): Promise<string[]> {
@@ -436,27 +809,28 @@ export class MappingStore {
     return out;
   }
 
-  // Enqueue a failed inbound relay. No-op if this message id is already queued (never resets its attempt
-  // count). Evict the oldest entries as needed to keep `maxPending`, including an older oversized queue,
-  // and return how many were dropped so the caller can log the loss. `attempts` starts at 0.
-  async enqueueRetry(entry: Omit<RetryEntry, 'attempts'>, maxPending: number): Promise<number> {
+  // Enqueue a failed relay. No-op if this message id is already queued (never resets its attempt
+  // count). Evict the oldest waiting entries as needed to keep `maxPending`, including an older oversized queue,
+  // and return how many were dropped so the caller can log the loss.
+  async enqueueRetry(entry: NewRetry, maxPending: number): Promise<number> {
     return this.bucketLock.run('retry-queue', async () => {
-      const retryId = entry.msg.id || `${entry.chatId}:${entry.enqueuedAt}:${randomBytes(4).toString('hex')}`;
-      const key = this.retryKey(entry.sessionId, retryId);
-      if (entry.msg.id && await this.storage.get(key)) return 0;
-      const keys = await this.retryKeys();
-      const evicted = keys.length < maxPending ? [] : (await this.readRetries(keys))
-        .sort((a, b) => a.enqueuedAt - b.enqueuedAt)
-        .slice(0, keys.length - maxPending + 1);
+      const { queue } = this.shared;
+      await this.syncRetries().catch(() => undefined); // a listing that fails is no reason to lose the message
+      const key = this.keyOf(entry);
+      if (queue.has(key)) return 0;
+      const oldest = this.waitingRetries().slice(0, Math.max(0, queue.size - maxPending + 1));
+      const evicted = await this.readRetries(oldest.map(e => e.key));
       // Persist the new message before eviction, so a rejected write preserves all pending messages.
-      await this.storage.set(key, { ...entry, ...(this.destination ? { destination: this.destination } : {}), attempts: 0 } satisfies RetryEntry);
+      await this.storeRetry(key, entry, false);
       try {
         for (const old of evicted) await this.storage.delete(old.key);
       } catch (err) {
         for (const { key: oldKey, ...old } of evicted) await this.storage.set(oldKey, old);
         await this.storage.delete(key);
+        queue.delete(key);
         throw err;
       }
+      for (const old of evicted) queue.delete(old.key);
       return evicted.length;
     });
   }
@@ -471,6 +845,7 @@ export class MappingStore {
         const e = await this.storage.get<RetryEntry>(key);
         if (e && !(nowMs - e.enqueuedAt <= maxAgeMs)) {
           await this.storage.delete(key);
+          this.shared.queue.delete(key);
           expired++;
         }
       }
@@ -482,31 +857,34 @@ export class MappingStore {
     return this.readRetries(await this.retryKeys());
   }
 
-  // Streaming primitives for the drain: list keys (a directory scan, no value loads), then fetch one
-  // entry at a time — so a saturated queue of media messages is never all resident in memory at once.
-  listRetryKeys(): Promise<string[]> {
-    return this.retryKeys();
-  }
-
+  // One entry at a time, so a saturated queue of media messages is never all resident in memory at once.
   async getRetry(key: string): Promise<(RetryEntry & { key: string }) | null> {
     const e = await this.storage.get<RetryEntry>(key);
+    if (!e) this.shared.queue.delete(key);
     return e ? { ...e, key } : null;
   }
 
   async bumpRetryAttempts(key: string, attempts: number): Promise<void> {
     await this.bucketLock.run('retry-queue', async () => {
+      const queued = this.shared.queue.get(key);
+      if (queued) {
+        queued.attempts = attempts;
+        queued.failures++;
+      }
       const e = await this.storage.get<RetryEntry>(key);
-      if (e) await this.storage.set(key, { ...e, attempts });
+      if (e && e.attempts !== attempts) await this.storage.set(key, { ...e, attempts });
     });
   }
 
   async deleteRetry(key: string): Promise<void> {
     await this.bucketLock.run('retry-queue', () => this.storage.delete(key));
+    this.shared.queue.delete(key);
   }
 
-  // Count by key only — never load the (media-bearing) values, so a large backlog can't spike memory.
+  /** How many messages wait for another try. */
   async countRetries(): Promise<number> {
-    return (await this.retryKeys()).length;
+    await this.syncRetries();
+    return this.waitingRetries().length;
   }
 
   // `conversationId` limits the unlink to a link that still points at that conversation: a 404 recovery
@@ -522,8 +900,8 @@ export class MappingStore {
     await this.deleteMapped(this.revKey(sessionId, conversationId));
     // Only if it is ours. Deleting it unconditionally removed another tenant's fallback along with
     // our own, silently dropping their agent replies until their next inbound message rebuilt it.
-    const legacyKey = this.legacyRevKey(conversationId);
-    await this.bucketLock.run(`reverse:${legacyKey}`, async () => {
+    await this.withConversation(conversationId, async () => {
+      const legacyKey = this.legacyRevKey(conversationId);
       const legacy = await this.readMapped<LegacyRev>(legacyKey);
       if (legacy && !('ambiguous' in legacy) && legacy.sessionId === sessionId) await this.deleteMapped(legacyKey);
     });

@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
-import type { PluginNetCapability } from '../types/openwa';
-import { redactUrlSecrets } from './openai-stt.client.ts';
+import type { PluginNetCapability, PluginNetResponse } from '../types/openwa';
+import { limitHostCalls } from './host-calls.ts';
+import { safeErrorText } from './openai-stt.client.ts';
 
 /** The out-of-band event the plugin POSTs to an integrator's URL for an inbound voice note. */
 export interface TranscriptionPayload {
@@ -8,7 +9,7 @@ export interface TranscriptionPayload {
   sessionId: string;
   messageId: string;
   chatId: string;
-  /** completed = transcript present; failed = STT errored; skipped = not transcribed (too large, rate-limited, empty). */
+  /** completed = transcript present; failed = STT errored; skipped = not transcribed, for the `reason` given. */
   status: 'completed' | 'failed' | 'skipped';
   source: 'speech-to-text';
   /** The transcript is attacker-controlled speech — downstream consumers MUST treat it as user input. */
@@ -34,6 +35,10 @@ export interface WebhookDeliveryOptions {
   net: PluginNetCapability;
 }
 
+// The host takes 8 requests of the plugin at a time, and the speech backend has four of them (see the coordinator).
+// The events have three of their own, so that no transcription can hold one back.
+const inTurn = limitHostCalls((post: () => Promise<PluginNetResponse>) => post(), 3);
+
 /** Delivers the transcription event as a JSON POST through the host-proxied, SSRF-guarded `ctx.net.fetch`. */
 export class WebhookDelivery implements TranscriptDelivery {
   constructor(private readonly opts: WebhookDeliveryOptions) {}
@@ -46,18 +51,16 @@ export class WebhookDelivery implements TranscriptDelivery {
     }
     let response;
     try {
-      response = await this.opts.net.fetch(this.opts.url, {
-        method: 'POST',
-        headers,
-        body,
-        timeoutMs: this.opts.timeoutMs,
-      });
+      response = await inTurn(() =>
+        this.opts.net.fetch(this.opts.url, {
+          method: 'POST',
+          headers,
+          body,
+          timeoutMs: this.opts.timeoutMs,
+        }),
+      );
     } catch (err) {
-      if (err instanceof Error) {
-        const redacted = redactUrlSecrets(err.message);
-        if (redacted !== err.message) throw new Error(redacted);
-      }
-      throw err;
+      throw new Error(safeErrorText(err));
     }
     if (!response.ok) {
       throw new Error(`transcription delivery failed: HTTP ${response.status}`);

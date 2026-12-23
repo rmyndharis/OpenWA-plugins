@@ -8,6 +8,25 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.1.30] - 2026-12-24
+
+### Fixed
+
+- After a reconnect with more than 32 chats waiting, some got no reply; replies now wait their turn.
+- A reply that was not sent (session not connected, quiet hours) no longer moves the menu, so the contact can type the choice again; the repeat used to be read against a menu they never got.
+- An option key matches in any case and with the digits of any script, so "Ya" picks `ya`; it drew "Invalid option".
+- The trigger word matches in any case on a Turkish keyboard too, and with an accented letter however it was typed.
+- The file name of a document sent without a caption (whatsapp-web.js) no longer starts the flow or counts as a choice.
+- A rush of messages no longer uses up the gateway's log allowance with debug lines, which hid the errors of failed replies.
+- WhatsApp's own assistant is no longer answered.
+
+### Changed
+
+- Phone numbers in a logged error are cut to their last four digits.
+- The settings text of the trigger word says, in all 15 languages, that an empty one starts the flow on any message with text; a sticker or a voice note never started it.
+- The README says that a message of any age is answered while no menu is open, and what quiet hours (OpenWA 0.41.3 and later) and gateway automation rules mean for the replies.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [1.1.29] - 2026-12-21
 
 ### Changed

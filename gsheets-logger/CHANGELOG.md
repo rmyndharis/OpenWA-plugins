@@ -8,6 +8,28 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-24
+
+### Fixed
+
+- Rows that were waiting when OpenWA stopped were lost if Google did not answer before the stop was cut short. They are stored first now and sent after the restart.
+- A crash lost every row that waited while Google refused appends. Waiting rows are stored once a minute now.
+- After a new key for the same service account, rows that had waited were set aside and never sent. They go out with the new key now. Replace a refused key after this update, not before it: rows an earlier version stored go out only when this version has started once with the key they waited under.
+- After a change of spreadsheet or service account, the old sheet got one more batch and the other waiting rows were never sent. It gets all of them now; what it does not take is sent if it is configured again within 30 days.
+- Rows that came in while Google was slow to take the last ones for the old sheet were lost when OpenWA stopped then. They are stored for the new sheet now.
+- An append that Google took more than 15 seconds to answer was sent again every few seconds, so its rows appeared many times. The plugin now waits 29 seconds, and one to ten minutes before the next try when no answer came.
+- Several OpenWA nodes on one storage deleted, repeated or overwrote each other's waiting rows. Each keeps its own now, and takes over those of a node that stopped or crashed.
+- In a group, `from` held the group, so no column named the member who wrote the message. It holds the member now; `chatId` names the group as before.
+- README: name the errors that a wrong spreadsheet id and a missing tab log, and say how the key file goes into the command that stores the config; pasted as it is, it broke the request.
+- A crafted message with half a surrogate pair or a NUL character could make Google refuse its batch on every try, which holds up every later row. Such characters are written as `�` now.
+- README: say from which OpenWA version whatsapp-web.js button and list replies log as `text`, and that each copy WhatsApp delivers of a photo has a row of its own.
+- README: say what to do when the spreadsheet is full, and which messages OpenWA hands to no plugin.
+
+### Changed
+
+- Store waiting rows under `buffer:run:<id>` instead of `buffer`, and no longer move any to `buffer:undelivered`. Earlier versions do not read the new keys, so let the rows reach the sheet before a downgrade.
+- Verify compatibility with OpenWA `0.41.5` and bump `testedOpenWAVersion`.
+
 ## [0.3.30] - 2026-12-21
 
 ### Fixed

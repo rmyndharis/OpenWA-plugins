@@ -1,7 +1,8 @@
 import type { IncomingMessage } from '../types/openwa';
-import { redactUrlSecrets, type SttProvider, type SttResult } from './openai-stt.client.ts';
+import { neverSent, redactUrlSecrets, safeErrorText, type SttProvider, type SttResult } from './openai-stt.client.ts';
 import type { TranscriptDelivery, TranscriptionPayload } from './webhook.delivery.ts';
 import { boundStorageKey } from './storage-key.ts';
+import { limitHostCalls, sendWhenFree } from './host-calls.ts';
 
 /** Minimal KV surface the coordinator needs (adapted from `ctx.storage` by the plugin). */
 export interface KvStore {
@@ -59,6 +60,58 @@ const claimTails = new Map<string, Promise<unknown>>();
 // disconnected, each message with its original send time. Five minutes is far above clock skew between
 // WhatsApp and the gateway and matches the host's own auto-reply age limit.
 const LATE_AFTER_MS = 5 * 60_000;
+
+// One worker runs the plugin for every session, and the host takes 8 requests of it at a time. Four notes are with
+// the speech backend at once, which leaves room for the events; the others wait in the order they came.
+const atBackend = limitHostCalls((work: () => Promise<Outcome>) => work(), 4);
+
+// The notes that wait or are being transcribed, over all sessions, and the characters of base64 they hold in the
+// worker, whose heap is 256 MB. The largest note is taken all the same while no other one is held.
+const MAX_HELD_NOTES = 100;
+const MAX_HELD_CHARS = 64 * 1024 * 1024;
+let heldNotes = 0;
+let heldChars = 0;
+
+/** Takes a place among the held notes and returns what gives it back, or null when there is none left. */
+function hold(chars: number): (() => void) | null {
+  if (heldNotes > 0 && (heldNotes >= MAX_HELD_NOTES || heldChars + chars > MAX_HELD_CHARS)) return null;
+  heldNotes++;
+  heldChars += chars;
+  return () => {
+    heldNotes--;
+    heldChars -= chars;
+  };
+}
+
+// The gateway refuses chat messages of a whole session in quiet hours, once the daily allowance is used up and after a
+// run of failed sends. A transcript for the chat alone would then be paid for and read by nobody. The refusal does not
+// say when sending works again, so one note every few minutes finds out.
+const SESSION_REFUSED = /^(?:Sends are paused|Daily send allowance of \d)/;
+const CHAT_PAUSE_MS = 5 * 60_000;
+const chatRefusedAt = new Map<string, number>();
+
+/** A note without its audio, which nothing but the speech call may hold on to. */
+type Note = Omit<IncomingMessage, 'media'>;
+
+interface Audio {
+  data: string;
+  mimetype: string;
+}
+
+interface Outcome {
+  status: TranscriptionPayload['status'];
+  reason?: string;
+  /** Delivered long after it was sent: goes to the webhook and `self`, never quote-replied. */
+  late?: boolean;
+  text?: string;
+  transcription?: NonNullable<TranscriptionPayload['transcription']>;
+}
+
+/** The session's own chat, which `self` posts to; '' when the host names none, as when the session has just closed. */
+function ownChat(msg: Note): string {
+  const jid = (msg.to ?? '').trim();
+  return /@(?:g\.us|newsletter|broadcast)$/i.test(jid) ? '' : jid;
+}
 
 export interface CoordinatorLogger {
   warn(message: string, meta?: Record<string, unknown>): void;
@@ -135,145 +188,174 @@ export class TranscriptionCoordinator {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  async handle(sessionId: string, msg: IncomingMessage): Promise<void> {
-    const { config, store, logger } = this.deps;
+  /**
+   * Handle one inbound message. Never rejects. Not `async`: the note takes its place among the held ones before
+   * anything is awaited, because a burst arrives faster than its first note is done, and this frame, which holds the
+   * audio, is gone while the note waits and while its event is on the way.
+   */
+  handle(sessionId: string, msg: IncomingMessage): Promise<void> {
+    const { config, logger } = this.deps;
+    // Not our concern → no event at all.
+    const lowerChatId = (msg.chatId ?? '').toLowerCase();
+    if (
+      msg.fromMe ||
+      msg.isStatusBroadcast ||
+      lowerChatId.endsWith('@newsletter') ||
+      lowerChatId.endsWith('@broadcast') ||
+      !config.enabledMessageTypes.includes(msg.type)
+    ) {
+      return Promise.resolve();
+    }
+    const { media, ...note } = msg;
+    const data = media?.omitted ? undefined : media?.data;
+    const audio = data && media?.mimetype?.startsWith('audio/') ? { data, mimetype: media.mimetype } : null;
+    // Another file of a type that was enabled beside the two of audio, such as a document.
+    if (data && !audio && msg.type !== 'voice' && msg.type !== 'audio') return Promise.resolve();
+
+    let refusal: string | null = null;
+    let release: (() => void) | null = null;
+    // Up to OpenWA 0.23.3 a failed download leaves `media` out; later hosts mark it `omitted`.
+    if (!audio) refusal = 'media_unavailable';
+    // Size is checked BEFORE decoding. Decoding first meant an oversized note, the very thing this guard
+    // exists to reject, was materialized as a Buffer anyway, on top of the base64 string already in memory,
+    // against a 256 MB worker heap that the host does not respawn if it blows.
+    else if (decodedBase64Size(audio.data) > config.maxSizeBytes) refusal = 'too_large';
+    else if (!(release = hold(audio.data.length))) refusal = 'queue_full';
+
+    // A missing or unusable send time reads as sent now, and one ahead of the gateway clock as live.
+    const sent = new Date((msg.timestamp ?? 0) * 1000);
+    const sentAt = sent.getTime() > 0 ? sent.getTime() : this.now();
+    return this.outcomeOf(sessionId, note, sentAt, refusal ?? audio!)
+      .finally(() => release?.())
+      .then(outcome => (outcome ? this.emit(sessionId, note, outcome) : undefined))
+      .catch(err => logger.warn('Transcription failed (skipped)', { error: safeErrorText(err) }));
+  }
+
+  /** What becomes of a note, given its audio or the reason it is refused for. Null when it was handled before. */
+  private async outcomeOf(
+    sessionId: string,
+    note: Note,
+    sentAt: number,
+    audio: Audio | string,
+  ): Promise<Outcome | null> {
     try {
-      // Not our concern → no event at all.
-      const lowerChatId = (msg.chatId ?? '').toLowerCase();
-      if (
-        msg.fromMe ||
-        msg.isStatusBroadcast ||
-        lowerChatId.endsWith('@newsletter') ||
-        lowerChatId.endsWith('@broadcast')
-      ) {
-        return;
-      }
-      if (!config.enabledMessageTypes.includes(msg.type)) return;
-      if (!msg.media) return;
-
-      // Judged once, on arrival, so a slow STT call cannot tip a live note over the bound. A missing or
-      // unusable send time, or one ahead of the gateway clock, reads as live.
-      const sent = new Date((msg.timestamp ?? 0) * 1000);
-      const late = sent.getTime() > 0 && this.now() - sent.getTime() > LATE_AFTER_MS;
-
       // Idempotency first, so every outcome (including skips) fires at most once per message id. Kept in
       // durable storage rather than memory: with chatDelivery 'reply' a duplicate transcript is a second
       // quote-reply the CONTACT sees, so this has to survive a worker restart, which is exactly when
       // WhatsApp is most likely to redeliver.
-      // Serialized per session: the check and the write are a read-modify-write over ONE list, every
-      // await in between is an IPC round-trip to the host, and `handle()` is deliberately floated off the
-      // hook — so a burst (the engine materializes several voice notes at once) interleaved, and the last
-      // writer overwrote the others' ids. Each lost id is a second paid STT call AND, with
-      // chatDelivery 'reply', a duplicate transcript the CONTACT sees. The pre-1.1.0 one-key-per-note
-      // scheme had no read-modify-write and so no such window; this restores that guarantee.
-      let claimed = true;
-      if (msg.id) {
-        try {
-          const seenKey = boundStorageKey(`seen:${sessionId}`, '_');
-          claimed = await this.serialize(seenKey, async () => {
-            const now = this.now();
-            const seen = liveSeen(await store.get(seenKey), now);
-            if (seen.some(([id]) => id === msg.id)) return false;
-            await store.set(seenKey, [[msg.id, now], ...seen].slice(0, SEEN_HISTORY));
-            return true;
-          });
-        } catch (err) {
-          await this.emit(sessionId, msg, {
-            status: 'failed',
-            reason: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
-          });
-          return;
-        }
-      }
-      if (!claimed) return;
+      if (note.id && !(await this.claim(sessionId, note.id))) return null;
       await this.sweepLegacySeen(sessionId);
-
-      // A late note is never quote-replied (see emit), so when that reply is the only sink nobody would
-      // receive the transcript: skip before spending STT money or a slot of the hourly cap on it.
-      if (late && this.deps.chatDelivery === 'reply' && !this.deps.delivery) {
-        await this.emit(sessionId, msg, { status: 'skipped', reason: 'late' });
-        return;
-      }
-
-      const media = msg.media;
-      if (media.omitted || !media.data) {
-        await this.emit(sessionId, msg, { status: 'skipped', reason: 'media_unavailable' });
-        return;
-      }
-      if (!media.mimetype || !media.mimetype.startsWith('audio/')) return; // defensive: not audio
-
-      // Size is checked BEFORE decoding. Decoding first meant an oversized note — the very thing this
-      // guard exists to reject — was materialized as a Buffer anyway, on top of the base64 string already
-      // in memory, against a 256 MB worker heap that the host does not respawn if it blows.
-      if (decodedBase64Size(media.data) > config.maxSizeBytes) {
-        await this.emit(sessionId, msg, { status: 'skipped', reason: 'too_large' });
-        return;
-      }
-      const audio = Buffer.from(media.data, 'base64');
-
-      // One key per session holding {bucket, count}, not one key per session per HOUR — the hourly keys
-      // were never deleted, so they accumulated for the life of the install.
-      //
-      // Serialized per rate key, because collapsing the hours into ONE key
-      // turned this into a read-modify-write that the old scheme did not have: two notes straddling an
-      // hour boundary wrote different keys before, but now the pre-boundary write can land last and
-      // restore the previous bucket, restarting the new hour's count at zero and doubling a cap whose
-      // stated job is bounding paid-API spend.
-      let withinCap: boolean;
-      try {
-        const rateKey = boundStorageKey(`rate:${sessionId}`, '_');
-        withinCap = await this.serialize(rateKey, async () => {
-          const bucket = Math.floor(this.now() / 3_600_000);
-          const rate = await store.get<{ bucket: number; count: number }>(rateKey);
-          const count = rate?.bucket === bucket ? rate.count : 0;
-          if (count >= config.maxPerHour) return false;
-          await store.set(rateKey, { bucket, count: count + 1 });
-          return true;
-        });
-      } catch (err) {
-        await this.emit(sessionId, msg, {
-          status: 'failed',
-          reason: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
-        });
-        return;
-      }
-      if (!withinCap) {
-        await this.emit(sessionId, msg, { status: 'skipped', reason: 'rate_limited' });
-        return;
-      }
-
-      let result: SttResult;
-      try {
-        result = await this.deps.provider.transcribe(audio, media.mimetype);
-      } catch (err) {
-        await this.emit(sessionId, msg, {
-          status: 'failed',
-          reason: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
-        });
-        return;
-      }
-      if (!result.text.trim()) {
-        await this.emit(sessionId, msg, { status: 'skipped', reason: 'empty' });
-        return;
-      }
-
-      await this.emit(sessionId, msg, {
-        status: 'completed',
-        late,
-        text: result.text,
-        transcription: {
-          text: result.text,
-          language: result.language,
-          provider: this.deps.providerLabel,
-          model: this.deps.model,
-        },
-      });
+      const unread = this.unread(sessionId, note, sentAt);
+      if (unread) return { status: 'skipped', reason: unread };
+      if (typeof audio === 'string') return { status: 'skipped', reason: audio };
+      return await this.transcribe(sessionId, note, sentAt, audio);
     } catch (err) {
-      // Fail-open: a transcription/delivery failure must never disrupt message delivery.
-      logger.warn('Transcription failed (skipped)', {
-        error: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
-      });
+      return { status: 'failed', reason: safeErrorText(err) };
     }
+  }
+
+  /**
+   * Record the note's id. False when it was there already.
+   * Serialized per session: the check and the write are a read-modify-write over ONE list, every
+   * await in between is an IPC round-trip to the host, and `handle()` is deliberately floated off the
+   * hook, so a burst (the engine materializes several voice notes at once) interleaved, and the last
+   * writer overwrote the others' ids. Each lost id is a second paid STT call AND, with
+   * chatDelivery 'reply', a duplicate transcript the CONTACT sees. The pre-1.1.0 one-key-per-note
+   * scheme had no read-modify-write and so no such window; this restores that guarantee.
+   */
+  private claim(sessionId: string, id: string): Promise<boolean> {
+    const { store } = this.deps;
+    const seenKey = boundStorageKey(`seen:${sessionId}`, '_');
+    return this.serialize(seenKey, async () => {
+      const now = this.now();
+      const seen = liveSeen(await store.get(seenKey), now);
+      if (seen.some(([known]) => known === id)) return false;
+      await store.set(seenKey, [[id, now], ...seen].slice(0, SEEN_HISTORY));
+      return true;
+    });
+  }
+
+  private isLate(sentAt: number): boolean {
+    return this.now() - sentAt > LATE_AFTER_MS;
+  }
+
+  /**
+   * Why nobody would read a transcript of this note, or null when somebody would. Asked before STT money or a slot
+   * of the hourly cap is spent on it. A late note is never quote-replied (see post).
+   */
+  private unread(sessionId: string, note: Note, sentAt: number): 'no_delivery' | 'late' | 'chat_paused' | null {
+    const { delivery, chatDelivery } = this.deps;
+    if (delivery) return null;
+    if (chatDelivery === 'off' || (chatDelivery === 'self' && !ownChat(note))) return 'no_delivery';
+    if (chatDelivery === 'reply' && this.isLate(sentAt)) return 'late';
+    const refusedAt = chatRefusedAt.get(sessionId);
+    return refusedAt !== undefined && Math.abs(this.now() - refusedAt) < CHAT_PAUSE_MS ? 'chat_paused' : null;
+  }
+
+  private async transcribe(sessionId: string, note: Note, sentAt: number, audio: Audio): Promise<Outcome> {
+    const { provider, providerLabel, model } = this.deps;
+    const counted = { hour: null as number | null, sent: false };
+    try {
+      return await atBackend(async () => {
+        // Asked again now that the note's turn has come: it may have waited for minutes. The speech call itself,
+        // however slow, cannot tip a live note over the bound.
+        const late = this.isLate(sentAt);
+        const reason = this.unread(sessionId, note, sentAt);
+        if (reason) return { status: 'skipped', reason };
+        // Once for each note: a call the host had no room for is made again.
+        counted.hour ??= await this.countOne(sessionId);
+        if (counted.hour === null) return { status: 'skipped', reason: 'rate_limited' };
+
+        let result: SttResult;
+        try {
+          result = await provider.transcribe(Buffer.from(audio.data, 'base64'), audio.mimetype);
+          counted.sent = true;
+        } catch (err) {
+          counted.sent = !neverSent(err);
+          throw err;
+        }
+        const { text, language } = result;
+        if (!text.trim()) return { status: 'skipped', reason: 'empty' };
+        return { status: 'completed', late, text, transcription: { text, language, provider: providerLabel, model } };
+      });
+    } finally {
+      if (counted.hour !== null && !counted.sent) await this.uncount(sessionId, counted.hour);
+    }
+  }
+
+  /**
+   * Count a note against `maxPerHour`. Returns the hour it is counted in, or null when the hour is full.
+   *
+   * One key per session holding {bucket, count}, not one key per session per HOUR: the hourly keys
+   * were never deleted, so they accumulated for the life of the install.
+   *
+   * Serialized per rate key, because collapsing the hours into ONE key
+   * turned this into a read-modify-write that the old scheme did not have: two notes straddling an
+   * hour boundary wrote different keys before, but now the pre-boundary write can land last and
+   * restore the previous bucket, restarting the new hour's count at zero and doubling a cap whose
+   * stated job is bounding paid-API spend.
+   */
+  private countOne(sessionId: string): Promise<number | null> {
+    const { store, config } = this.deps;
+    const rateKey = boundStorageKey(`rate:${sessionId}`, '_');
+    return this.serialize(rateKey, async () => {
+      const bucket = Math.floor(this.now() / 3_600_000);
+      const rate = await store.get<{ bucket: number; count: number }>(rateKey);
+      const count = rate?.bucket === bucket ? rate.count : 0;
+      if (count >= config.maxPerHour) return null;
+      await store.set(rateKey, { bucket, count: count + 1 });
+      return bucket;
+    });
+  }
+
+  /** Take a note that never left for the backend out of the count again. Best effort: the hour ends anyway. */
+  private async uncount(sessionId: string, bucket: number): Promise<void> {
+    const { store } = this.deps;
+    const rateKey = boundStorageKey(`rate:${sessionId}`, '_');
+    await this.serialize(rateKey, async () => {
+      const rate = await store.get<{ bucket: number; count: number }>(rateKey);
+      if (rate?.bucket === bucket && rate.count > 0) await store.set(rateKey, { bucket, count: rate.count - 1 });
+    }).catch(() => undefined);
   }
 
   /**
@@ -289,8 +371,8 @@ export class TranscriptionCoordinator {
     // year-old install with ~8760 counter keys, i.e. the exact per-write stat cost this is here to remove.
     // The trailing ':' is what keeps these from matching the 1.1.0 keys `seen:<sid>` and `rate:<sid>`.
     //
-    // Deliberately NO "this session is clean, stop looking" flag. Two attempts at one were both wrong: the
-    // host's list() swallows its own errors and resolves [], so an empty result cannot be told apart from a
+    // Deliberately NO "this session is clean, stop looking" flag. Two attempts at one were both wrong: up to
+    // OpenWA 0.41.3 a list() that fails resolves [], so an empty result cannot be told apart from a
     // failed read, and any retirement rule built on that can strand the very keys this removes — a burst of
     // notes during one transient failure was enough. What the flag saved is a readdir of a directory this
     // release already made small, on a path that is rate-limited to a few dozen notes an hour. Not a trade.
@@ -347,19 +429,7 @@ export class TranscriptionCoordinator {
     }
   }
 
-
-  private async emit(
-    sessionId: string,
-    msg: IncomingMessage,
-    o: {
-      status: TranscriptionPayload['status'];
-      reason?: string;
-      /** Delivered long after it was sent: goes to the webhook and `self`, never quote-replied. */
-      late?: boolean;
-      text?: string;
-      transcription?: NonNullable<TranscriptionPayload['transcription']>;
-    },
-  ): Promise<void> {
+  private async emit(sessionId: string, msg: Note, o: Outcome): Promise<void> {
     const reason = o.reason ? redactUrlSecrets(o.reason) : undefined;
     if (o.status !== 'completed') {
       this.deps.logger.warn(`Transcription ${o.status}: ${reason}`);
@@ -381,26 +451,30 @@ export class TranscriptionCoordinator {
       try {
         await this.deps.delivery.deliver(payload);
       } catch (err) {
-        this.deps.logger.warn('Transcript webhook delivery failed', {
-          error: redactUrlSecrets(err instanceof Error ? err.message : String(err)),
-        });
+        this.deps.logger.warn('Transcript webhook delivery failed', { error: safeErrorText(err) });
       }
     }
-    if (o.status === 'completed' && o.text && this.deps.chat && this.deps.chatDelivery !== 'off') {
-      if (this.deps.chatDelivery === 'self') {
-        const selfJid = (msg.to ?? '').trim();
-        const selfLower = selfJid.toLowerCase();
-        if (
-          selfJid &&
-          !selfLower.endsWith('@g.us') &&
-          !selfLower.endsWith('@newsletter') &&
-          !selfLower.endsWith('@broadcast')
-        ) {
-          await this.deps.chat.sendText(sessionId, selfJid, o.text);
-        }
-      } else if (!o.late) {
-        if (msg.id) await this.deps.chat.reply(sessionId, msg.chatId, msg.id, o.text);
-        else if (msg.chatId) await this.deps.chat.sendText(sessionId, msg.chatId, o.text);
+    if (o.status === 'completed' && o.text) {
+      try {
+        await this.post(sessionId, msg, o.text, o.late === true);
+      } catch (err) {
+        const error = safeErrorText(err);
+        if (SESSION_REFUSED.test(error)) chatRefusedAt.set(sessionId, this.now());
+        this.deps.logger.warn('Transcript not posted in the chat', { error });
+      }
+    }
+  }
+
+  /** Post the transcript into WhatsApp, where `chatDelivery` says so. */
+  private async post(sessionId: string, msg: Note, text: string, late: boolean): Promise<void> {
+    const { chat, chatDelivery } = this.deps;
+    if (chat && chatDelivery !== 'off') {
+      if (chatDelivery === 'self') {
+        const own = ownChat(msg);
+        if (own) await sendWhenFree(() => chat.sendText(sessionId, own, text));
+      } else if (!late) {
+        if (msg.id) await sendWhenFree(() => chat.reply(sessionId, msg.chatId, msg.id, text));
+        else if (msg.chatId) await sendWhenFree(() => chat.sendText(sessionId, msg.chatId, text));
       }
     }
   }

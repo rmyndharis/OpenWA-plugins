@@ -189,9 +189,9 @@ test('a contact card or a poll never reaches the flow engine, but a tapped butto
   assert.equal(poll.continue, true, 'a poll must pass down the chain');
   assert.deepEqual(sent, [], 'neither may start the flow');
 
-  // 'unknown' carries whatsapp-web.js business button and list replies (Baileys sends them as 'text'
-  // from host 0.23.6). A tapped menu button is the single most desirable input a menu bot can get, so
-  // it must NOT be denied along with the two above.
+  // Before host 0.23.7 a tapped button or list reply arrives as 'unknown' ('text' since). A tapped menu
+  // button is the single most desirable input a menu bot can get, so it must NOT be denied along with the
+  // two above.
   await fire('1', 'm3', 'unknown');
   assert.ok(sent.length > 0, 'a tapped button still drives the flow');
   await plugin.onDisable();
@@ -244,7 +244,7 @@ for (const [label, type, body] of [
   });
 }
 
-test('a channel or broadcast post never starts a flow', async () => {
+test('a channel post, a broadcast and WhatsApp\'s own assistant never start a flow', async () => {
   // A `@newsletter` post arrives flagged as a non-group chat, so the only chat-scope gate let it
   // through. With the documented empty trigger every post started a flow, replying into a chat the
   // account can never post to and taking a durable state row per followed channel.
@@ -276,7 +276,7 @@ test('a channel or broadcast post never starts a flow', async () => {
       data: { id: `m-${chatId}`, chatId, from: chatId, body: 'anything', type: 'text', fromMe: false, isGroup: false },
     });
 
-  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast']) {
+  for (const chatId of ['120363000000000000@newsletter', '628123-456@broadcast', 'status@broadcast', '867051314767696@bot', '13135550002@c.us']) {
     assert.deepEqual(await fire(chatId), { continue: true }, `${chatId} must not be claimed`);
   }
   assert.equal(replies.length, 0, 'nothing may be sent into a channel or broadcast chat');
@@ -416,4 +416,58 @@ test('an HD dual-upload copy (hdCopyOf) never starts or advances the menu', asyn
   } finally {
     await plugin.onDisable();
   }
+});
+
+// The enabled plugin with working storage. `fire` returns once the reply has settled.
+async function menuBot(reply: (text: string) => Promise<{ messageId: string; timestamp: number }>) {
+  const { default: ChatFlow } = await import('./index.ts');
+  const plugin = new ChatFlow();
+  const store = new Map<string, unknown>();
+  const lines: string[] = [];
+  let handler!: (h: unknown) => Promise<{ continue: boolean }>;
+  const ctx = makeCtx({
+    config: { greeting: 'halo', trigger: '', options: [{ key: '1', text: 'satu' }] },
+    registerHook: (_e, h) => { handler = h as typeof handler; },
+  });
+  Object.assign(ctx.logger, { error: (...line: unknown[]) => { lines.push(line.join(' ')); } });
+  Object.assign(ctx.storage, {
+    get: async (k: string) => store.get(k) ?? null,
+    set: async (k: string, v: unknown) => void store.set(k, v),
+  });
+  Object.assign(ctx.messages, { reply: (_s: string, _c: string, _q: string, text: string) => reply(text) });
+  await plugin.onEnable(ctx as never);
+  await plugin.onDisable(); // stops the sweep timer; the hook stays callable
+  const fire = async (data: Record<string, unknown>) => {
+    const result = await handler({
+      source: 'Engine', sessionId: 's1',
+      data: { id: 'm1', chatId: '628990000002@c.us', type: 'text', fromMe: false, isGroup: false, ...data },
+    });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return result;
+  };
+  return { ctx, fire, lines };
+}
+
+test('the name of a document does not open the menu, its caption does', async () => {
+  // whatsapp-web.js hands on the file name as the body of a document sent without a caption.
+  const sent: string[] = [];
+  const { fire } = await menuBot(async text => { sent.push(text); return { messageId: 'x', timestamp: 0 }; });
+  const media = { mimetype: 'application/pdf', filename: 'price list.pdf' };
+  assert.deepEqual(await fire({ type: 'document', body: 'price list.pdf', media }), { continue: true });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await fire({ id: 'm2', type: 'document', body: 'is this right?', media }), { continue: false });
+  assert.deepEqual(sent, ['halo']);
+});
+
+test('the log line of a failure holds no phone number', async () => {
+  const { ctx, fire, lines } = await menuBot(async () => {
+    throw new Error('Message false_628990000002@c.us_3EB0AAAA not found in chat 628990000002@c.us');
+  });
+  await fire({ body: 'halo' });
+  Object.assign(ctx.storage, { get: async (key: string) => { throw new Error(`cannot read ${key}`); } });
+  await fire({ id: 'm2', body: '1' });
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /reply failed .*not found in chat \*\*\*0002@c\.us/);
+  assert.match(lines[1], /flow processing failed cannot read state__s1__\*\*\*0002@c\.us/);
+  assert.doesNotMatch(lines.join('\n'), /62899/);
 });

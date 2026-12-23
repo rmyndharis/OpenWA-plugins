@@ -1,7 +1,7 @@
 {
   "id": "typebot-connector",
   "name": "Typebot Connector",
-  "version": "0.3.20",
+  "version": "0.3.21",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Runs a Typebot flow as the brain of a WhatsApp bot: inbound messages drive a Typebot chat session via the live Chat API, and the bot's replies — text, media, and numbered-choice inputs — are sent back to WhatsApp. Auto-starts every chat, handles file-upload steps, and resets when the flow ends or after an idle timeout. Runs sandboxed in the plugin worker; no public URL or webhook required.",
@@ -21,12 +21,13 @@
   ],
   "status": "stable",
   "minOpenWAVersion": "0.8.2",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "sdkVersion": "1",
   "permissions": [
     "net:fetch",
     "conversation:send",
-    "storage:use"
+    "storage:use",
+    "engine:read"
   ],
   "net": {
     "allow": [],
@@ -62,13 +63,13 @@
         "type": "string",
         "title": "API token",
         "secret": true,
-        "description": "Only needed for a restricted or preview bot. Leave empty for a public published bot."
+        "description": "Only for a Typebot behind a proxy that asks for a token. Leave empty otherwise. The bot must be published in any case."
       },
       "respondInGroups": {
         "type": "boolean",
         "title": "Respond in group chats",
         "default": true,
-        "description": "Run the flow in group chats too. Each sender in a group gets their own flow; replies are quoted."
+        "description": "Run the flow in group chats too. Each sender in a group gets their own flow; text replies are quoted, media is not."
       },
       "sessionTimeoutMinutes": {
         "type": "number",
@@ -86,7 +87,7 @@
       "mediaHost": {
         "type": "string",
         "title": "Media/upload host",
-        "description": "Only for older self-hosted Typebot that uploads files to a separate S3/MinIO host. Leave empty for Typebot main (same-origin upload proxy)."
+        "description": "Only if Typebot takes file uploads on another host than the Typebot host URL: the first NEXT_PUBLIC_VIEWER_URL of a Typebot with several domains, or the separate S3/MinIO host of an older self-hosted one. Leave empty otherwise."
       }
     }
   },
@@ -105,11 +106,11 @@
         },
         "apiToken": {
           "title": "Token de API",
-          "description": "Solo es necesario para un bot restringido o de vista previa. Déjalo vacío para un bot público publicado."
+          "description": "Solo para un Typebot detrás de un proxy que exija un token. En los demás casos, déjalo vacío. El bot debe estar publicado en cualquier caso."
         },
         "respondInGroups": {
           "title": "Responder en chats de grupo",
-          "description": "Ejecuta el flujo también en chats de grupo. Cada remitente de un grupo tiene su propio flujo; las respuestas se envían citando el mensaje."
+          "description": "Ejecuta el flujo también en chats de grupo. Cada remitente de un grupo tiene su propio flujo; las respuestas de texto se envían citando el mensaje, las multimedia no."
         },
         "sessionTimeoutMinutes": {
           "title": "Reinicio por inactividad (minutos)",
@@ -121,7 +122,7 @@
         },
         "mediaHost": {
           "title": "Host de medios/subida",
-          "description": "Solo para versiones antiguas de Typebot autoalojado que suben archivos a un host S3/MinIO independiente. Déjalo vacío para Typebot main (proxy de subida en el mismo origen)."
+          "description": "Solo si Typebot recibe las subidas de archivos en un host distinto de la URL del host de Typebot: la primera NEXT_PUBLIC_VIEWER_URL de un Typebot con varios dominios, o el host S3/MinIO independiente de una versión autoalojada antigua. En los demás casos, déjalo vacío."
         }
       }
     },
@@ -139,11 +140,11 @@
         },
         "apiToken": {
           "title": "Jeton API",
-          "description": "Nécessaire uniquement pour un bot restreint ou en préversion. Laissez vide pour un bot public publié."
+          "description": "Uniquement pour un Typebot derrière un proxy qui exige un jeton. Sinon, laissez vide. Le bot doit être publié dans tous les cas."
         },
         "respondInGroups": {
           "title": "Répondre dans les chats de groupe",
-          "description": "Exécuter aussi le flux dans les chats de groupe. Chaque expéditeur d'un groupe a son propre flux ; les réponses citent le message d'origine."
+          "description": "Exécuter aussi le flux dans les chats de groupe. Chaque expéditeur d'un groupe a son propre flux ; les réponses en texte citent le message d'origine, pas les médias."
         },
         "sessionTimeoutMinutes": {
           "title": "Réinitialisation après inactivité (minutes)",
@@ -155,7 +156,7 @@
         },
         "mediaHost": {
           "title": "Hôte média/téléversement",
-          "description": "Uniquement pour les anciennes versions auto-hébergées de Typebot qui téléversent les fichiers vers un hôte S3/MinIO distinct. Laissez vide pour Typebot main (proxy de téléversement de même origine)."
+          "description": "Uniquement si Typebot reçoit les fichiers téléversés sur un autre hôte que l'URL de l'hôte Typebot : la première NEXT_PUBLIC_VIEWER_URL d'un Typebot à plusieurs domaines, ou l'hôte S3/MinIO distinct d'une ancienne version auto-hébergée. Sinon, laissez vide."
         }
       }
     },
@@ -173,11 +174,11 @@
         },
         "apiToken": {
           "title": "Token API",
-          "description": "Necessario solo per un bot con restrizioni o in anteprima. Lascia vuoto per un bot pubblico pubblicato."
+          "description": "Solo per un Typebot dietro un proxy che richiede un token. Altrimenti lascia vuoto. Il bot deve essere pubblicato in ogni caso."
         },
         "respondInGroups": {
           "title": "Rispondi nelle chat di gruppo",
-          "description": "Esegui il flusso anche nelle chat di gruppo. Ogni mittente in un gruppo ha il proprio flusso; le risposte citano il messaggio originale."
+          "description": "Esegui il flusso anche nelle chat di gruppo. Ogni mittente in un gruppo ha il proprio flusso; le risposte di testo citano il messaggio originale, i contenuti multimediali no."
         },
         "sessionTimeoutMinutes": {
           "title": "Reset per inattività (minuti)",
@@ -189,7 +190,7 @@
         },
         "mediaHost": {
           "title": "Host media/caricamento",
-          "description": "Solo per versioni self-hosted meno recenti di Typebot che caricano i file su un host S3/MinIO separato. Lascia vuoto per Typebot main (proxy di caricamento sulla stessa origine)."
+          "description": "Solo se Typebot riceve i file caricati su un host diverso dall'URL dell'host Typebot: il primo NEXT_PUBLIC_VIEWER_URL di un Typebot con più domini, oppure l'host S3/MinIO separato di una versione self-hosted meno recente. Altrimenti lascia vuoto."
         }
       }
     },
@@ -207,11 +208,11 @@
         },
         "apiToken": {
           "title": "رمز API",
-          "description": "مطلوب فقط لبوت مقيَّد أو بوت معاينة. اتركه فارغاً لبوت عام منشور."
+          "description": "فقط لـ Typebot خلف وكيل (proxy) يطلب رمزاً. اتركه فارغاً في غير ذلك. يجب أن يكون البوت منشوراً في جميع الأحوال."
         },
         "respondInGroups": {
           "title": "الرد في محادثات المجموعات",
-          "description": "تشغيل التدفق في محادثات المجموعات أيضاً. يحصل كل مرسِل في المجموعة على تدفقه الخاص، وتُرسَل الردود بصيغة الاقتباس."
+          "description": "تشغيل التدفق في محادثات المجموعات أيضاً. يحصل كل مرسِل في المجموعة على تدفقه الخاص، وتُرسَل الردود النصية بصيغة الاقتباس، أما الوسائط فتُرسَل دون اقتباس."
         },
         "sessionTimeoutMinutes": {
           "title": "إعادة الضبط بعد الخمول (بالدقائق)",
@@ -223,7 +224,7 @@
         },
         "mediaHost": {
           "title": "مضيف الوسائط/الرفع",
-          "description": "فقط لإصدارات Typebot القديمة المستضافة ذاتياً التي ترفع الملفات إلى مضيف S3/MinIO منفصل. اتركه فارغاً مع Typebot main (وكيل رفع من الأصل نفسه)."
+          "description": "فقط إذا كان Typebot يستقبل الملفات المرفوعة على مضيف غير رابط مضيف Typebot: أول NEXT_PUBLIC_VIEWER_URL في Typebot له عدة نطاقات، أو مضيف S3/MinIO المنفصل لإصدار قديم مستضاف ذاتياً. اتركه فارغاً في غير ذلك."
         }
       }
     },
@@ -241,11 +242,11 @@
         },
         "apiToken": {
           "title": "אסימון API",
-          "description": "נדרש רק לבוט מוגבל או לבוט בתצוגה מקדימה. יש להשאיר ריק עבור בוט ציבורי שפורסם."
+          "description": "רק עבור Typebot מאחורי פרוקסי שדורש אסימון. בכל מקרה אחר יש להשאיר ריק. הבוט חייב להיות מפורסם בכל מקרה."
         },
         "respondInGroups": {
           "title": "השב בצ'אטים קבוצתיים",
-          "description": "הרצת הזרימה גם בצ'אטים קבוצתיים. כל שולח בקבוצה מקבל זרימה משלו; התשובות נשלחות עם ציטוט."
+          "description": "הרצת הזרימה גם בצ'אטים קבוצתיים. כל שולח בקבוצה מקבל זרימה משלו; תשובות טקסט נשלחות עם ציטוט, ומדיה ללא ציטוט."
         },
         "sessionTimeoutMinutes": {
           "title": "איפוס חוסר פעילות (דקות)",
@@ -257,7 +258,7 @@
         },
         "mediaHost": {
           "title": "מארח מדיה/העלאה",
-          "description": "רק לגרסאות ישנות של Typebot באירוח עצמי שמעלות קבצים למארח S3/MinIO נפרד. יש להשאיר ריק עבור Typebot main (פרוקסי העלאה מאותו מקור)."
+          "description": "רק אם Typebot מקבל העלאות קבצים במארח אחר מכתובת המארח של Typebot: ה-NEXT_PUBLIC_VIEWER_URL הראשון של Typebot עם כמה דומיינים, או מארח ה-S3/MinIO הנפרד של גרסה ישנה באירוח עצמי. בכל מקרה אחר יש להשאיר ריק."
         }
       }
     },
@@ -275,11 +276,11 @@
         },
         "apiToken": {
           "title": "API టోకెన్",
-          "description": "పరిమితం చేసిన లేదా ప్రివ్యూ బాట్‌కు మాత్రమే అవసరం. పబ్లిక్‌గా పబ్లిష్ చేసిన బాట్‌కు ఖాళీగా వదిలేయండి."
+          "description": "టోకెన్ అడిగే ప్రాక్సీ వెనుక ఉన్న Typebot కోసం మాత్రమే. లేకపోతే ఖాళీగా వదిలేయండి. ఏ సందర్భంలోనైనా బాట్ పబ్లిష్ అయి ఉండాలి."
         },
         "respondInGroups": {
           "title": "గ్రూప్ చాట్‌లలో స్పందించు",
-          "description": "గ్రూప్ చాట్‌లలో కూడా ఫ్లోను నడుపుతుంది. గ్రూప్‌లో పంపే ప్రతి ఒక్కరికీ వారి సొంత ఫ్లో ఉంటుంది; జవాబులు కోట్ చేసి పంపబడతాయి."
+          "description": "గ్రూప్ చాట్‌లలో కూడా ఫ్లోను నడుపుతుంది. గ్రూప్‌లో పంపే ప్రతి ఒక్కరికీ వారి సొంత ఫ్లో ఉంటుంది; టెక్స్ట్ జవాబులు కోట్ చేసి పంపబడతాయి, మీడియా కోట్ లేకుండా పంపబడుతుంది."
         },
         "sessionTimeoutMinutes": {
           "title": "ఐడిల్ రీసెట్ (నిమిషాలు)",
@@ -291,7 +292,7 @@
         },
         "mediaHost": {
           "title": "మీడియా/అప్‌లోడ్ హోస్ట్",
-          "description": "ఫైళ్లను వేరే S3/MinIO హోస్ట్‌కు అప్‌లోడ్ చేసే పాత సెల్ఫ్-హోస్ట్ Typebot కోసం మాత్రమే. Typebot main (అదే ఆరిజిన్ అప్‌లోడ్ ప్రాక్సీ) కోసం ఖాళీగా వదిలేయండి."
+          "description": "Typebot ఫైల్ అప్‌లోడ్‌లను Typebot హోస్ట్ URL కాకుండా వేరే హోస్ట్‌లో తీసుకుంటే మాత్రమే: పలు డొమైన్‌లు ఉన్న Typebot యొక్క మొదటి NEXT_PUBLIC_VIEWER_URL, లేదా పాత సెల్ఫ్-హోస్ట్ వెర్షన్ యొక్క వేరే S3/MinIO హోస్ట్. లేకపోతే ఖాళీగా వదిలేయండి."
         }
       }
     },
@@ -309,11 +310,11 @@
         },
         "apiToken": {
           "title": "API 令牌",
-          "description": "仅受限机器人或预览机器人需要。公开发布的机器人请留空。"
+          "description": "仅当 Typebot 位于要求令牌的代理之后时才需要，否则请留空。无论如何，机器人都必须已发布。"
         },
         "respondInGroups": {
           "title": "在群聊中回复",
-          "description": "也在群聊中运行流程。群聊中的每位发送者各有独立的流程；回复时会引用对方的消息。"
+          "description": "也在群聊中运行流程。群聊中的每位发送者各有独立的流程；文字回复会引用对方的消息，媒体不会。"
         },
         "sessionTimeoutMinutes": {
           "title": "空闲重置（分钟）",
@@ -325,7 +326,7 @@
         },
         "mediaHost": {
           "title": "媒体/上传主机",
-          "description": "仅适用于将文件上传到独立 S3/MinIO 主机的旧版自托管 Typebot。使用 Typebot main（同源上传代理）时请留空。"
+          "description": "仅当 Typebot 在“Typebot 主机 URL”以外的主机上接收文件上传时才需要：有多个域名的 Typebot 填写其第一个 NEXT_PUBLIC_VIEWER_URL，旧版自托管 Typebot 填写其独立的 S3/MinIO 主机。否则请留空。"
         }
       }
     },
@@ -343,11 +344,11 @@
         },
         "apiToken": {
           "title": "API 權杖",
-          "description": "只有受限制或預覽中的機械人才需要。如屬公開發佈的機械人，請留空。"
+          "description": "只有當 Typebot 位於要求權杖的代理伺服器後面時才需要，否則請留空。無論如何，機械人都必須已發佈。"
         },
         "respondInGroups": {
           "title": "在群組對話中回覆",
-          "description": "同時在群組對話中執行流程。群組中每位發送者都有各自的流程；回覆時會引用對方的訊息。"
+          "description": "同時在群組對話中執行流程。群組中每位發送者都有各自的流程；文字回覆會引用對方的訊息，媒體則不會。"
         },
         "sessionTimeoutMinutes": {
           "title": "閒置重設（分鐘）",
@@ -359,7 +360,7 @@
         },
         "mediaHost": {
           "title": "媒體/上傳主機",
-          "description": "只適用於將檔案上傳到獨立 S3/MinIO 主機的舊版自行託管 Typebot。如使用 Typebot main（同源上傳代理），請留空。"
+          "description": "只有當 Typebot 在「Typebot 主機 URL」以外的主機接收檔案上傳時才需要：有多個域名的 Typebot 請填寫其第一個 NEXT_PUBLIC_VIEWER_URL，舊版自行託管的 Typebot 請填寫其獨立的 S3/MinIO 主機。否則請留空。"
         }
       }
     },
@@ -377,11 +378,11 @@
         },
         "apiToken": {
           "title": "API टोकन",
-          "description": "केवल प्रतिबंधित या प्रीव्यू बॉट के लिए ज़रूरी। पब्लिक और पब्लिश किए गए बॉट के लिए खाली छोड़ें।"
+          "description": "केवल ऐसे Typebot के लिए, जो टोकन माँगने वाले प्रॉक्सी के पीछे हो। अन्यथा खाली छोड़ें। बॉट का पब्लिश होना हर हाल में ज़रूरी है।"
         },
         "respondInGroups": {
           "title": "ग्रुप चैट्स में रिप्लाई करें",
-          "description": "ग्रुप चैट्स में भी फ़्लो चलाएँ। ग्रुप में हर भेजने वाले का अपना अलग फ़्लो होता है; रिप्लाई कोट करके भेजे जाते हैं।"
+          "description": "ग्रुप चैट्स में भी फ़्लो चलाएँ। ग्रुप में हर भेजने वाले का अपना अलग फ़्लो होता है; टेक्स्ट रिप्लाई कोट करके भेजे जाते हैं, मीडिया बिना कोट के।"
         },
         "sessionTimeoutMinutes": {
           "title": "निष्क्रिय (Idle) रीसेट (मिनट)",
@@ -393,7 +394,7 @@
         },
         "mediaHost": {
           "title": "मीडिया/अपलोड होस्ट",
-          "description": "केवल पुराने सेल्फ़-होस्टेड Typebot के लिए, जो फ़ाइलें एक अलग S3/MinIO होस्ट पर अपलोड करता है। Typebot main (एक ही ओरिजिन वाला अपलोड प्रॉक्सी) के लिए खाली छोड़ें।"
+          "description": "केवल तब, जब Typebot फ़ाइल अपलोड Typebot होस्ट URL से अलग किसी होस्ट पर लेता हो: कई डोमेन वाले Typebot का पहला NEXT_PUBLIC_VIEWER_URL, या पुराने सेल्फ़-होस्टेड वर्शन का अलग S3/MinIO होस्ट। अन्यथा खाली छोड़ें।"
         }
       }
     },
@@ -411,11 +412,11 @@
         },
         "apiToken": {
           "title": "API-Zugriffstoken",
-          "description": "Nur für einen eingeschränkten Bot oder einen Vorschau-Bot erforderlich. Lassen Sie das Feld für einen öffentlichen, veröffentlichten Bot leer."
+          "description": "Nur für ein Typebot hinter einem Proxy, der ein Token verlangt. Lassen Sie das Feld sonst leer. Der Bot muss in jedem Fall veröffentlicht sein."
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten",
-          "description": "Führt den Flow auch in Gruppenchats aus. Jeder Absender in einer Gruppe erhält seinen eigenen Flow; Antworten werden mit Zitat gesendet."
+          "description": "Führt den Flow auch in Gruppenchats aus. Jeder Absender in einer Gruppe erhält seinen eigenen Flow; Textantworten werden mit Zitat gesendet, Medien ohne."
         },
         "sessionTimeoutMinutes": {
           "title": "Zurücksetzen bei Inaktivität (Minuten)",
@@ -427,7 +428,7 @@
         },
         "mediaHost": {
           "title": "Medien-/Upload-Host",
-          "description": "Nur für ältere, selbst gehostete Typebot-Versionen, die Dateien auf einen separaten S3/MinIO-Host hochladen. Lassen Sie das Feld für Typebot main (Upload-Proxy mit gleichem Ursprung) leer."
+          "description": "Nur wenn Typebot hochgeladene Dateien auf einem anderen Host als der Typebot-Host-URL annimmt: die erste NEXT_PUBLIC_VIEWER_URL eines Typebot mit mehreren Domains oder der separate S3/MinIO-Host einer älteren, selbst gehosteten Version. Lassen Sie das Feld sonst leer."
         }
       }
     },
@@ -445,11 +446,11 @@
         },
         "apiToken": {
           "title": "API erişim belirteci",
-          "description": "Yalnızca kısıtlı bir bot veya önizleme botu için gereklidir. Herkese açık, yayımlanmış bir bot için boş bırakın."
+          "description": "Yalnızca belirteç isteyen bir proxy'nin arkasındaki Typebot için. Diğer durumlarda boş bırakın. Bot her durumda yayımlanmış olmalıdır."
         },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla",
-          "description": "Akışı grup sohbetlerinde de çalıştırır. Gruptaki her gönderenin kendi akışı olur; yanıtlar alıntılanarak gönderilir."
+          "description": "Akışı grup sohbetlerinde de çalıştırır. Gruptaki her gönderenin kendi akışı olur; metin yanıtları alıntılanarak, medya alıntısız gönderilir."
         },
         "sessionTimeoutMinutes": {
           "title": "Hareketsizlikte sıfırla (dakika)",
@@ -461,7 +462,7 @@
         },
         "mediaHost": {
           "title": "Medya/yükleme sunucusu",
-          "description": "Yalnızca dosyaları ayrı bir S3/MinIO sunucusuna yükleyen, kendi sunucunuzda barındırılan eski Typebot sürümleri için. Typebot main (aynı kaynaklı yükleme proxy'si) için boş bırakın."
+          "description": "Yalnızca Typebot dosya yüklemelerini Typebot sunucu URL adresinden farklı bir sunucuda alıyorsa: birden çok alan adı olan bir Typebot'un ilk NEXT_PUBLIC_VIEWER_URL değeri veya kendi sunucunuzda barındırılan eski bir sürümün ayrı S3/MinIO sunucusu. Diğer durumlarda boş bırakın."
         }
       }
     },
@@ -479,11 +480,11 @@
         },
         "apiToken": {
           "title": "Token de acesso da API",
-          "description": "Necessário apenas para um bot restrito ou de pré-visualização. Deixe em branco para um bot público publicado."
+          "description": "Somente para um Typebot atrás de um proxy que exige um token. Nos demais casos, deixe em branco. O bot precisa estar publicado em qualquer caso."
         },
         "respondInGroups": {
           "title": "Responder também em grupos",
-          "description": "Executa o fluxo também em conversas de grupo. Cada remetente em um grupo tem o próprio fluxo; as respostas são enviadas citando a mensagem."
+          "description": "Executa o fluxo também em conversas de grupo. Cada remetente em um grupo tem o próprio fluxo; as respostas de texto são enviadas citando a mensagem, as de mídia não."
         },
         "sessionTimeoutMinutes": {
           "title": "Reiniciar por inatividade (minutos)",
@@ -495,7 +496,7 @@
         },
         "mediaHost": {
           "title": "Servidor de mídia/envio",
-          "description": "Somente para versões antigas do Typebot auto-hospedado que enviam arquivos para um servidor S3/MinIO separado. Deixe em branco para o Typebot main (proxy de envio na mesma origem)."
+          "description": "Somente se o Typebot recebe os envios de arquivos em um host diferente da URL do servidor Typebot: a primeira NEXT_PUBLIC_VIEWER_URL de um Typebot com vários domínios, ou o servidor S3/MinIO separado de uma versão auto-hospedada antiga. Nos demais casos, deixe em branco."
         }
       }
     },
@@ -513,11 +514,11 @@
         },
         "apiToken": {
           "title": "API 액세스 토큰",
-          "description": "제한된 봇이나 미리보기 봇에만 필요합니다. 공개로 게시된 봇이면 비워 두십시오."
+          "description": "토큰을 요구하는 프록시 뒤에 있는 Typebot에만 필요합니다. 그 외에는 비워 두십시오. 어떤 경우에도 봇은 게시되어 있어야 합니다."
         },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답",
-          "description": "그룹 채팅에서도 플로우를 실행합니다. 그룹 안의 발신자마다 별도의 플로우가 진행되며, 응답은 인용 답장으로 전송됩니다."
+          "description": "그룹 채팅에서도 플로우를 실행합니다. 그룹 안의 발신자마다 별도의 플로우가 진행되며, 텍스트 응답은 인용 답장으로, 미디어는 인용 없이 전송됩니다."
         },
         "sessionTimeoutMinutes": {
           "title": "비활성 시 초기화 (분)",
@@ -529,7 +530,7 @@
         },
         "mediaHost": {
           "title": "미디어/업로드 호스트",
-          "description": "파일을 별도의 S3/MinIO 호스트에 업로드하는 이전 버전의 자체 호스팅 Typebot에만 해당합니다. Typebot main(동일 출처 업로드 프록시)에서는 비워 두십시오."
+          "description": "Typebot이 Typebot 호스트 URL과 다른 호스트에서 파일 업로드를 받는 경우에만 필요합니다. 도메인이 여러 개인 Typebot이면 첫 번째 NEXT_PUBLIC_VIEWER_URL을, 이전 버전의 자체 호스팅 Typebot이면 별도의 S3/MinIO 호스트를 입력하십시오. 그 외에는 비워 두십시오."
         }
       }
     },
@@ -547,11 +548,11 @@
         },
         "apiToken": {
           "title": "Token akses API",
-          "description": "Hanya diperlukan untuk bot terbatas atau bot pratinjau. Kosongkan untuk bot publik yang sudah dipublikasikan."
+          "description": "Hanya untuk Typebot di belakang proxy yang meminta token. Selain itu, kosongkan. Bot tetap harus sudah dipublikasikan."
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup",
-          "description": "Jalankan alur di chat grup juga. Setiap pengirim di grup mendapat alurnya sendiri; balasan dikirim dengan kutipan."
+          "description": "Jalankan alur di chat grup juga. Setiap pengirim di grup mendapat alurnya sendiri; balasan teks dikirim dengan kutipan, media tanpa kutipan."
         },
         "sessionTimeoutMinutes": {
           "title": "Reset saat tidak aktif (menit)",
@@ -563,7 +564,7 @@
         },
         "mediaHost": {
           "title": "Host media/unggahan",
-          "description": "Hanya untuk Typebot versi lama yang di-host sendiri dan mengunggah file ke host S3/MinIO terpisah. Kosongkan untuk Typebot main (proxy unggahan dengan asal yang sama)."
+          "description": "Hanya jika Typebot menerima unggahan file di host selain URL host Typebot: NEXT_PUBLIC_VIEWER_URL pertama dari Typebot dengan beberapa domain, atau host S3/MinIO terpisah dari versi lama yang di-host sendiri. Selain itu, kosongkan."
         }
       }
     }

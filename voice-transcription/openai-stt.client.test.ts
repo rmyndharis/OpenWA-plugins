@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginNetCapability, PluginNetRequestInit, PluginNetResponse } from '../types/openwa';
-import { OpenAiSttClient, isHostBackpressure, sanitizeContentType } from './openai-stt.client.ts';
+import { OpenAiSttClient, isHostBackpressure, neverSent, sanitizeContentType } from './openai-stt.client.ts';
 
 test('sanitizeContentType keeps a valid mimetype (codec-stripped) but rejects CRLF / garbage', () => {
   assert.equal(sanitizeContentType('audio/ogg; codecs=opus'), 'audio/ogg'); // real PTT — codec stripped, kept
@@ -72,6 +72,32 @@ test('includes the language field only when configured', async () => {
   assert.ok(!body(noLang.calls[0].init).toString('latin1').includes('name="language"'));
 });
 
+test('names the uploaded file by its own format, and as OGG when that is none the backends list', async () => {
+  for (const [mimetype, filename] of [
+    ['audio/ogg; codecs=opus', 'voice.ogg'],
+    ['audio/mpeg', 'voice.mp3'],
+    ['audio/mp4', 'voice.mp4'],
+    ['audio/x-m4a', 'voice.m4a'],
+    ['audio/wav', 'voice.wav'],
+    ['audio/opus', 'voice.ogg'],
+    ['', 'voice.ogg'],
+  ]) {
+    const { net, calls } = fakeNet(res({ body: '{"text":"x"}' }));
+    await new OpenAiSttClient({ baseUrl: 'http://stt', model: 's', timeoutMs: 1000, net })
+      .transcribe(Uint8Array.from([1]), mimetype);
+    assert.equal(body(calls[0].init).toString('latin1').match(/ filename="(.*)"/)?.[1], filename, mimetype);
+  }
+});
+
+test('sends the language as the bare code the backends know, whatever region it was written with', async () => {
+  for (const [written, sent] of [['pt-BR', 'pt'], ['es_MX', 'es'], ['zh-Hant-TW', 'zh'], [' EN ', 'en'], ['yue', 'yue'], [' ', undefined]]) {
+    const { net, calls } = fakeNet(res({ body: '{"text":"x"}' }));
+    await new OpenAiSttClient({ baseUrl: 'http://stt', model: 's', language: written, timeoutMs: 1000, net })
+      .transcribe(Uint8Array.from([1]), 'audio/ogg');
+    assert.equal(body(calls[0].init).toString('latin1').match(/name="language"\r\n\r\n(.*)\r\n/)?.[1], sent, written);
+  }
+});
+
 test('sets Authorization Bearer when an apiKey is configured, omits it otherwise', async () => {
   const withKey = fakeNet(res({ body: '{"text":"x"}' }));
   await new OpenAiSttClient({ baseUrl: 'http://stt', model: 's', apiKey: 'sk-1', timeoutMs: 1000, net: withKey.net })
@@ -88,6 +114,14 @@ test('throws on a non-ok HTTP status', async () => {
   const { net } = fakeNet(res({ ok: false, status: 500, body: 'boom' }));
   const c = new OpenAiSttClient({ baseUrl: 'http://stt', model: 's', timeoutMs: 1000, net });
   await assert.rejects(c.transcribe(Uint8Array.from([1]), 'audio/ogg'), /500/);
+});
+
+test('a 404 says what it means: the backend does not know the model, or the URL is wrong', async () => {
+  const { net } = fakeNet(res({ ok: false, status: 404, body: '{"detail":"Model \'small\' is not installed locally."}' }));
+  const c = new OpenAiSttClient({ baseUrl: 'http://stt', model: 'small', timeoutMs: 1000, net });
+  await assert.rejects(c.transcribe(Uint8Array.from([1]), 'audio/ogg'), {
+    message: 'STT request failed: HTTP 404 (unknown model or wrong base URL)',
+  });
 });
 
 test('throws when the response body has no text string', async () => {
@@ -144,9 +178,33 @@ test('the circuit re-closes after the cooldown elapses', async () => {
   await assert.rejects(c.transcribe(a, 'audio/ogg'), /econnrefused/); // opens (threshold 1)
   await assert.rejects(c.transcribe(a, 'audio/ogg'), /circuit open/); // open
   assert.equal(calls(), 1);
+  assert.equal(c.isHealthy(), false);
   t = 6001; // past cooldown
+  assert.equal(c.isHealthy(), true);
   await assert.rejects(c.transcribe(a, 'audio/ogg'), /econnrefused/); // closed → hits net again
   assert.equal(calls(), 2);
+});
+
+test('only a call that surely never left for the backend counts as never sent', () => {
+  for (const text of [
+    'STT circuit open',
+    'too many concurrent net.fetch calls for plugin voice-transcription (max 8); retry shortly',
+    'capability call rejected: too many held capability calls (limit 1000)',
+    'capability call rejected: unknown or expired dispatch context',
+    'Plugin voice-transcription may not fetch http://stt.lan/v1/audio/transcriptions - add its host to net.allow or net.allowConfigHosts',
+    'Blocked internal address: 10.0.0.5',
+    'Could not resolve host: stt.example.com (ENOTFOUND)',
+  ]) {
+    assert.equal(neverSent(new Error(text)), true, text);
+  }
+  for (const text of [
+    'connect ECONNREFUSED 127.0.0.1:8000',
+    "capability 'net.fetch' timed out after 30000ms",
+    'STT request failed: HTTP 429',
+    'STT response contained no text',
+  ]) {
+    assert.equal(neverSent(new Error(text)), false, text);
+  }
 });
 
 test('host backpressure does not open the circuit breaker', async () => {

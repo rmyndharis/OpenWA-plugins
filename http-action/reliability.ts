@@ -1,7 +1,7 @@
 // Reliability gates for HTTP Action Bot: idempotency (dedup) + per-chat cooldown + storage pruning.
 //
-// Delivered markers are separate from POST intents and completed replies. A failed WhatsApp send can
-// retry the saved reply without repeating a backend write. Cooldown remains in-memory and fail-open.
+// Delivered markers are separate from POST intents and completed replies. A saved reply that was refused is
+// sent later without repeating a backend write. Cooldown remains in-memory and fail-open.
 //
 // Markers live in a FIXED number of sharded buckets, not one storage key per answered message. Before host 0.26.0 the host
 // re-measures its 50 MiB per-plugin quota on EVERY `set` by readdir-ing the plugin's data directory and
@@ -57,6 +57,7 @@ export interface PostCompletion {
   fingerprint: string;
   chatId: string;
   reply?: string; // absent while the backend outcome is unknown
+  refused?: boolean; // the reply certainly did not go out, so it may be sent later
 }
 
 type DedupBucket = Record<string, number | PostCompletion>;
@@ -92,9 +93,9 @@ export async function hasSeen(
     if (bucket && bucket[id] !== undefined && !isPostCompletion(bucket[id])) return true;
     // Upgrade path: a marker written before bucketing lives in its own key, and missing it would fire a
     // second real request against the operator's backend on redelivery. There is deliberately no "no
-    // legacy keys left, stop looking" flag: the only way to decide that is a storage listing, and the
-    // host's list() resolves [] on its own errors, which is indistinguishable from genuinely empty, so
-    // such a flag would retire permanently on one transient failure.
+    // legacy keys left, stop looking" flag: the only way to decide that is a storage listing, and up to
+    // OpenWA 0.41.3 list() resolves [] on its own errors, which is indistinguishable from genuinely empty,
+    // so such a flag would retire permanently on one transient failure.
     const leg = legacyKey(sessionId, msgId);
     const legacy = Buffer.byteLength(leg, 'utf8') <= 184 ? await storage.get<Marker>(leg) : null;
     return legacy !== null && legacy !== undefined;
@@ -119,6 +120,19 @@ export async function getPostCompletion(
   const id = markerId(sessionId, msgId);
   const entry = (await storage.get<DedupBucket>(bucketKey(shardOf(id))))?.[id];
   return isPostCompletion(entry) && now - entry.t < DEDUP_TTL_MS ? entry : null;
+}
+
+/** The POSTs whose contact may still wait for word, oldest first: the reply was refused, or the run ended before there was one. */
+export async function openPosts(storage: StorageLike): Promise<Array<{ sessionId: string; msgId: string; t: number }>> {
+  const open: Array<{ sessionId: string; msgId: string; t: number }> = [];
+  for (const key of (await storage.list(BUCKET_PREFIX)).filter((k) => k.startsWith(BUCKET_PREFIX))) {
+    for (const [id, entry] of Object.entries((await storage.get<DedupBucket>(key)) ?? {})) {
+      if (!isPostCompletion(entry) || (entry.reply !== undefined && !entry.refused)) continue;
+      const colon = id.indexOf(':'); // a session id has none, a message id can
+      open.push({ sessionId: id.slice(0, colon), msgId: id.slice(colon + 1), t: entry.t });
+    }
+  }
+  return open.sort((a, b) => a.t - b.t);
 }
 
 /** Must succeed before POST dispatch or before delivering its rendered reply. */

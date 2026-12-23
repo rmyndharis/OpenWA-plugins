@@ -113,6 +113,23 @@ test('parses a JSON response body into data', async () => {
   assert.equal(out.status, 200);
 });
 
+test('a JSON body that starts with a byte order mark is read', async () => {
+  const { config, action } = cfgWith();
+  const client = new HttpActionClient(fakeFetch({}, { body: '\uFEFF{"status":"shipped"}' }), config);
+  assert.deepEqual((await client.run(action, { args: ['X'] })).data, { status: 'shipped' });
+  const empty = new HttpActionClient(fakeFetch({}, { body: '\uFEFF' }), config);
+  assert.equal((await empty.run(action, { args: ['X'] })).data, undefined);
+});
+
+test('a whole number too large for a JS number keeps all its digits', async () => {
+  const { config, action } = cfgWith();
+  const body = '{"id":1234567890123456789,"list":[-9007199254740993],"small":42,"price":19.5,"total":1.0E16,"text":"1234567890123456789"}';
+  const client = new HttpActionClient(fakeFetch({}, { body }), config);
+  // An exponent is a way to write a number, not its digits: that one is shown as a number, like any other.
+  assert.deepEqual((await client.run(action, { args: ['X'] })).data,
+    { id: '1234567890123456789', list: ['-9007199254740993'], small: 42, price: 19.5, total: 1e16, text: '1234567890123456789' });
+});
+
 test('a response body over the 256 KiB cap is rejected', async () => {
   const { config, action } = cfgWith();
   const big = 'x'.repeat(256 * 1024 + 1);

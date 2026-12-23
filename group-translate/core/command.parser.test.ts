@@ -38,6 +38,30 @@ describe('parseCommand', () => {
     });
   });
 
+  test('reads a number the way phones write it, up to the first word behind it', () => {
+    for (const [typed, number] of [
+      ['+62 811-0000-02', '62811000002'],
+      ['(0811) 000 002', '0811000002'],
+      ['\u202A+62\u00A0811\u20110000\u201102\u202C', '62811000002'], // copied from a contact
+      ['62811000002@c.us', '62811000002'],
+      ['62811000002 please 5', '62811000002'],
+      ['62811000002 @62811000003', '62811000002'],
+    ]) {
+      const target = { kind: 'number', number };
+      assert.deepEqual(parseCommand(`/tr ignore ${typed}`, '/tr'), { name: 'ignore', target }, typed);
+      assert.deepEqual(parseCommand(`/tr setlang id ${typed}`, '/tr'), { name: 'setlang', lang: 'id', target }, typed);
+    }
+  });
+
+  test('takes the capital i of a Turkish keyboard, with and without its dot', () => {
+    const target = { kind: 'mention' };
+    assert.deepEqual(parseCommand('/tr \u0130GNORE @budi', '/tr'), { name: 'ignore', target });
+    assert.deepEqual(parseCommand('/tr un\u0131gnore @budi', '/tr'), { name: 'unignore', target });
+    assert.deepEqual(parseCommand('/tr SETLANG \u0130D ME', '/tr'), { name: 'setlang', lang: 'id', target: { kind: 'me' } });
+    assert.deepEqual(parseCommand('!\u00C7EV\u0130R\u0130 on', '!\u00E7eviri'), { name: 'on' });
+    assert.deepEqual(parseCommand('!\u00E7eviri on', '!\u00C7EV\u0130R\u0130'), { name: 'on' });
+  });
+
   test('returns null for an unknown verb', () => {
     assert.equal(parseCommand('/tr frobnicate', '/tr'), null);
   });

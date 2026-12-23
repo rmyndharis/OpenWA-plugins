@@ -14,28 +14,31 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `faq-bot` |
-| **Version** | 0.2.32 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.2.33 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
 | **Keywords** | faq, auto-reply, chatbot, support, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/faq-bot](https://github.com/rmyndharis/OpenWA-plugins/tree/main/faq-bot) |
 <!-- END DETAILS -->
 
 ## Features
 
-- **Per-rule matching** — each rule is `contains`, `exact` (both case-insensitive), or `regex`
-  (compiled with the `i` flag). The first matching rule wins and its reply is sent.
+- **Per-rule matching**: each rule is `contains`, `exact` (both case-insensitive, the Turkish dotted and
+  dotless i included), or `regex` (compiled with the `i` flag). The first matching rule wins and its reply
+  is sent. `exact` ignores spaces around the message and around the pattern.
 - **Quoted replies** — answers are sent as a reply to the triggering message.
 - **Optional fallback** — a configurable reply when nothing matches (empty = stay silent), throttled
-  per chat so a customer sending several unmatched messages isn't spammed.
+  per chat so a customer sending several unmatched messages isn't spammed. The cooldown is kept in memory:
+  restarting the gateway or enabling the plugin again resets it.
 - **Direct-chat by default** — group chats are ignored unless `respondInGroups` is enabled.
 - **Least privilege** — declares only `messages:send`; it reads inbound messages and replies, nothing else.
-- **Resilient config** — an invalid `regex` rule is skipped with a warning; a structurally invalid
-  `rules` config fails fast and shows as `ERROR` in the dashboard.
+- **Resilient config**: an unsafe or invalid `regex` rule is skipped with a warning, for a session's own
+  rules with that session's next message; a structurally invalid `rules` config fails fast and shows as
+  `ERROR` in the dashboard.
 
 ## Rules
 
@@ -80,27 +83,34 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 | --- | -------- | ------- | ----------- |
 | `rules` | yes | — | JSON array of `{ mode, pattern, reply }` rules |
 | `fallbackReply` | no | `""` | Reply when no rule matches; empty = stay silent |
-| `fallbackCooldownSec` | no | `600` | Min seconds between fallback replies per chat; 0 = always |
+| `fallbackCooldownSec` | no | `600` | Min seconds between fallback replies per chat; 0 = always. Kept in memory, so restarting the gateway or enabling the plugin again resets it |
 | `respondInGroups` | no | `false` | Whether to reply in group chats |
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. Rule and fallback replies claim their message before delivery completes, so a slow send cannot activate another responder. A failed send is logged, releases its cooldown slot behind a 60-second retry backoff, and retains the claim on that message. A send the host reports as possibly delivered ("may or may not have been sent", OpenWA 0.31.0) keeps its cooldown slot, so a fallback reply is not sent twice on a guess. From OpenWA 0.37.0 on Baileys, a send that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both release the cooldown slot like any other failed send. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so a captioned HD photo or video does not trigger a duplicate rule or fallback reply. Pending sends are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services. Rule and fallback replies claim their message before delivery completes, so a slow send cannot activate another plugin. The gateway's own automation rules do not look at that claim: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption is answered once. Pending sends are best-effort and may be interrupted when the worker stops.
+
+A failed send is logged, keeps the claim on its message, and is not tried again for that text (or, for the fallback, in that chat) for 60 seconds. The cooldown is given back only when the gateway's error says that nothing was sent, for example because the session is not connected or because of quiet hours (OpenWA 0.41.3 and later, which refuse every send inside them). After any other error the message may have arrived, so the chat gets no second fallback before the cooldown is over. From OpenWA 0.37.0 a Baileys session reports a send that a reconnect or stop cut short before anything was written, and one whose recipient lookup WhatsApp never answers, as not sent.
 
 Targets OpenWA **≥ 0.7.0** (sandboxed plugin runtime with per-session config overrides). Live config edits (`PUT …/config`) apply immediately through `onConfigChange`.
 
 Shared contact cards and polls never match a rule and never draw `fallbackReply`: from OpenWA 0.23.2
 both carry text in the message body, and a vCard is free text that matches ordinary `contains` and
 `regex` rules by accident. Catalog orders and shared product cards are refused the same way: from
-OpenWA 0.23.5 a Baileys session carries the order note or product title in the body. Tapped business
-buttons and list replies are still answered. A Baileys whole-catalog share arrives as type `unknown`
-with the catalog title as its body, so it can still match a rule or draw the fallback. Forwarded messages and shared locations never match a rule and never draw the fallback.
+OpenWA 0.23.5 a Baileys session carries the order note or product title in the body. Forwarded messages
+and shared locations never match a rule and never draw the fallback. On whatsapp-web.js a document sent
+without a caption has its file name as the body; that name is not taken for a question.
+
+Tapped buttons and list replies are answered like typed text. They arrive as type `text` from OpenWA
+0.23.7 and as `unknown` on older gateways, so `unknown` stays admitted. What still arrives that way with a
+text can therefore match a rule or draw the fallback as well: a shared catalog or calendar event on
+Baileys, and a prompt with buttons on whatsapp-web.js.
 
 A message is answered only within five minutes of when it was sent. From OpenWA 0.23.6 a Baileys
 session delivers the messages WhatsApp queued during a disconnect once it reconnects; after a longer
 outage those are left unanswered instead of drawing a burst of replies, quoted to old messages, into
 chats that may already have been answered from the phone. One that matches a rule is still claimed, so
-no other bot answers it; one that matches nothing passes down the chain. The age is measured against
+no other plugin answers it; one that matches nothing passes down the chain. The age is measured against
 the gateway's clock, so keep it in sync.
 
 ### Per-session config
@@ -114,22 +124,29 @@ rule sets.
 
 - **WhatsApp `@lid` migration:** the fallback cooldown is keyed by the chat id as received. If a contact
   migrates between a `@lid` privacy id and a phone-based `@c.us` id, the old entry is orphaned and the
-  new id is treated as a fresh chat (the cooldown simply resets — harmless). A proper fix needs a
-  host-side lid↔phone resolver; tracked upstream.
+  new id is treated as a fresh chat, so the cooldown starts anew. OpenWA can match the two ids from 0.8.7
+  (`ctx.engine.canonicalChatId`), but only for a plugin that may read from the engine, and this one asks
+  for no more than sending.
 
 ## Security
 
-Two controls, each covering what the other cannot.
+Three controls, each covering what the others cannot.
 
-**The input cap.** A `regex` rule is tested against at most the first **150 characters** of a message.
-The cap reduces backtracking work but does not guarantee a time limit for every pattern.
-`contains` and `exact` cannot backtrack and are not capped, so they still see the whole
-message: use `contains` when you need "mentions X anywhere in a long message".
+**The time limit.** The regex rules may work on a message for 250 ms. A rule still running then gets one
+more try of its own, because the rules before it or a paused machine can have used up the time. If it
+needs more than 250 ms again, it is switched off, with a warning that names its pattern, until the rules
+change or the plugin is enabled again; the other rules keep answering. One message can use up at most two
+seconds this way, and the regex rules it has not reached by then are left out for that message.
+
+**The input cap.** A `regex` rule is tested against at most the first **150 characters** of a message,
+which keeps an ordinary pattern far below the time limit. `contains` and `exact` cannot backtrack and are
+not capped, so they still see the whole message: use `contains` when you need "mentions X anywhere in a
+long message".
 
 **The parse-time screen.** Every pattern is checked for catastrophic-backtracking shapes: nested,
 adjacent-overlapping, and repeated-variable-width quantifiers (e.g. `(a+)+`, `.*.*.*`, `(a?){40}`), plus
 ambiguous repeated alternations (`(a|a)*`, `(a|ab)+`, `^([a-z]|[a-z0-9])+$`, `^(\w|\d)+$`). An unsafe
-pattern is skipped with a warning.
+pattern is skipped with a warning and never runs.
 
 Bounded quantifiers are also held to a combined budget of ways to split the input, so nested or
 chained shapes such as `((a?){9}){9}` and `(a?){9}(a?){9}(a?){9}` are skipped. A bounded run followed
@@ -140,13 +157,12 @@ The screen is conservative and heuristic. It examines nested alternatives with t
 `^((a|aa)a)+$` remains ambiguous, while a separator such as the space in `^((no|nope) )+$` can make
 iterations distinct. Keyword sets such as `(one|two|three)+` and `^(ya|tidak)$` remain supported.
 
-Only administrators should configure regex rules. An accepted pattern can still be expensive; the
-host's five-second hook timeout cannot interrupt JavaScript regex execution. Prefer `contains` or
-`exact` when those modes express the rule.
-The screen is a heuristic rather than a decision procedure, and it is known to accept some polynomial
-shapes: `(a|b)*(a|b)*(a|b)*$` and `[ab]*[bc]*[cd]*$` pass it. Those are safe because of the cap, not
-because the screen understood them. Measured on the worst of them against alternating input, 1000
-characters runs past 8 s while 150 takes 362 ms.
+Only administrators should configure regex rules, and `contains` or `exact` is the better choice whenever
+it expresses the rule. The screen is a heuristic rather than a decision procedure, and it is known to
+accept shapes that some messages make slow, such as several optional words in a row
+(`^\w+\s*\w*\s*\w*\s*\w*\s*\w*$`). For those the time limit holds: one crafted message can switch such a
+rule off, but not the plugin. Write the space between two words as required (`^\w+(\s\w+)?(\s\w+)?$`)
+and the pattern stays fast.
 
 The same inbound text is answered at most once every 10 seconds per chat. A rule whose reply also
 matches its own pattern is a fixed point, and an autoresponder on the other end would otherwise trade

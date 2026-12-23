@@ -40,21 +40,35 @@ test('createContact on 422 re-searches and returns the existing contact (find-ex
   assert.deepEqual(await c.createContact('621@c.us', 'Budi'), { id: 11, sourceId: 'src-11' });
 });
 
-test('createContact on 422 adopts a contact that owns the phone under a different identifier', async () => {
-  // A contact created by hand or by another integration holds the phone but not our JID identifier —
-  // the identifier search misses it, and before the fallback every message from the chat dead-lettered.
+test('createContact on 422 adopts a contact that owns the phone and gives it the JID it lacks', async () => {
+  // A contact created by hand holds the phone but no identifier: the identifier search misses it, and
+  // before the fallback every message from the chat dead-lettered.
   const { fn, calls } = fakeFetch({
     'POST /api/v1/accounts/3/contacts': { status: 422, body: { message: 'Phone number has already been taken' } },
     'GET /api/v1/accounts/3/contacts/search': {
-      body: { payload: [{ id: 21, identifier: 'wa:628123', phone_number: '+628123', contact_inboxes: [{ inbox: { id: 7 }, source_id: 'src-21' }] }] },
+      body: { payload: [{ id: 21, identifier: null, phone_number: '+628123', contact_inboxes: [{ inbox: { id: 7 }, source_id: 'src-21' }] }] },
     },
     'PUT /api/v1/accounts/3/contacts/21': { body: { id: 21 } },
   });
   const c = new ChatwootClient(fn, cfg);
   assert.deepEqual(await c.createContact('628123@c.us', 'Budi', '+628123'), { id: 21, sourceId: 'src-21' });
-  // The contact is re-keyed to the JID so future identifier searches resolve it directly.
+  // The contact gets the JID so future identifier searches resolve it directly.
   const put = calls.find(x => x.init?.method === 'PUT' && x.url.endsWith('/contacts/21'))!;
   assert.deepEqual(JSON.parse(put.init!.body as string), { identifier: '628123@c.us' });
+});
+
+test('createContact adoption leaves the identifier another system gave the contact', async () => {
+  // A shop that signs its customers in to the Chatwoot widget looks them up by this id. Overwritten, the
+  // next sign-in makes a second contact and the two conversations stay apart.
+  const { fn, calls } = fakeFetch({
+    'POST /api/v1/accounts/3/contacts': { status: 422, body: { message: 'Phone number has already been taken' } },
+    'GET /api/v1/accounts/3/contacts/search': {
+      body: { payload: [{ id: 24, identifier: 'shop-user-42', phone_number: '+628123', contact_inboxes: [{ inbox: { id: 7 }, source_id: 'src-24' }] }] },
+    },
+  });
+  const c = new ChatwootClient(fn, cfg);
+  assert.deepEqual(await c.createContact('628123@c.us', 'Budi', '+628123'), { id: 24, sourceId: 'src-24' });
+  assert.equal(calls.some(x => x.init?.method === 'PUT'), false);
 });
 
 test('createContact adoption never re-keys a contact already keyed to a WA JID', async () => {
@@ -113,6 +127,22 @@ test('postText and postMedia honor an outgoing message_type (backfilled business
   await c.postMedia(55, '', { filename: 'x.jpg', contentType: 'image/jpeg', data: new Uint8Array([1]) }, { messageType: 'outgoing' });
   const raw = Buffer.from(calls.at(-1)!.init!.body as Uint8Array).toString('latin1');
   assert.match(raw, /name="message_type"\r\n\r\noutgoing/);
+});
+
+test('sourceIds looks back one list of messages at a time until it has enough, and through five of them at most', async () => {
+  const asked: string[] = [];
+  const c = new ChatwootClient(async url => {
+    const { search, searchParams } = new URL(url);
+    asked.push(search);
+    const before = Number(searchParams.get('before') ?? 201);
+    const payload = Array.from({ length: 20 }, (_, i) => before - 20 + i).map(id => ({ id, created_at: 1000 + id, source_id: id % 2 ? null : `wa${id}` }));
+    return { ok: true, status: 200, body: JSON.stringify({ payload }) };
+  }, cfg);
+  assert.equal((await c.sourceIds(9))?.length, 50);
+  assert.deepEqual(asked.splice(0), ['', '?before=181', '?before=161', '?before=141', '?before=121']);
+  const since: number[] = [];
+  const ids = await c.sourceIds(9, (found, oldest) => (since.push(oldest), found.includes('wa170')));
+  assert.deepEqual([ids?.includes('wa170'), since, asked.length], [true, [1181, 1161], 2]);
 });
 
 test('updateContact PUTs the new name to the contact', async () => {
@@ -175,16 +205,34 @@ test('postMedia picks an unpredictable boundary instead of deriving it from the 
   assert.ok(raw.startsWith(`--${second}\r\n`), 'body must open with the boundary the header announces');
 });
 
-test('postMedia on a non-ok response rejects with err.status set (so the 404 mapping-rebuild path can branch on it)', async () => {
-  // Inbound/sent recovery branches on `err.status === 404` to rebuild the dangling conversation mapping.
-  // json() already attaches status; postMedia did NOT — a media 404 would silently dead-letter. This test
-  // pins the status-attaching behaviour in place.
-  const { fn } = fakeFetch({ 'POST /api/v1/accounts/3/conversations/55/messages': { status: 404, body: 'gone' } });
-  const c = new ChatwootClient(fn, cfg);
-  await assert.rejects(
-    c.postMedia(55, 'hi', { filename: 'a.jpg', contentType: 'image/jpeg', data: new Uint8Array([1]) }),
-    (err: Error & { status?: number }) => err.status === 404,
-  );
+test('a 404 says the conversation is gone only when Chatwoot itself answered it', async () => {
+  // The recovery rebuilds the conversation on `gone`. A proxy answers 404 too, while Chatwoot restarts.
+  const post = async (body: string, kind: 'text' | 'media') => {
+    const c = new ChatwootClient(async () => ({ ok: false, status: 404, body }), cfg);
+    const sent = kind === 'text' ? c.postText(55, 'hi') : c.postMedia(55, 'hi', { filename: 'a.jpg', contentType: 'image/jpeg', data: new Uint8Array([1]) });
+    return sent.then(() => assert.fail('must reject'), (err: { status?: number; gone?: boolean }) => [err.status, Boolean(err.gone)]);
+  };
+  for (const kind of ['text', 'media'] as const) {
+    assert.deepEqual(await post('{"error":"Resource could not be found"}', kind), [404, true]);
+    assert.deepEqual(await post('404 page not found', kind), [404, false]);
+    assert.deepEqual(await post('<html><h1>404 Not Found</h1></html>', kind), [404, false]);
+    assert.deepEqual(await post('', kind), [404, false]);
+  }
+});
+
+test('a request without an answer, or with a page instead of JSON, carries a status that says so', async () => {
+  const status = (fetch: () => Promise<{ ok: boolean; status: number; body: string }>) =>
+    new ChatwootClient(fetch, cfg).postText(55, 'hi').then(() => 'ok', (err: { status?: number }) => err.status);
+  assert.equal(await status(async () => { throw new Error('connect ECONNREFUSED 10.0.0.5:443'); }), 0);
+  assert.equal(await status(async () => ({ ok: true, status: 200, body: '<html>Sign in to the tunnel</html>' })), 200);
+});
+
+test('an upload gets the longest time the host allows, a text the default', async () => {
+  const inits: Array<{ timeoutMs?: number } | undefined> = [];
+  const c = new ChatwootClient(async (_url, init) => { inits.push(init); return { ok: true, status: 200, body: '{"id":1}' }; }, cfg);
+  await c.postMedia(55, '', { filename: 'clip.mp4', contentType: 'video/mp4', data: new Uint8Array([1]) });
+  await c.postText(55, 'hi');
+  assert.deepEqual(inits.map(i => i?.timeoutMs), [30_000, undefined]);
 });
 
 test('searchContact scrubs query strings from rejected fetch errors so phone/JID stays out of healthCheck', async () => {
@@ -196,4 +244,15 @@ test('searchContact scrubs query strings from rejected fetch errors so phone/JID
     c.searchContact('628123456789@c.us'),
     (err: Error) => !err.message.includes('628123456789') && err.message.includes('/contacts/search?…'),
   );
+});
+
+test('setMessageStatus shows an error only with a failed message', async () => {
+  const { fn, calls } = fakeFetch({});
+  const c = new ChatwootClient(fn, cfg);
+  await c.setMessageStatus(55, '31', 'failed', 'Session is not connected.');
+  await c.setMessageStatus(55, '31', 'sent');
+  assert.deepEqual(calls.map(x => [x.init?.method, new URL(x.url).pathname, JSON.parse(String(x.init?.body))]), [
+    ['PATCH', '/api/v1/accounts/3/conversations/55/messages/31', { status: 'failed', external_error: 'Session is not connected.' }],
+    ['PATCH', '/api/v1/accounts/3/conversations/55/messages/31', { status: 'sent' }],
+  ]);
 });

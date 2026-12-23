@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `typebot-connector` |
-| **Version** | 0.3.20 |
-| **Released** | 2026-12-21 |
+| **Version** | 0.3.21 |
+| **Released** | 2026-12-24 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.2 (tested 0.41.2) |
+| **Requires OpenWA** | ≥ 0.8.2 (tested 0.41.5) |
 | **Keywords** | typebot, chatbot, flow, bot, no-code, two-way, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/typebot-connector](https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector) |
 <!-- END DETAILS -->
@@ -29,14 +29,19 @@
 
 - **Typebot as the brain** — the first message in a chat starts a Typebot session (`startChat`); each
   later message advances it (`continueChat`). Typebot holds the session state; this plugin stores the
-  session id, what the bot is waiting for and a few message ids (see **Stored data** under Security).
-- **Rich replies back to WhatsApp** — text bubbles are converted to WhatsApp formatting; image, video,
-  and audio bubbles are sent as media; a `choice` step is shown as a numbered list and the contact's
-  numeric reply is mapped back to the option.
+  session id, what the bot is waiting for, what could not be sent yet and a few message ids (see
+  **Stored data** under Security).
+- **Rich replies back to WhatsApp** — text bubbles are converted to WhatsApp formatting (a bold or italic
+  word arrives plain where another star or underscore on its line, as in `*123#`, would break it, and so
+  does a bold text with a masked number like `0812****5678`);
+  image, video, and audio bubbles are sent as media; a `choice` step is shown as a numbered list, and the
+  pictures of a picture choice come before it, each with its number. The contact answers with a number, in
+  the digits of any keyboard, or with the text of an option.
 - **Typed inputs validated by Typebot** — email, number, date, … are re-asked on a bad value. A file
   input step accepts a photo/file the contact sends and uploads it to Typebot. Typebot takes only the
-  file there, so typed text is answered with a request for one. A file step marked optional in Typebot
-  is skipped when the contact replies with the step's Skip label ("Skip" unless you renamed it).
+  file there, so typed text is answered with a request for one, and a file of a kind or size the step does
+  not allow with the reason. A file step marked optional in Typebot is skipped when the contact replies
+  with the step's Skip label ("Skip" unless you renamed it).
 - **Text input attachments and audio clips**: enabled attachments retain their captions. When audio
   clips are enabled, voice notes and audio messages use Typebot's audio answer and audio variable.
   Other media needs attachment support or a caption; without either, the step stays pending.
@@ -51,7 +56,8 @@ On each inbound message in scope, the plugin resumes (or starts) the contact's T
 the message to Typebot's Chat API, and renders the bot's reply bubbles back into WhatsApp — text as
 formatted messages, media bubbles as media, and a `choice` step as a numbered list whose numeric reply
 is mapped back to the chosen option. Session state lives in Typebot; the plugin persists the session
-id, the bot's expected next input and the ids of recent messages (see **Stored data** under Security).
+id, the bot's expected next input, what could not be sent yet and the ids of recent messages (see
+**Stored data** under Security).
 A chat resets when the flow ends or after the idle timeout.
 
 **Write your flow for chat, not for a web page.** WhatsApp has no input field, so a text input's
@@ -71,9 +77,9 @@ replaced with "Send a file or photo to continue."
 3. Configure (see [Configuration](#configuration)):
    - **Typebot host URL** — `https://typebot.io` for Cloud, or your self-hosted URL.
    - **Typebot public ID** — from step 1.
-   - **API token** — only for a restricted/preview bot; leave empty otherwise.
+   - **API token**: only for a Typebot behind a proxy that asks for one; leave empty otherwise.
    - Optional: turn off **Respond in group chats**, adjust the **idle reset**, or set a **media/upload
-     host** (only for older self-hosted Typebot with a separate file-storage host).
+     host** (only if Typebot takes file uploads on another host than the one above).
 4. Message the WhatsApp number — the flow starts automatically.
 
 ## Install
@@ -101,19 +107,29 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 | --- | -------- | ------- | ----------- |
 | `apiHost` | yes | `https://typebot.io` | Public `https` URL of your Typebot (Cloud or public-domain self-hosted). Its host is auto-added to the outbound allowlist. Private/LAN hosts are not supported. |
 | `publicId` | yes | — | The published bot's public identifier (from its Share settings). The bot must be published. |
-| `apiToken` | no | — | Only for a restricted or preview bot. Leave empty for a public published bot. Stored as a secret. |
-| `respondInGroups` | no | `true` | Run the flow in group chats too. Each sender in a group gets their own flow; replies are quoted. |
+| `apiToken` | no | (empty) | Only for a Typebot behind a proxy that asks for a token. Leave empty otherwise. The bot must be published in any case. Stored as a secret. |
+| `respondInGroups` | no | `true` | Run the flow in group chats too. Each sender in a group gets their own flow; text replies are quoted, media is not. |
 | `sessionTimeoutMinutes` | no | `30` | If a chat is idle this long, the next message starts a fresh flow. |
 | `passContactVariables` | no | `true` | Send the contact's number/name/chat id to the flow as prefilled variables `waNumber`, `waName`, `waChatId`. `waNumber` is the sender's digits (the participant's, in a group) and is **empty for a `@lid` sender**, whose privacy id is not a phone number — branch on it defensively. |
-| `mediaHost` | no | — | Only for older self-hosted Typebot that uploads files to a separate S3/MinIO host. Leave empty for Typebot main (same-origin upload proxy). |
+| `mediaHost` | no | (empty) | Only if Typebot takes file uploads on another host than `apiHost`: the first `NEXT_PUBLIC_VIEWER_URL` of a Typebot with several domains, or the separate S3/MinIO host of an older self-hosted one. Leave empty otherwise. If every upload fails and the log says `may not fetch https://...`, enter that host here. |
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.2 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. On OpenWA 0.34.0+ (Baileys), HD dual-upload copies (`hdCopyOf`) are skipped so one HD photo or video upload never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.41.5 worker runtime with isolated services, and in a local OpenWA against Typebot 3.19.1, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. The copy a phone sends beside a photo or video, in another quality or encoding, is skipped where OpenWA marks it (`hdCopyOf`: Baileys from 0.34.0, whatsapp-web.js from 0.41.3), so one file never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - Targets OpenWA **≥ 0.8.2** — uses the live Typebot Chat API over `ctx.net.fetch`
   (`allowConfigHosts` resolves `apiHost`/`mediaHost` from config) and `ctx.conversations.send` for
-  outbound media/voice.
+  outbound media/voice. OpenWA 0.32.0 is the exception: it refuses every request a plugin makes to a
+  host from its settings after its hook has answered. Use 0.32.1 or later.
+- **What OpenWA does not send is sent later.** During quiet hours, beyond a send limit or while the
+  session is stopped, the rest of the bot's answer waits. The connector tries again every minute, then
+  without the waits of Wait blocks, and whenever the contact writes; that message is not passed to
+  Typebot, because the contact had not seen the question yet. After a day the connector gives up, and the
+  next message starts the flow again. A part that OpenWA cannot say it has sent counts as sent and is not
+  repeated. When the plugin is disabled or OpenWA restarts, the connector finishes the message that is
+  being sent, for 8 seconds at most, and sends the rest once it is enabled again.
+- **While Typebot cannot be reached**, a contact in the middle of a flow is asked to send the answer again
+  and keeps the place in it. One who writes first gets no answer.
 - **A media bubble whose URL redirects is sent from OpenWA 0.34.1.** The host fetches a bubble's media
   URL itself and follows up to five redirects from 0.34.1, each checked by its SSRF guard. Earlier hosts
   refuse any redirect, so that bubble is skipped (and logged) and the rest of the turn is still sent.
@@ -127,22 +143,52 @@ Checked against the OpenWA v0.41.2 worker runtime with isolated services. This c
   orders (the order note or title) and product cards (the card text or product title), so a bare
   in-range digit in any of them could otherwise select a numbered choice. The contact is asked to type
   instead and the flow stays put; sharing a card at a file-upload step still gets that step's own
-  prompt. A whole-catalog share still arrives untyped with the catalog title as its body, which the
-  connector cannot tell apart from a whatsapp-web.js button reply, so it is taken as the answer.
+  prompt. A calendar event and, on Baileys, a whole-catalog share arrive untyped, with their title as the
+  body. Up to OpenWA 0.23.6 so does a whatsapp-web.js button reply, so the connector takes all three as an
+  answer.
+- **A step that takes several pictures from a variable** needs titles without small numbers. Without
+  titles, Typebot before 3.11 takes other pictures than the contact picked. From 3.9 on Typebot reads the
+  number in a title such as `Room 1` as a pick of its own, on its web page too.
 - **In a group, each participant gets their own flow**, keyed by the sender. A group message the
   engine delivers with no identifiable sender is skipped rather than answered: there is no way to
   tell whose flow it belongs to, and guessing would feed one contact's answer into another's session.
+- **One contact, two ids.** WhatsApp names a contact by the phone number or by a privacy id (`@lid`), and
+  may change between them in the middle of a flow. From OpenWA 0.8.7 the flow goes on under both, as soon
+  as OpenWA knows the number behind the privacy id.
 - **Messages delivered late after a reconnect.** From OpenWA 0.23.6 a Baileys session delivers, after
   it reconnects, what WhatsApp held while it was disconnected, each message with its original send
   time. A message written more than 5 minutes before the current step was sent, and delivered more
   than 5 minutes late, is ignored: the contact had not seen that step. A reply to a step shown before
-  the outage still answers it, and the idle reset counts from when it was written. A backlog under 5
-  minutes old cannot be told apart from fast typing and is handled as live.
+  the outage still answers it, and the idle reset counts from when it was written. A message less than
+  5 minutes late is handled as live.
+- **Two lines typed in a row are not two answers.** A line that reaches the connector before the bot's
+  next question is out is ignored, because the contact had not seen that question when writing it. The
+  last bubble before an input block counts as the question. With a Wait block before that bubble, as in
+  `Your name?`, Wait, `(Only for your order.)`, an answer typed during the Wait is ignored as well, so
+  let the question come last. A line written while the flow was ending does not start it again either.
+- **An album is one answer.** WhatsApp delivers an album as one message per photo. At a step that takes
+  several files, and at a text step that takes attachments, the connector waits until no file has followed
+  for 3 seconds and sends all of them as one answer. At any other step the first file counts and the rest
+  of the album is left out. Baileys names the album from OpenWA 0.34.0; elsewhere, files sent within 3
+  seconds of each other count as one.
 - **Deleted messages are skipped.** From OpenWA 0.26.0 a message the host delivers already deleted
   reaches the hook as an empty `revoked` placeholder. It does not start a flow or advance a step, and it
   is not claimed.
-- `payment` steps and non-renderable embeds can't be shown on WhatsApp and get a short fallback
-  message. Streaming AI blocks are resolved server-side into normal text bubbles.
+- `payment` and `cards` steps can't be shown on WhatsApp. The contact gets a short message instead, and
+  their next message starts the flow again. An embed is sent as its address. Streaming AI blocks are
+  resolved server-side into normal text bubbles.
+- **File steps need Typebot 2.27 or later.** An older one has no upload route the connector can use, and
+  the contact is told that the upload failed.
+- **Blocks that need the visitor's browser.** A Wait block is waited for, 10 seconds at most. A Set variable
+  or HTTP request block that is set to run in the browser is passed over, and its variables stay empty. A
+  Webhook block and an embed that waits for an event end the conversation here: the contact's next message
+  starts the flow again.
+- **A turn may take 30 seconds**, the longest OpenWA waits for a request of a plugin. If Typebot needs
+  longer, for example for a slow AI or HTTP block, the contact is told that it took too long, and their
+  next message starts the flow again. The old session is not used any more, because Typebot may have gone
+  on to the next step in the meantime.
+- **Files in progress may total about 75 MB.** One that does not fit beside the others is answered with
+  "That attachment did not come through. Please try sending it again."
 - **Link bubbles look plainer from OpenWA 0.14.0 on the Baileys engine.** A link bubble and a redirect
   step are sent as the bare URL, and WhatsApp used to draw a preview card for them. From 0.14.0 Baileys
   only generates that card when the sender asks for it, and this connector does not, so these
@@ -162,8 +208,8 @@ plus the sender in a group, so flows across sessions never interfere.
 
 **Host overrides and the API token.** From OpenWA 0.26.0 a per-session override that points
 `apiHost` or `mediaHost` at another origin than the base config does not inherit the stored
-`apiToken`; set it in that override too. Without it requests reach the new host with no token, which
-only a public published bot accepts.
+`apiToken`; set it in that override too. Without it requests reach the new host with no token, and a
+proxy there that asks for one refuses them.
 
 ## Security
 
@@ -173,33 +219,38 @@ only a public published bot accepts.
 - The `apiToken` is stored as a secret and sent only to your Typebot host (and only when set).
 - Bot replies originate from your Typebot flow (operator-trusted content); the plugin forwards them as
   outbound messages and declares `conversation:send` + `net:fetch`.
+- `engine:read` is used for one lookup: the phone number behind a `@lid` privacy id, if OpenWA knows it,
+  so that a contact keeps one flow under both ids.
 - Per-conversation flow state is kept in `ctx.storage`, which the plugin declares with `storage:use`;
-  **Stored data** below lists what it holds and when it goes. The contact's answers are not stored.
+  **Stored data** below lists what it holds and when it goes. The contact's answers are not stored,
+  except where a text of your flow repeats them.
 
 ### Stored data
 
 A conversation has a record while it is partway through a flow; in a group each sender has their own.
-The record is stored under `sess:<sessionId>:<chatId>` (the WhatsApp session id and the chat id),
-with `:<senderId>` (the sender's WhatsApp id) appended in a group. A direct chat's id and a sender's
-id carry the contact's phone number unless WhatsApp uses a `@lid` privacy id. The record holds the id
-of the contact's session on your Typebot server, the step the bot is waiting for (its block id,
-prompt, option or skip labels and input settings), the time of the last turn, the Typebot host and
-public id the session belongs to, and the ids of up to 50 recent messages that started or advanced
-the flow, so a redelivered message does not advance it twice. On whatsapp-web.js a message id
-contains the sender's phone number; on Baileys it is a random id. The contact's answers and uploads,
-and the `waNumber`, `waName` and `waChatId` values, are sent to your Typebot and not stored here. The
-stored prompt and labels are the text Typebot sent for the step, so they include anything your flow
-writes into them.
+The record is stored under `sess:<sessionId>:<chatId>` (the WhatsApp session id and the chat id), with
+`:<senderId>` (the sender's WhatsApp id) appended in a group. A direct chat's id and a sender's id carry
+the contact's phone number. A `@lid` privacy id is replaced by the number behind it when OpenWA knows it,
+and stored as it is otherwise. The record holds the id of the contact's session on your Typebot server,
+the step the bot is waiting for (its block id, prompt, input settings, skip label, and options with their
+descriptions and picture addresses), the time of the last turn, the Typebot host and public id the
+session belongs to, and the ids of the last 50 messages it has handled, so that one which arrives twice
+counts once. What the bot said and OpenWA has not sent yet (texts and media addresses, with the chat id
+and in a group the id of the message to quote) is part of the record until it is sent, for a day at
+most. On whatsapp-web.js a message id contains the sender's phone number; on Baileys it is a random id.
+The contact's answers and uploads, and the `waNumber`, `waName` and `waChatId` values, are sent to your
+Typebot and not stored here. The stored prompt, labels and waiting texts are what Typebot sent, so they
+include anything your flow writes into them.
 
-The record is deleted when the flow ends or reaches a step the connector cannot handle. If the
-contact writes again after the idle timeout (`sessionTimeoutMinutes`, 30 by default), after `apiHost`
-or `publicId` has changed, or once Typebot no longer accepts the session, a new session starts and
-its record replaces the old one. A record abandoned mid-flow is removed by two sweeps. One runs when
-a message arrives (at most once an hour per WhatsApp session, and not for a message delivered late
-after a reconnect) and deletes that session's records idle longer than its timeout. The other deletes
-any record idle for more than 7 days; it runs when the plugin is enabled and about once an hour after
-that, whether or not messages arrive. A disabled plugin runs no code, so it next runs when the plugin
-is enabled again. From OpenWA 0.11.0, uninstalling the plugin deletes all of it.
+The record is deleted when the flow ends or reaches a step the connector cannot handle, once the last
+text of the flow is sent. If the contact writes again after the idle timeout (`sessionTimeoutMinutes`,
+30 by default), after `apiHost` or `publicId` has changed, or once Typebot no longer accepts the
+session, a new session starts and its record replaces the old one. A record abandoned mid-flow is
+deleted 7 days after its last turn, or after the idle timeout if that is longer: until then a reply
+written during an outage can still be matched to its step. The pass that deletes it runs when the plugin
+is enabled and every hour after that, whether or not messages arrive. A disabled plugin runs no code, so
+it next runs when the plugin is enabled again. From OpenWA 0.11.0, uninstalling the plugin deletes all
+of it.
 
 ## Changelog
 

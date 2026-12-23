@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, PluginContext, WebhookRequest, ConversationSendEnvelope } from '../types/openwa';
-import { Bridge, MAX_ATTEMPTS, MAX_CHATS, MAX_DEAD, DEAD_RETENTION_MS, expireStates } from './bridge.ts';
+import { Bridge, MAX_ATTEMPTS, MAX_CHATS, MAX_DEAD, DEAD_RETENTION_MS, expireStates, queueStatus } from './bridge.ts';
 import { readConfig, stateKey } from './config.ts';
+import { Outbox } from './outbox.ts';
 
 const config = readConfig({ baseUrl: 'https://rocket.example', sessionId: 'session-a' });
 const message = (id = 'wa-1'): IncomingMessage => ({
@@ -27,10 +28,11 @@ function harness() {
   let offline = false;
   let ambiguous = false;
   let failCompletion = false;
-  let sendError = false;
+  let refused = false;
   const ctx = {
     logger: { warn: () => {}, log: () => {} },
     storage: {
+      list: async () => [...rows.keys()],
       get: async (key: string) => structuredClone(rows.get(key) ?? null),
       set: async (key: string, value: unknown) => {
         const state = value as { inboundSeen: string[] };
@@ -43,7 +45,6 @@ function harness() {
     },
     conversations: {
       send: async (env: ConversationSendEnvelope) => {
-        if (sendError) throw new Error('engine offline');
         sends.push(env);
         return { messageId: 'sent' };
       },
@@ -52,6 +53,10 @@ function harness() {
       fetch: async (url: string, init?: { body?: string }) => {
         requests.push(url);
         if (offline) throw new Error('provider offline');
+        if (refused) {
+          const body = '{"success":false,"error":"error-invalid-department"}';
+          return { ok: false, status: 400, statusText: 'Bad Request', headers: {}, body };
+        }
         const path = new URL(url).pathname;
         const data = init?.body ? JSON.parse(init.body) : undefined;
         let result: unknown = { success: true };
@@ -69,7 +74,17 @@ function harness() {
       },
     },
   } as unknown as PluginContext;
-  const make = (cfg = config, guard = () => {}) => new Bridge(ctx, cfg, guard, () => time);
+  const outbox = new Outbox(ctx, () => time);
+  const drains: Array<Promise<boolean>> = [];
+  const make = (cfg = config, guard = () => {}) =>
+    new Bridge(ctx, cfg, guard, () => time, undefined, undefined, (chatIds) => {
+      for (const chatId of chatIds) drains.push(outbox.drain(stateKey(cfg), chatId));
+    });
+  /** Hands an agent reply over and waits until it is sent. */
+  const answer = async (bridge: Bridge, reply: WebhookRequest) => {
+    await bridge.webhook(reply);
+    await Promise.all(drains);
+  };
   const state = () =>
     structuredClone(rows.get(stateKey(config))) as {
       links: Array<{ chatId: string; token: string; roomId?: string }>;
@@ -97,6 +112,7 @@ function harness() {
   return {
     ctx,
     make,
+    answer,
     state,
     req,
     rows,
@@ -109,14 +125,14 @@ function harness() {
     offline: (value: boolean) => {
       offline = value;
     },
+    refused: (value: boolean) => {
+      refused = value;
+    },
     ambiguous: () => {
       ambiguous = true;
     },
     failCompletion: () => {
       failCompletion = true;
-    },
-    sendError: (value: boolean) => {
-      sendError = value;
     },
   };
 }
@@ -158,7 +174,8 @@ test('reconciles an ambiguous successful HTTP send before reposting', async () =
   const bridge = h.make();
   h.ambiguous();
   await bridge.enqueue(message());
-  await assert.rejects(bridge.pump(), /retained/);
+  await bridge.pump();
+  assert.equal(h.state().pending.length, 1);
   h.tick();
   await h.make().pump();
   assert.equal(h.posts.length, 1);
@@ -181,13 +198,13 @@ test('a failed completion write cannot erase the durable pending message', async
 test('retains exhausted retries as dead letters and reports them', async () => {
   const h = harness();
   const bridge = h.make();
-  h.offline(true);
+  h.refused(true);
   await bridge.enqueue(message());
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
     await assert.rejects(bridge.pump());
     h.tick();
   }
-  assert.deepEqual(await bridge.status(), { pending: 0, dead: 1 });
+  assert.deepEqual(await queueStatus(h.ctx.storage, stateKey(config), 1), { pending: 0, dead: 1 });
   await bridge.enqueue(message());
   assert.equal(h.state().pending.length, 0, 'duplicate hook must not rearm an exhausted message');
 });
@@ -198,7 +215,7 @@ test('FIFO queue does not deliver a later message ahead of a failed one', async 
   await bridge.enqueue(message('first'));
   await bridge.enqueue(message('second'));
   h.offline(true);
-  await assert.rejects(bridge.pump());
+  await bridge.pump();
   h.offline(false);
   await bridge.pump();
   assert.equal(h.posts.length, 0);
@@ -210,20 +227,11 @@ test('FIFO queue does not deliver a later message ahead of a failed one', async 
 
 test('agent reply resolves the recipient from persisted mapping; concurrent retries send once', async () => {
   const h = await seeded();
-  await Promise.all([h.bridge.webhook(h.req()), h.bridge.webhook(h.req())]);
+  await Promise.all([h.answer(h.bridge, h.req()), h.answer(h.bridge, h.req())]);
   assert.equal(h.sends.length, 1);
   assert.equal(h.sends[0].chatId, message().chatId);
   assert.equal(h.sends[0].sessionId, config.sessionId);
-  await h.make().webhook(h.req());
-  assert.equal(h.sends.length, 1);
-});
-
-test('a failed WhatsApp send can retry rather than being marked delivered', async () => {
-  const h = await seeded();
-  h.sendError(true);
-  await assert.rejects(h.bridge.webhook(h.req()));
-  h.sendError(false);
-  await h.bridge.webhook(h.req());
+  await h.answer(h.make(), h.req());
   assert.equal(h.sends.length, 1);
 });
 
@@ -234,7 +242,7 @@ test('unverified, unscoped, foreign-session and wrong-visitor deliveries cannot 
   }
   const body = JSON.parse(h.req().body);
   body.visitor.token = 'wrong';
-  await assert.doesNotReject(h.bridge.webhook(h.req({ body: JSON.stringify(body) })));
+  await assert.doesNotReject(h.answer(h.bridge, h.req({ body: JSON.stringify(body) })));
   assert.equal(h.sends.length, 0);
 });
 
@@ -245,7 +253,7 @@ test('same provider room id cannot leak across destinations or sessions', async 
     { ...config, sessionId: 'other' },
     { ...config, department: 'other' },
   ]) {
-    await assert.doesNotReject(h.make(cfg).webhook(h.req({ sessionId: cfg.sessionId })));
+    await assert.doesNotReject(h.answer(h.make(cfg), h.req({ sessionId: cfg.sessionId })));
   }
   assert.equal(h.sends.length, 0);
 });
@@ -267,10 +275,10 @@ test('transcript and visitor webhook echoes never create WhatsApp replies', asyn
   const h = await seeded();
   const body = JSON.parse(h.req().body);
   body.type = 'LivechatSession';
-  await h.bridge.webhook(h.req({ body: JSON.stringify(body) }));
+  await h.answer(h.bridge, h.req({ body: JSON.stringify(body) }));
   body.type = 'Message';
   delete body.messages[0].agentId;
-  await h.bridge.webhook(h.req({ body: JSON.stringify(body) }));
+  await h.answer(h.bridge, h.req({ body: JSON.stringify(body) }));
   assert.equal(h.sends.length, 0);
 });
 
@@ -309,7 +317,7 @@ test('dead letters do not consume live capacity and can be cleared idempotently'
 test('dead letters can be replayed after restart without resetting on repeated saves', async () => {
   const h = harness();
   const bridge = h.make();
-  h.offline(true);
+  h.refused(true);
   await bridge.enqueue(message());
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
     await assert.rejects(bridge.pump());
@@ -318,7 +326,7 @@ test('dead letters can be replayed after restart without resetting on repeated s
   const restored = h.make();
   assert.equal((await restored.maintenance('replay', 'retry-1')).replayed, 1);
   assert.equal((await restored.maintenance('replay', 'retry-1')).replayed, 0);
-  h.offline(false);
+  h.refused(false);
   await restored.pump();
   assert.equal(h.posts.length, 1);
 });
@@ -386,7 +394,7 @@ test('slow Rocket.Chat I/O cannot block an agent reply or a storage enqueue', as
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      Promise.all([h.bridge.webhook(h.req()), h.bridge.enqueue(message('another'))]),
+      Promise.all([h.answer(h.bridge, h.req()), h.bridge.enqueue(message('another'))]),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('global state lock held by network')), 500);
       }),
@@ -410,7 +418,7 @@ test('one failing chat does not hold back another customer', async () => {
   const bridge = h.make();
   await bridge.enqueue({ ...message('bad'), contact: { pushName: 'blocked' } });
   await bridge.enqueue({ ...message('good'), chatId: '15550002222@c.us' });
-  await assert.rejects(bridge.pump());
+  await bridge.pump();
   assert.equal(h.posts.length, 1);
   assert.equal(h.state().pending.length, 1);
 });
@@ -463,15 +471,15 @@ test('LID visitors receive only a resolved phone JID, including on existing mapp
   contact = { id: '991234567890@lid', number: '991234567890' };
   await bridge.enqueue(msg('unresolved'));
   await bridge.pump();
-  assert.equal(visitors[1].phone, undefined);
+  assert.equal(visitors.length, 1, 'nothing new to tell');
   canonical = '15550002222@s.whatsapp.net';
   await bridge.enqueue(msg('cached'));
   await bridge.pump();
-  assert.equal(visitors[2].phone, '+15550002222');
+  assert.equal(visitors[1].phone, '+15550002222');
   h.ctx.engine.canonicalChatId = async () => { throw new Error('lookup unavailable'); };
   await bridge.enqueue(msg('lookup-failed'));
   await bridge.pump();
-  assert.equal(visitors[3].phone, undefined);
+  assert.equal(visitors.length, 2);
   assert.equal(h.posts.length, 4);
 });
 
@@ -531,7 +539,7 @@ test('staggered live arrivals across chats do not block behind a slow chat', asy
 test('expireStates empties a namespace nothing wrote for 30 days but its chat mappings, drops dead letters past 7 days, and leaves what it cannot read', async () => {
   const day = 24 * 60 * 60 * 1000;
   const now = 100 * day;
-  const base = { version: 1, links: [], pending: [], inboundSeen: [], outboundSeen: [] };
+  const base = { version: 1, links: [], pending: [], inboundSeen: [], outboundSeen: [], outbound: [], outboundDead: [] };
   const dead = (id: string, failedAt: number) => ({ id, chatId: 'c@c.us', text: 't', name: 'n', attempts: 5, nextAt: 0, failedAt });
   const links = [{ chatId: 'c@c.us', token: 'tok', roomId: 'room-1' }];
   const rows = new Map<string, unknown>([
@@ -574,7 +582,7 @@ test('an agent reply to a room quiet for more than 30 days still reaches WhatsAp
     list: async (prefix = '') => [...h.rows.keys()].filter((k) => k.startsWith(prefix)),
   } as PluginContext['storage'];
   assert.deepEqual(await expireStates(storage, 31 * 24 * 60 * 60 * 1000 + 2), { dead: 0, idle: 1 });
-  await h.bridge.webhook(reply);
+  await h.answer(h.bridge, reply);
   assert.equal(h.sends.length, 1);
   assert.equal(h.sends[0].chatId, message().chatId);
 });

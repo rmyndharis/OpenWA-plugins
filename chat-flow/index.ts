@@ -1,6 +1,8 @@
 import type { IPlugin, PluginContext, HookContext, HookResult, IncomingMessage } from '../types/openwa';
 import { FlowEngine, FlowNode, SessionFlow } from './flow-engine.ts';
 import { isBroadcastJid } from './jid.ts';
+import { errorText } from './send-outcome.ts';
+import { typedText } from './typed-text.ts';
 
 export interface MenuNode {
   key: string;
@@ -106,19 +108,20 @@ export default class ChatFlow implements IPlugin {
   private async onMessage(ctx: PluginContext, hook: HookContext<IncomingMessage>): Promise<HookResult> {
     if (hook.source !== 'Engine' || !hook.sessionId) return { continue: true };
     const m = hook.data;
-    // Two guards, both load-bearing. `!m.body.trim()` drops what carries no text at all: a sticker, a
+    const text = m ? typedText(m) : '';
+    // Two guards, both load-bearing. `!text.trim()` drops what carries no text at all: a sticker, a
     // voice note, an image sent without a caption. (A captioned image carries its caption and still
     // reaches the menu, deliberately.) With the documented empty `trigger` an empty body STARTED the
     // flow; with a flow already open it answered "Invalid option" to a photo and claimed the event
     // from sibling auto-repliers.
-    if (!m || m.fromMe || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return { continue: true };
+    if (!m || m.fromMe || !text.trim() || !m.chatId || !m.id) return { continue: true };
     // The type denylist drops what DOES carry text but was never typed at this menu. Since host 0.23.2
     // a shared contact card arrives with its full vCard as the body and a poll with its question, and
     // on Baileys from 0.23.5 an 'order' carries its order note and a 'product' card its product title,
-    // so body alone no longer means "a human typed this". 'unknown' is deliberately admitted: business
-    // button and list replies land there on whatsapp-web.js (Baileys sends them as 'text' from 0.23.6),
-    // and a tapped menu button is exactly what this plugin wants.
-    // OpenWA 0.34.0 (Baileys): skip HD dual-upload copies (`hdCopyOf`) so a captioned HD photo/video never advances the menu twice.
+    // so body alone no longer means "a human typed this". 'unknown' is deliberately admitted: before host
+    // 0.23.7 a tapped button or list reply arrives that way, and it is exactly what this plugin wants.
+    // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
+    // both engines from 0.41.3); it must not advance the menu twice.
     if (m.isForwarded || m.hdCopyOf) return { continue: true };
     if (
       m.type === 'contact' ||
@@ -150,10 +153,10 @@ export default class ChatFlow implements IPlugin {
     try {
       // In a group, scope flow state to the sender so members don't clobber each other's menu position.
       const actor = m.isGroup ? m.author : undefined;
-      const handled = await FlowEngine.processMessage(ctx, liveCfg.flow, hook.sessionId, m.chatId, m.body, m.id, actor, m.timestamp);
+      const handled = await FlowEngine.processMessage(ctx, liveCfg.flow, hook.sessionId, m.chatId, text, m.id, actor, m.timestamp);
       return { continue: !handled };
     } catch (err) {
-      ctx.logger.error('chat-flow: flow processing failed', err);
+      ctx.logger.error('chat-flow: flow processing failed', errorText(err));
       return { continue: true };
     }
   }

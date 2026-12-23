@@ -1,5 +1,7 @@
 import type { Translator, DetectResult, TranslationLogger } from './core/ports';
 import type { PluginNetCapability } from '../types/openwa';
+import { limitHostCalls } from './host-calls.ts';
+import { errorText } from './send-outcome.ts';
 
 export interface LibreTranslateOptions {
   url: string;
@@ -12,6 +14,13 @@ export interface LibreTranslateOptions {
 }
 
 const NOOP_LOGGER: TranslationLogger = { debug: () => {}, info: () => {}, warn: () => {} };
+
+// The host runs 8 fetches of one plugin at a time and refuses the others, whichever session they are for, so all
+// clients share these. Two are kept for commands: their answer must not wait behind queued translations. A place is
+// held for the whole request, so its failure has counted before the next one asks whether the circuit is open.
+const inOrder = (request: () => Promise<unknown>) => request();
+const forMessages = limitHostCalls(inOrder, 6);
+const forCommands = limitHostCalls(inOrder, 2);
 
 /**
  * Strip URL userinfo from text that is about to be logged or rethrown.
@@ -34,7 +43,7 @@ export function redactUrlCredentials(text: string): string {
 
 function isConcurrencyRejection(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /too many concurrent/i.test(msg);
+  return /too many /i.test(msg);
 }
 
 export class LibreTranslateClient implements Translator {
@@ -54,25 +63,30 @@ export class LibreTranslateClient implements Translator {
     this.logger = opts.logger ?? NOOP_LOGGER;
   }
 
-  isHealthy(): boolean {
-    return this.consecutiveFailures < this.failureThreshold;
+  async isHealthy(): Promise<boolean> {
+    // `/languages` would answer without a valid API key.
+    return forCommands(() => this.post('/detect', { q: 'hello' })).then(
+      () => true,
+      () => false,
+    );
   }
 
   async detect(text: string): Promise<DetectResult> {
-    const data = await this.post('/detect', { q: text });
+    const data = await forMessages(() => this.post('/detect', { q: text }));
     if (!Array.isArray(data)) throw new Error('LibreTranslate /detect returned unexpected payload');
     const top = data[0] as { language?: unknown; confidence?: unknown } | undefined;
     if (!top || typeof top.language !== 'string' || !top.language) {
       throw new Error('LibreTranslate /detect returned no result');
     }
-    const confidence = typeof top.confidence === 'number' && Number.isFinite(top.confidence) ? top.confidence : 0;
-    return { lang: top.language, confidence };
+    const { language: lang, confidence } = top;
+    // A backend that sends no confidence has recognised the language: only a 0 it sent says that it has not.
+    return typeof confidence === 'number' && Number.isFinite(confidence) ? { lang, confidence } : { lang };
   }
 
   async translate(text: string, source: string, target: string): Promise<string> {
-    const data = (await this.post('/translate', { q: text, source, target, format: 'text' })) as {
-      translatedText?: unknown;
-    };
+    const data = (await forMessages(() =>
+      this.post('/translate', { q: text, source, target, format: 'text' }),
+    )) as { translatedText?: unknown };
     if (typeof data?.translatedText !== 'string') {
       // A partial/empty body must fail (counted by the circuit breaker, excluded from the reply)
       // rather than become the literal string 'undefined' in the group.
@@ -82,7 +96,7 @@ export class LibreTranslateClient implements Translator {
   }
 
   async languages(): Promise<string[]> {
-    const data = await this.post('/languages', {}, 'GET');
+    const data = await forCommands(() => this.post('/languages', {}, 'GET'));
     if (!Array.isArray(data)) throw new Error('LibreTranslate /languages returned unexpected payload');
     return data
       .filter((l): l is { code: string } => Boolean(l && typeof (l as { code?: unknown }).code === 'string' && (l as { code: string }).code))
@@ -130,8 +144,7 @@ export class LibreTranslateClient implements Translator {
       // Redact before it leaves this method, not at each log site: this catch is the single point where
       // a host-produced message (which quotes the full request URL) enters the plugin, and the
       // coordinator logs the rejection reason verbatim on every failed translate and detect.
-      const message = err instanceof Error ? err.message : String(err);
-      throw new Error(redactUrlCredentials(message));
+      throw new Error(redactUrlCredentials(errorText(err)));
     }
   }
 }

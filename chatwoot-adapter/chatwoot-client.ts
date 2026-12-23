@@ -15,15 +15,23 @@ function scrubQueryStrings(text: string): string {
   return text.replace(/https?:\/\/[^\s?]+(?:\?[^\s]*)/g, match => redactUrl(match));
 }
 
-function scrubFetchError(err: unknown): Error {
-  const raw = err instanceof Error ? err.message : String(err);
-  const clean = scrubQueryStrings(raw);
-  if (err instanceof Error && clean === raw) return err;
-  const wrapped = new Error(clean) as Error & { status?: number };
-  if (err && typeof err === 'object' && 'status' in err) {
-    wrapped.status = (err as { status?: number }).status;
+/** A request that did not succeed. */
+export interface RequestError extends Error {
+  /** The HTTP status, 0 when no answer came. */
+  status: number;
+  /** Chatwoot itself answered that there is no such record. A proxy in front of it answers 404 as well while Chatwoot restarts. */
+  gone?: boolean;
+  /** Chatwoot has answered the request before this one, so it is not away. */
+  reachable?: boolean;
+}
+
+// Chatwoot's own 404 is `{"error":"Resource could not be found"}`; a proxy answers with a page or a text.
+function namesError(body: string): boolean {
+  try {
+    return typeof (JSON.parse(body) as { error?: unknown } | null)?.error === 'string';
+  } catch {
+    return false;
   }
-  return wrapped;
 }
 
 export interface ChatwootConfig {
@@ -46,12 +54,23 @@ export interface MessagePostOptions {
 // The slice of ctx.net.fetch this client needs (host-proxied, SSRF-guarded). Injectable for tests.
 export type NetFetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array },
+  init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number },
 ) => Promise<{ ok: boolean; status: number; body: string }>;
+
+// How many messages Chatwoot lists at once, the oldest first, and how many such lists are read: enough for the longest
+// import (100) and for a full retry queue (80).
+const PAGE = 20;
+const MAX_PAGES = 5;
+
+// The longest the host lets one request take (its default is 15 s), for a file on a slow line.
+const UPLOAD_TIMEOUT_MS = 30_000;
 
 // Chatwoot Application API client. Contacts are keyed on the WhatsApp JID (`identifier`), not phone, so
 // matching is stable across WhatsApp's @lid migration; a 422 on create degrades to find-existing.
 export class ChatwootClient {
+  /** Whether the last request got its answer. */
+  private answered = false;
+
   constructor(
     private readonly fetch: NetFetch,
     private readonly cfg: ChatwootConfig,
@@ -63,28 +82,31 @@ export class ChatwootClient {
   private headers(extra?: Record<string, string>): Record<string, string> {
     return { api_access_token: this.cfg.apiToken, ...extra };
   }
-  private async json<T>(
-    url: string,
-    init?: { method?: string; headers?: Record<string, string>; body?: string },
-  ): Promise<{ status: number; data: T }> {
+  private failed(message: string, status: number, gone = false): RequestError {
+    const reachable = this.answered;
+    this.answered = false;
+    return Object.assign(new Error(message), { status, ...(gone ? { gone } : {}), ...(reachable ? { reachable } : {}) });
+  }
+  private async request<T>(url: string, init: NonNullable<Parameters<NetFetch>[1]> = {}): Promise<T> {
     let res: { ok: boolean; status: number; body: string };
     try {
-      res = await this.fetch(url, { ...init, headers: this.headers({ 'Content-Type': 'application/json', ...init?.headers }) });
+      res = await this.fetch(url, { ...init, headers: this.headers({ 'Content-Type': 'application/json', ...init.headers }) });
     } catch (err) {
-      throw scrubFetchError(err);
+      throw this.failed(scrubQueryStrings(err instanceof Error ? err.message : String(err)), 0);
     }
-    if (!res.ok) {
-      const e = new Error(`Chatwoot ${init?.method ?? 'GET'} ${redactUrl(url)} -> ${res.status}`) as Error & {
-        status?: number;
-      };
-      e.status = res.status;
-      throw e;
+    const what = `Chatwoot ${init.method ?? 'GET'} ${redactUrl(url)} -> ${res.status}`;
+    if (!res.ok) throw this.failed(what, res.status, res.status === 404 && namesError(res.body));
+    try {
+      const data = JSON.parse(res.body || '{}') as T;
+      this.answered = true;
+      return data;
+    } catch {
+      throw this.failed(`${what}, but not with JSON`, res.status); // the page of a proxy or a login wall
     }
-    return { status: res.status, data: JSON.parse(res.body || '{}') as T };
   }
 
   async searchContact(identifier: string): Promise<{ id: number; sourceId?: string } | null> {
-    const { data } = await this.json<{
+    const data = await this.request<{
       payload?: Array<{ id: number; identifier?: string; contact_inboxes?: Array<{ inbox?: { id?: number }; source_id?: string }> }>;
     }>(`${this.base()}/contacts/search?q=${encodeURIComponent(identifier)}`);
     const hit = (data.payload ?? []).find(c => c.identifier === identifier);
@@ -94,7 +116,7 @@ export class ChatwootClient {
 
   async createContact(identifier: string, name: string, phone?: string): Promise<{ id: number; sourceId: string }> {
     try {
-      const { data } = await this.json<{
+      const data = await this.request<{
         payload?: { contact?: { id: number; contact_inboxes?: Array<{ inbox?: { id?: number }; source_id?: string }> } };
       }>(`${this.base()}/contacts`, {
         method: 'POST',
@@ -121,12 +143,11 @@ export class ChatwootClient {
     }
   }
 
-  // Find the contact that owns `phone` and re-key it to our JID `identifier`, so every future
-  // searchContact() resolves it directly. The re-key is best-effort: if it fails (e.g. a conflicting
-  // identifier elsewhere), the phone match alone still threads this message — next delivery just takes
-  // this fallback again instead of dead-lettering.
+  // Find the contact that owns `phone`, and give it our JID as `identifier` when it has none, so every future
+  // searchContact() resolves it directly. That write is best-effort: if it fails (e.g. a conflicting
+  // identifier elsewhere), the phone match alone still threads this message.
   private async adoptContactByPhone(phone: string, identifier: string): Promise<{ id: number; sourceId?: string } | null> {
-    const { data } = await this.json<{
+    const data = await this.request<{
       payload?: Array<{
         id: number;
         identifier?: string;
@@ -136,12 +157,11 @@ export class ChatwootClient {
     }>(`${this.base()}/contacts/search?q=${encodeURIComponent(phone)}`);
     const hit = (data.payload ?? []).find(c => c.phone_number === phone);
     if (!hit) return null;
-    // Only re-key a contact that isn't already keyed to a WhatsApp JID. A contact holding one — @lid vs
-    // @c.us for the same person, say — was minted by this adapter, and overwriting it would flip the
-    // contact between the two forms on every mapping-loss event. Adopting it is still correct.
-    if (!/@(c\.us|lid|g\.us)$/.test(hit.identifier ?? '')) {
+    // An identifier that is there stays. It is the contact's other WhatsApp id, or the id a shop or a CRM knows
+    // the customer by: replaced, that system no longer finds the contact and makes a second one.
+    if (!hit.identifier) {
       try {
-        await this.json(`${this.base()}/contacts/${hit.id}`, { method: 'PUT', body: JSON.stringify({ identifier }) });
+        await this.request(`${this.base()}/contacts/${hit.id}`, { method: 'PUT', body: JSON.stringify({ identifier }) });
       } catch {
         // Keep the match — adoption is an optimization, not a requirement for delivering this message.
       }
@@ -150,7 +170,7 @@ export class ChatwootClient {
   }
 
   async ensureContactInbox(contactId: number): Promise<string> {
-    const { data } = await this.json<{ payload?: { source_id?: string }; source_id?: string }>(
+    const data = await this.request<{ payload?: { source_id?: string }; source_id?: string }>(
       `${this.base()}/contacts/${contactId}/contact_inboxes`,
       { method: 'POST', body: JSON.stringify({ inbox_id: this.cfg.inboxId }) },
     );
@@ -163,22 +183,30 @@ export class ChatwootClient {
   // one PUT and ignores absent ones, so a name-only body cannot clear `phone_number` and a phone-only
   // body cannot clear the name (verified against Chatwoot 4.16.0).
   async updateContact(contactId: number, name?: string, phone?: string): Promise<void> {
-    await this.json(`${this.base()}/contacts/${contactId}`, {
+    await this.request(`${this.base()}/contacts/${contactId}`, {
       method: 'PUT',
       body: JSON.stringify({ ...(name ? { name } : {}), ...(phone ? { phone_number: phone } : {}) }),
     });
   }
 
-  async findOpenConversation(contactId: number): Promise<number | null> {
-    const { data } = await this.json<{ payload?: Array<{ id: number; inbox_id?: number; status?: string }> }>(
+  async findOpenConversation(contactId: number, except: number[] = []): Promise<number | null> {
+    const data = await this.request<{ payload?: Array<{ id: number; inbox_id?: number; status?: string }> }>(
       `${this.base()}/contacts/${contactId}/conversations`,
     );
-    const c = (data.payload ?? []).find(x => x.inbox_id === this.cfg.inboxId && (x.status === 'open' || x.status === 'pending'));
+    const c = (data.payload ?? []).find(
+      x => x.inbox_id === this.cfg.inboxId && (x.status === 'open' || x.status === 'pending') && !except.includes(x.id),
+    );
     return c ? c.id : null;
   }
 
+  /** Whether a person, not a bot, is assigned to a conversation. */
+  async hasAgent(conversationId: number): Promise<boolean> {
+    const data = await this.request<{ meta?: { assignee_type?: string } }>(`${this.base()}/conversations/${conversationId}`);
+    return data.meta?.assignee_type === 'User';
+  }
+
   async createConversation(contactId: number, sourceId: string): Promise<number> {
-    const { data } = await this.json<{ id: number }>(`${this.base()}/conversations`, {
+    const data = await this.request<{ id: number }>(`${this.base()}/conversations`, {
       method: 'POST',
       body: JSON.stringify({ source_id: sourceId, inbox_id: this.cfg.inboxId, contact_id: contactId, status: 'open' }),
     });
@@ -189,11 +217,41 @@ export class ChatwootClient {
     const payload: Record<string, unknown> = { content, message_type: opts.messageType ?? 'incoming', private: false };
     if (opts.sourceId) payload.source_id = opts.sourceId;
     if (opts.inReplyToExternalId) payload.content_attributes = { in_reply_to_external_id: opts.inReplyToExternalId };
-    const { data } = await this.json<{ id: number }>(`${this.base()}/conversations/${conversationId}/messages`, {
+    return this.request<{ id: number }>(`${this.base()}/conversations/${conversationId}/messages`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    return data;
+  }
+
+  /**
+   * The `source_id` of each of the newest messages of a conversation that has one. `enough` ends the search: it gets
+   * those found so far and the time of the oldest message read, in seconds. Null when Chatwoot fails to list them (500):
+   * the conversation can still take a message then.
+   */
+  async sourceIds(conversationId: number, enough: (ids: string[], since: number) => boolean = () => false): Promise<string[] | null> {
+    const ids: string[] = [];
+    let before = '';
+    try {
+      for (let page = 1; ; page++) {
+        const { payload = [] } = await this.request<{ payload?: Array<{ id: number; source_id?: string | null; created_at?: number }> }>(
+          `${this.base()}/conversations/${conversationId}/messages${before}`,
+        );
+        ids.push(...payload.flatMap(m => m.source_id ?? []));
+        if (payload.length < PAGE || page === MAX_PAGES || enough(ids, payload[0].created_at ?? 0)) return ids;
+        before = `?before=${payload[0].id}`;
+      }
+    } catch (err) {
+      if ((err as RequestError).status === 500) return null;
+      throw err;
+    }
+  }
+
+  /** Shows on an agent's message what became of it at WhatsApp. Chatwoot allows this for an API inbox only. */
+  async setMessageStatus(conversationId: number, messageId: string, status: 'sent' | 'failed', error?: string): Promise<void> {
+    await this.request(`${this.base()}/conversations/${conversationId}/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, ...(error ? { external_error: error } : {}) }),
+    });
   }
 
   async postMedia(
@@ -220,24 +278,11 @@ export class ChatwootClient {
       fields,
       [{ name: 'attachments[]', filename: file.filename, contentType: file.contentType, data: file.data }],
     );
-    let res: { ok: boolean; status: number; body: string };
-    try {
-      res = await this.fetch(`${this.base()}/conversations/${conversationId}/messages`, {
-        method: 'POST',
-        headers: this.headers({ 'Content-Type': `multipart/form-data; boundary=${boundary}` }),
-        body,
-      });
-    } catch (err) {
-      throw scrubFetchError(err);
-    }
-    if (!res.ok) {
-      // Mirror json(): attach err.status so the caller (inbound/sent recovery) can branch on the HTTP
-      // code (the 404 mapping-rebuild path needs this — the bare Error below would otherwise be invisible
-      // to the `err.status === 404` check and a media 404 would dead-letter instead of recover).
-      const e = new Error(`Chatwoot postMedia -> ${res.status}`) as Error & { status?: number };
-      e.status = res.status;
-      throw e;
-    }
-    return JSON.parse(res.body || '{}') as { id: number };
+    return this.request<{ id: number }>(`${this.base()}/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+      body,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    });
   }
 }

@@ -84,6 +84,43 @@ test('a 401 clears the cached token so the next append re-authenticates', async 
   assert.equal(calls.filter((c) => c.url.startsWith('https://oauth2.googleapis.com')).length, 2, 're-authenticated after 401');
 });
 
+test('an append may take 29 seconds, and one that got no answer is told apart from a refused one', async () => {
+  const appendWith = async (append: () => Promise<{ ok: boolean; status: number; body: string }>) => {
+    const timeouts: unknown[] = [];
+    const fn: NetFetch = async (url, init) => {
+      if (url.startsWith('https://oauth2.googleapis.com')) return { ok: true, status: 200, body: TOKEN_OK.body };
+      timeouts.push(init?.timeoutMs);
+      return append();
+    };
+    const error = await new SheetsClient(fn, testSa, 'SHEET1', 'Logs').appendRows([['a']]).then(() => null, (err: Error) => err);
+    assert.deepEqual(timeouts, [29_000]);
+    return error;
+  };
+  const failing = (text: string) => async () => { throw new Error(text); };
+  const answering = (status: number) => async () => ({ ok: false, status, body: 'x' });
+
+  // Google may have written these rows all the same.
+  for (const append of [
+    failing('The operation was aborted due to timeout'),
+    failing("capability 'net.fetch' timed out after 30000ms"),
+    answering(502),
+    answering(504),
+  ]) {
+    assert.equal((await appendWith(append))?.constructor.name, 'NoAnswerError');
+  }
+  for (const append of [
+    failing('fetch failed'),
+    failing('too many concurrent plugin net.fetch calls (max 16); retry shortly'),
+    answering(400),
+    answering(403),
+    answering(429),
+    answering(503),
+  ]) {
+    assert.equal((await appendWith(append))?.constructor.name, 'Error');
+  }
+  assert.equal(await appendWith(async () => ({ ok: true, status: 200, body: '{}' })), null);
+});
+
 test('a malformed token response throws instead of caching garbage', async () => {
   const { fn } = fakeFetch({ 'https://oauth2.googleapis.com/token': { body: '{"nope":true}' } });
   const client = new SheetsClient(fn, testSa, 'SHEET1', 'Logs');

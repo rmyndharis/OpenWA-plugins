@@ -1,7 +1,7 @@
 {
   "id": "chat-flow",
   "name": "Chat Flow",
-  "version": "1.1.29",
+  "version": "1.1.30",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Interactive, stateful auto-reply: a trigger word starts a greeting + numbered menu, replies traverse a configurable menu tree, and the menu position resets after 15 minutes of inactivity.",
@@ -20,7 +20,7 @@
   ],
   "status": "stable",
   "minOpenWAVersion": "0.7.0",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "provides": [
     "auto-reply"
   ],
@@ -45,7 +45,7 @@
       "trigger": {
         "type": "string",
         "title": "Trigger word",
-        "description": "The word that starts the flow (case-insensitive). Leave empty to start on any message."
+        "description": "The word that starts the flow (case-insensitive). Leave empty to start on any message with text."
       },
       "greeting": {
         "type": "textarea",
@@ -103,7 +103,7 @@
       "config": {
         "trigger": {
           "title": "Palabra clave",
-          "description": "La palabra que inicia el flujo (no distingue mayúsculas de minúsculas). Déjala vacía para iniciarlo con cualquier mensaje."
+          "description": "La palabra que inicia el flujo (no distingue mayúsculas de minúsculas). Déjala vacía para iniciarlo con cualquier mensaje que contenga texto."
         },
         "greeting": {
           "title": "Saludo + menú",
@@ -124,7 +124,7 @@
       "config": {
         "trigger": {
           "title": "Mot-clé déclencheur",
-          "description": "Le mot qui lance le flux (insensible à la casse). Laissez vide pour démarrer avec n'importe quel message."
+          "description": "Le mot qui lance le flux (insensible à la casse). Laissez vide pour démarrer avec n'importe quel message contenant du texte."
         },
         "greeting": {
           "title": "Message d'accueil + menu",
@@ -145,7 +145,7 @@
       "config": {
         "trigger": {
           "title": "Parola chiave",
-          "description": "La parola che avvia il flusso (senza distinzione tra maiuscole e minuscole). Lascia vuoto per avviarlo con qualsiasi messaggio."
+          "description": "La parola che avvia il flusso (senza distinzione tra maiuscole e minuscole). Lascia vuoto per avviarlo con qualsiasi messaggio che contenga testo."
         },
         "greeting": {
           "title": "Saluto + menu",
@@ -166,7 +166,7 @@
       "config": {
         "trigger": {
           "title": "الكلمة المفتاحية",
-          "description": "الكلمة التي تبدأ التدفق (دون تمييز بين الأحرف الكبيرة والصغيرة). اتركها فارغة لبدء التدفق مع أي رسالة."
+          "description": "الكلمة التي تبدأ التدفق (دون تمييز بين الأحرف الكبيرة والصغيرة). اتركها فارغة لبدء التدفق مع أي رسالة تحتوي على نص."
         },
         "greeting": {
           "title": "التحية + القائمة",
@@ -187,7 +187,7 @@
       "config": {
         "trigger": {
           "title": "מילת מפתח",
-          "description": "המילה שמתחילה את הזרימה (ללא הבחנה בין אותיות רישיות לקטנות). יש להשאיר ריק כדי להתחיל בכל הודעה."
+          "description": "המילה שמתחילה את הזרימה (ללא הבחנה בין אותיות רישיות לקטנות). יש להשאיר ריק כדי להתחיל בכל הודעה שיש בה טקסט."
         },
         "greeting": {
           "title": "ברכה + תפריט",
@@ -208,7 +208,7 @@
       "config": {
         "trigger": {
           "title": "ట్రిగ్గర్ పదం",
-          "description": "ఫ్లోను ప్రారంభించే పదం (పెద్ద, చిన్న అక్షరాల తేడా పరిగణించబడదు). ఏ సందేశంతోనైనా ప్రారంభించడానికి ఖాళీగా వదిలేయండి."
+          "description": "ఫ్లోను ప్రారంభించే పదం (పెద్ద, చిన్న అక్షరాల తేడా పరిగణించబడదు). టెక్స్ట్ ఉన్న ఏ సందేశంతోనైనా ప్రారంభించడానికి ఖాళీగా వదిలేయండి."
         },
         "greeting": {
           "title": "స్వాగతం + మెనూ",
@@ -229,7 +229,7 @@
       "config": {
         "trigger": {
           "title": "触发词",
-          "description": "启动流程的词（不区分大小写）。留空则任何消息都会启动流程。"
+          "description": "启动流程的词（不区分大小写）。留空则任何含文字的消息都会启动流程。"
         },
         "greeting": {
           "title": "问候语 + 菜单",
@@ -250,7 +250,7 @@
       "config": {
         "trigger": {
           "title": "觸發詞",
-          "description": "啟動流程的詞語（不區分大小寫）。留空則任何訊息都會啟動流程。"
+          "description": "啟動流程的詞語（不區分大小寫）。留空則任何含文字的訊息都會啟動流程。"
         },
         "greeting": {
           "title": "問候語 + 選單",
@@ -271,7 +271,7 @@
       "config": {
         "trigger": {
           "title": "ट्रिगर शब्द",
-          "description": "वह शब्द जिससे फ़्लो शुरू होता है (बड़े-छोटे अक्षरों का भेद नहीं किया जाता)। किसी भी संदेश पर शुरू करने के लिए खाली छोड़ें।"
+          "description": "वह शब्द जिससे फ़्लो शुरू होता है (बड़े-छोटे अक्षरों का भेद नहीं किया जाता)। टेक्स्ट वाले किसी भी संदेश पर शुरू करने के लिए खाली छोड़ें।"
         },
         "greeting": {
           "title": "ग्रीटिंग + मेनू",
@@ -292,7 +292,7 @@
       "config": {
         "trigger": {
           "title": "Auslösewort",
-          "description": "Das Wort, das den Flow startet (Groß-/Kleinschreibung wird nicht beachtet). Lassen Sie das Feld leer, um bei jeder Nachricht zu starten."
+          "description": "Das Wort, das den Flow startet (Groß-/Kleinschreibung wird nicht beachtet). Lassen Sie das Feld leer, um bei jeder Nachricht mit Text zu starten."
         },
         "greeting": {
           "title": "Begrüßung und Menü",
@@ -313,7 +313,7 @@
       "config": {
         "trigger": {
           "title": "Tetikleyici sözcük",
-          "description": "Akışı başlatan sözcük (büyük/küçük harf duyarsız). Her mesajda başlatmak için boş bırakın."
+          "description": "Akışı başlatan sözcük (büyük/küçük harf duyarsız). Metin içeren her mesajda başlatmak için boş bırakın."
         },
         "greeting": {
           "title": "Karşılama ve menü",
@@ -334,7 +334,7 @@
       "config": {
         "trigger": {
           "title": "Palavra de ativação",
-          "description": "A palavra que inicia o fluxo (não diferencia maiúsculas de minúsculas). Deixe em branco para iniciar com qualquer mensagem."
+          "description": "A palavra que inicia o fluxo (não diferencia maiúsculas de minúsculas). Deixe em branco para iniciar com qualquer mensagem que contenha texto."
         },
         "greeting": {
           "title": "Saudação e menu",
@@ -355,7 +355,7 @@
       "config": {
         "trigger": {
           "title": "시작 단어",
-          "description": "플로우를 시작하는 단어입니다(대소문자 구분 없음). 비워 두면 모든 메시지에서 시작됩니다."
+          "description": "플로우를 시작하는 단어입니다(대소문자 구분 없음). 비워 두면 텍스트가 있는 모든 메시지에서 시작됩니다."
         },
         "greeting": {
           "title": "인사말 및 메뉴",
@@ -376,7 +376,7 @@
       "config": {
         "trigger": {
           "title": "Kata pemicu",
-          "description": "Kata yang memulai alur (tidak membedakan huruf besar/kecil). Kosongkan untuk memulai pada pesan apa pun."
+          "description": "Kata yang memulai alur (tidak membedakan huruf besar/kecil). Kosongkan untuk memulai pada pesan apa pun yang berisi teks."
         },
         "greeting": {
           "title": "Sapaan dan menu",

@@ -126,6 +126,14 @@ test('renderPath keeps benign dotted values (version numbers, no "..")', () => {
   assert.equal(renderPath('/v/{{args.0}}', { args: ['1.0.3'] }), '/v/1.0.3');
 });
 
+test('renderPath takes dots inside plain text and still refuses every spelling of a step up', () => {
+  assert.equal(renderPath('/products/{{args.0}}', { args: ['shoes...'] }), '/products/shoes...');
+  assert.equal(renderPath('/products/{{args.0}}', { args: ['1..5'] }), '/products/1..5');
+  for (const s of ['..', '...', '.. ', '..\0', 'a/../b', 'a\\..\\b', '..;x', '..%2f..', 'a%2f..%2fadmin', '%2e%2e/..']) {
+    assert.throws(() => renderPath('/products/{{args.0}}', { args: [s] }), /traversal/i, JSON.stringify(s));
+  }
+});
+
 // ---- renderHeader: CR/LF/NUL injection block ----
 
 test('renderHeader rejects a rendered value containing CR/LF (header injection blocked)', () => {
@@ -135,4 +143,14 @@ test('renderHeader rejects a rendered value containing CR/LF (header injection b
 
 test('renderHeader accepts a clean value', () => {
   assert.equal(renderHeader('X-Trace: {{message.id}}', { args: [], message: { id: 'm1' } }), 'X-Trace: m1');
+});
+
+test('renderHeader sends any name as its UTF-8 bytes, and refuses what fetch does not send', () => {
+  for (const name of ['Budi', 'Jos\u00e9', 'Ay\u015fe', '\u0645\u062d\u0645\u062f', 'Budi \u{1f600}']) {
+    const value = renderHeader('{{sender.name}}', { args: [], sender: { name } });
+    new Headers({ 'X-Customer-Name': value }); // throws on a character above 255
+    assert.equal(Buffer.from(value, 'latin1').toString('utf8'), name);
+  }
+  assert.throws(() => renderHeader('{{args.0}}', { args: ['a\u0001b'] }), /control character/);
+  assert.equal(renderHeader('{{args.0}}', { args: ['a\tb'] }), 'a\tb');
 });

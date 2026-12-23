@@ -1,7 +1,7 @@
 {
   "id": "rocketchat-adapter",
   "name": "Rocket.Chat Adapter",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Development preview: relay direct WhatsApp text messages to Rocket.Chat Omnichannel and agent text replies back to WhatsApp.",
@@ -17,7 +17,7 @@
   ],
   "status": "development",
   "minOpenWAVersion": "0.30.0",
-  "testedOpenWAVersion": "0.41.2",
+  "testedOpenWAVersion": "0.41.5",
   "sdkVersion": "1",
   "permissions": [
     "net:fetch",
@@ -37,7 +37,8 @@
     "*"
   ],
   "hooks": [
-    "message:received"
+    "message:received",
+    "session:ready"
   ],
   "ingress": [
     {
@@ -54,11 +55,6 @@
         "jsonPointer": "/_id"
       },
       "response": {
-        "preflight": [
-          {
-            "type": "session-alive"
-          }
-        ],
         "ack": {
           "status": 200,
           "body": "ok",
@@ -82,7 +78,7 @@
         "type": "string",
         "title": "WhatsApp session ID",
         "required": true,
-        "description": "Exact OpenWA session UUID. Bind the ingress instance to this same session."
+        "description": "Exact OpenWA session UUID. Bind the ingress instance to this same session. Use a Rocket.Chat workspace for one WhatsApp session only: it sends all agent replies to a single webhook."
       },
       "department": {
         "type": "string",
@@ -118,7 +114,7 @@
         },
         "sessionId": {
           "title": "ID de sesión de WhatsApp",
-          "description": "UUID exacto de la sesión de OpenWA. Vincula la instancia de ingress a esta misma sesión."
+          "description": "UUID exacto de la sesión de OpenWA. Vincula la instancia de ingress a esta misma sesión. Usa cada espacio de trabajo de Rocket.Chat para una sola sesión de WhatsApp: envía todas las respuestas de los agentes a un único webhook."
         },
         "department": {
           "title": "Departamento Omnichannel",
@@ -144,7 +140,7 @@
         },
         "sessionId": {
           "title": "WhatsApp 会话 ID",
-          "description": "OpenWA 会话的确切 UUID。请将入站（ingress）实例绑定到同一个会话。"
+          "description": "OpenWA 会话的确切 UUID。请将入站（ingress）实例绑定到同一个会话。一个 Rocket.Chat 工作区只能用于一个 WhatsApp 会话：它会把所有客服回复发送到同一个 webhook。"
         },
         "department": {
           "title": "全渠道部门",
@@ -170,7 +166,7 @@
         },
         "sessionId": {
           "title": "WhatsApp-Sitzungs-ID",
-          "description": "Exakte UUID der OpenWA-Sitzung. Binden Sie die Ingress-Instanz an genau diese Sitzung."
+          "description": "Exakte UUID der OpenWA-Sitzung. Binden Sie die Ingress-Instanz an genau diese Sitzung. Verwenden Sie einen Rocket.Chat-Workspace nur für eine einzige WhatsApp-Sitzung: Er sendet alle Antworten der Agenten an einen einzigen Webhook."
         },
         "department": {
           "title": "Omnichannel-Abteilung",
@@ -196,7 +192,7 @@
         },
         "sessionId": {
           "title": "מזהה הפעלת WhatsApp",
-          "description": "ה-UUID המדויק של הפעלת OpenWA. יש לקשור את מופע ה-ingress לאותה הפעלה עצמה."
+          "description": "ה-UUID המדויק של הפעלת OpenWA. יש לקשור את מופע ה-ingress לאותה הפעלה עצמה. יש להשתמש בסביבת עבודה של Rocket.Chat עבור הפעלת WhatsApp אחת בלבד: היא שולחת את כל תשובות הנציגים ל-webhook יחיד."
         },
         "department": {
           "title": "מחלקת Omnichannel",
@@ -222,7 +218,7 @@
         },
         "sessionId": {
           "title": "WhatsApp oturum kimliği",
-          "description": "OpenWA oturumunun birebir UUID değeri. Ingress örneğini de aynı oturuma bağlayın."
+          "description": "OpenWA oturumunun birebir UUID değeri. Ingress örneğini de aynı oturuma bağlayın. Bir Rocket.Chat çalışma alanını yalnızca tek bir WhatsApp oturumu için kullanın: tüm temsilci yanıtlarını tek bir webhook'a gönderir."
         },
         "department": {
           "title": "Omnichannel departmanı",
@@ -248,7 +244,7 @@
         },
         "sessionId": {
           "title": "WhatsApp 工作階段 ID",
-          "description": "OpenWA 工作階段的確切 UUID。請將入站（ingress）實例綁定到同一個工作階段。"
+          "description": "OpenWA 工作階段的確切 UUID。請將入站（ingress）實例綁定到同一個工作階段。一個 Rocket.Chat 工作區只可用於一個 WhatsApp 工作階段：它會將所有客服回覆傳送到同一個 webhook。"
         },
         "department": {
           "title": "全渠道部門",
@@ -274,7 +270,7 @@
         },
         "sessionId": {
           "title": "معرف جلسة WhatsApp",
-          "description": "معرّف UUID الدقيق لجلسة OpenWA. اربط نسخة ingress بهذه الجلسة نفسها."
+          "description": "معرّف UUID الدقيق لجلسة OpenWA. اربط نسخة ingress بهذه الجلسة نفسها. استخدم مساحة عمل Rocket.Chat لجلسة WhatsApp واحدة فقط: فهي ترسل جميع ردود الوكلاء إلى webhook واحد."
         },
         "department": {
           "title": "قسم القنوات المتعددة",
@@ -300,7 +296,7 @@
         },
         "sessionId": {
           "title": "WhatsApp సెషన్ ID",
-          "description": "ఖచ్చితమైన OpenWA సెషన్ UUID. ఇన్‌గ్రెస్ ఇన్‌స్టాన్స్‌ను ఇదే సెషన్‌కు బైండ్ చేయండి."
+          "description": "ఖచ్చితమైన OpenWA సెషన్ UUID. ఇన్‌గ్రెస్ ఇన్‌స్టాన్స్‌ను ఇదే సెషన్‌కు బైండ్ చేయండి. ఒక Rocket.Chat వర్క్‌స్పేస్‌ను ఒకే WhatsApp సెషన్‌కు మాత్రమే ఉపయోగించండి: అది ఏజెంట్ల ప్రత్యుత్తరాలన్నింటినీ ఒకే webhook కు పంపుతుంది."
         },
         "department": {
           "title": "Omnichannel విభాగం",
@@ -326,7 +322,7 @@
         },
         "sessionId": {
           "title": "Identifiant de session WhatsApp",
-          "description": "UUID exact de la session OpenWA. Liez l’instance ingress à cette même session."
+          "description": "UUID exact de la session OpenWA. Liez l’instance ingress à cette même session. Utilisez un espace de travail Rocket.Chat pour une seule session WhatsApp : il envoie toutes les réponses des agents à un seul webhook."
         },
         "department": {
           "title": "Département Omnichannel",
@@ -352,7 +348,7 @@
         },
         "sessionId": {
           "title": "ID sessione WhatsApp",
-          "description": "UUID esatto della sessione OpenWA. Associa l'istanza ingress a questa stessa sessione."
+          "description": "UUID esatto della sessione OpenWA. Associa l'istanza ingress a questa stessa sessione. Usa uno spazio di lavoro Rocket.Chat per una sola sessione WhatsApp: invia tutte le risposte degli agenti a un unico webhook."
         },
         "department": {
           "title": "Reparto Omnichannel",
@@ -378,7 +374,7 @@
         },
         "sessionId": {
           "title": "ID da sessão do WhatsApp",
-          "description": "UUID exato da sessão do OpenWA. Vincule a instância de ingress a esta mesma sessão."
+          "description": "UUID exato da sessão do OpenWA. Vincule a instância de ingress a esta mesma sessão. Use um workspace do Rocket.Chat para uma única sessão do WhatsApp: ele envia todas as respostas dos agentes a um único webhook."
         },
         "department": {
           "title": "Departamento Omnichannel",
@@ -404,7 +400,7 @@
         },
         "sessionId": {
           "title": "WhatsApp 세션 ID",
-          "description": "정확한 OpenWA 세션 UUID입니다. 인그레스 인스턴스를 이와 동일한 세션에 바인딩하십시오."
+          "description": "정확한 OpenWA 세션 UUID입니다. 인그레스 인스턴스를 이와 동일한 세션에 바인딩하십시오. Rocket.Chat 워크스페이스 하나는 WhatsApp 세션 하나에만 사용하십시오. 워크스페이스는 모든 상담원 답장을 하나의 웹훅으로 보냅니다."
         },
         "department": {
           "title": "옴니채널 부서",
@@ -430,7 +426,7 @@
         },
         "sessionId": {
           "title": "WhatsApp सत्र ID",
-          "description": "सटीक OpenWA सत्र UUID। इनग्रेस इंस्टेंस को इसी सत्र से बाइंड करें।"
+          "description": "सटीक OpenWA सत्र UUID। इनग्रेस इंस्टेंस को इसी सत्र से बाइंड करें। एक Rocket.Chat वर्कस्पेस को केवल एक WhatsApp सत्र के लिए इस्तेमाल करें: वह एजेंटों के सभी जवाब एक ही webhook पर भेजता है।"
         },
         "department": {
           "title": "Omnichannel विभाग",
@@ -456,7 +452,7 @@
         },
         "sessionId": {
           "title": "ID sesi WhatsApp",
-          "description": "UUID sesi OpenWA yang tepat. Tautkan instans ingress ke sesi yang sama ini."
+          "description": "UUID sesi OpenWA yang tepat. Tautkan instans ingress ke sesi yang sama ini. Gunakan satu workspace Rocket.Chat hanya untuk satu sesi WhatsApp: workspace mengirim semua balasan agen ke satu webhook."
         },
         "department": {
           "title": "Departemen Omnichannel",

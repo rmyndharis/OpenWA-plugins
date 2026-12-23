@@ -1,7 +1,7 @@
 import type { IncomingMessage } from '../types/openwa';
 import { digest } from './config.ts';
+import { EMOJI_NAMES } from './emoji-names.ts';
 
-export const MAX_TEXT = 4096;
 export const MAX_WEBHOOK_MESSAGES = 20;
 
 // An engine that cannot read a message id reports the empty sentinel. The relay keys its queue, its
@@ -24,8 +24,7 @@ export function inboundText(message: IncomingMessage): boolean {
     message.id.length > 0 &&
     message.id.length <= 300 &&
     typeof message.body === 'string' &&
-    message.body.trim() &&
-    message.body.length <= MAX_TEXT,
+    message.body.trim(),
   );
 }
 
@@ -40,6 +39,46 @@ export interface AgentEvent {
 }
 
 export class MalformedWebhookError extends Error {}
+
+const TONES = ['light', 'medium_light', 'medium', 'medium_dark', 'dark'];
+const TONED = /^(.+?)_(?:tone([1-5])|(light|medium_light|medium|medium_dark|dark)_skin_tone)$/;
+let emojis: Map<string, string> | undefined;
+
+function emoji(name: string): string | undefined {
+  emojis ??= new Map(
+    EMOJI_NAMES.trim().split('\n').flatMap((line) => {
+      const [char, ...names] = line.split(' ');
+      return names.map((each): [string, string] => [each, char]);
+    }),
+  );
+  const [, base = '', number, word] = TONED.exec(name) ?? [];
+  const known = emojis.get(name);
+  const plain = emojis.get(base);
+  if (known || !plain || !/^\p{Emoji_Modifier_Base}/u.test(plain)) return known;
+  // The tone follows the person or hand, in place of the sign that asks for a coloured picture, and the second person
+  // of a couple.
+  const [first, ...rest] = plain;
+  const tone = String.fromCodePoint(0x1f3fa + (number ? Number(number) : TONES.indexOf(word) + 1));
+  return first + tone + rest.join('').replace(/^\ufe0f/, '').replace(/\u200d[\u{1f468}\u{1f469}\u{1f9d1}]$/u, `$&${tone}`);
+}
+
+// What Rocket.Chat writes in a way WhatsApp does not know: links with a title and the names of emoji. Code and plain
+// addresses are matched to be left alone, and `10:100:20` names no emoji. An address does not run on into the next
+// link, or a long text of unfinished links would be searched to its end from every one of them.
+const MARKS =
+  /```[\s\S]*?```|`[^`\n]+`|!?\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(((?:[^\s)\]]|\](?!\())+)\)|https?:\/\/\S+|(?<![\p{L}\p{N}]):([\w+-]+):(?![\p{L}\p{N}])/gu;
+
+/** Bold, italic, struck out and code have the same marks on both sides. */
+function whatsappText(text: string): string {
+  return text.replace(MARKS, (mark: string, label?: string, address?: string, name?: string) => {
+    if (!address) return (name && emoji(name)) || mark;
+    const title = whatsappText(label ?? '').trim();
+    return !title || title === address ? address : `${title} (${address})`;
+  });
+}
+
+// The messages a reply quotes stand in front of it as links into the workspace, without a title.
+const QUOTES = /^(?:\[ \]\((?=[^\s)]*[?&]msg=)[^\s)]*\)\s*)+/;
 
 export function parseAgentEvent(body: string): AgentEvent | null {
   let value: Record<string, unknown>;
@@ -86,11 +125,12 @@ export function parseAgentEvent(body: string): AgentEvent | null {
       !message._id ||
       message._id.length > 300 ||
       typeof message.msg !== 'string' ||
-      !message.msg.trim() ||
-      message.msg.length > MAX_TEXT
+      // The buttons of a message without a text, which Rocket.Chat writes out in its place.
+      message.msg === JSON.stringify(message.blocks ?? [])
     )
       continue;
-    messages.push({ id: message._id, text: message.msg });
+    const text = whatsappText(message.msg.replace(QUOTES, ''));
+    if (text.trim()) messages.push({ id: message._id, text });
   }
   return { roomId: value._id, visitorToken: visitor.token, messages };
 }

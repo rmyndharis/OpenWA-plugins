@@ -164,12 +164,12 @@ test('a recreated conversation imports history already delivered to its deleted 
   h.ctx.engine.getChatHistory = async () => [message('earlier'), message('current')];
   const fetch = h.ctx.net.fetch;
   h.ctx.net.fetch = async (url, init) => url.endsWith('/conversations/55/messages')
-    ? { ok: false, status: 404, statusText: 'Not Found', headers: {}, body: 'missing' }
+    ? { ok: false, status: 404, statusText: 'Not Found', headers: {}, body: '{"error":"Resource could not be found"}' }
     : fetch(url, init);
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(h.ctx);
   await h.emit('current');
-  const posts = h.requests.filter(r => r.url.endsWith('/conversations/56/messages'));
+  const posts = h.requests.filter(r => r.method === 'POST' && r.url.endsWith('/conversations/56/messages'));
   assert.deepEqual(posts.map(r => JSON.parse(r.body!).content), ['earlier', 'current']);
   assert.equal((await view.getByChat('sess', '621@c.us'))?.backfillDone, true);
   await adapter.onDisable();
@@ -199,7 +199,7 @@ test('ingress cannot use reverse mappings belonging to a previous destination', 
   await adapter.onEnable(h.ctx);
   h.ctx.config = { ...initial, accountId: 4 };
   const body = JSON.stringify({ event: 'message_created', id: 9, account: { id: 4 }, inbox: { id: 7 }, conversation: { id: 55 }, message_type: 'outgoing', private: false, content: 'private' });
-  await h.webhook({ sessionId: 'sess', rawBody: body, body, verified: true } as WebhookRequest);
+  await assert.rejects(h.webhook({ sessionId: 'sess', rawBody: body, body, verified: true } as WebhookRequest), /neither a WhatsApp id nor a phone number/);
   assert.deepEqual(h.sends, []);
   await adapter.onDisable();
 });
@@ -221,23 +221,32 @@ test('history import does not repost an agent reply already present in the same 
 });
 
 
-test('legacy ingress stays retryable until a current-destination inbound establishes its mapping', async () => {
+test('a reply in a conversation linked before its destination was stored reaches the contact it names, in the same thread', async () => {
   const h = setup();
   await h.store.link('sess', '621@c.us', 'sess', { conversationId: 55, contactId: 17, sourceId: 'old' });
-  const fetch = h.ctx.net.fetch;
-  h.ctx.net.fetch = async (url, init) => {
-    if (url.includes('/contacts/search')) return { ok: true, status: 200, statusText: 'OK', headers: {}, body: JSON.stringify({ payload: [{ id: 17, identifier: '621@c.us', contact_inboxes: [{ inbox: { id: 7 }, source_id: 'old' }] }] }) };
-    if (url.endsWith('/contacts/17/conversations')) return { ok: true, status: 200, statusText: 'OK', headers: {}, body: JSON.stringify({ payload: [{ id: 55, inbox_id: 7, status: 'open' }] }) };
-    return fetch(url, init);
-  };
   const adapter = new ChatwootAdapter();
   await adapter.onEnable(h.ctx);
-  const body = JSON.stringify({ event: 'message_created', id: 9, account: { id: 3 }, inbox: { id: 7 }, conversation: { id: 55 }, message_type: 'outgoing', private: false, content: 'agent reply' });
-  const request = { sessionId: 'sess', rawBody: body, body, verified: true } as WebhookRequest;
-  await assert.rejects(h.webhook(request), /mapping.*current destination/i);
-  assert.deepEqual(h.sends, []);
+  const body = JSON.stringify({
+    event: 'message_created', id: 9, account: { id: 3 }, inbox: { id: 7 }, message_type: 'outgoing', private: false, content: 'agent reply',
+    conversation: { id: 55, meta: { sender: { id: 17, identifier: '621@c.us', phone_number: '+621' } } },
+  });
+  await h.webhook({ sessionId: 'sess', rawBody: body, body, verified: true } as WebhookRequest);
+  assert.deepEqual(h.sends, [{ sessionId: 'sess', chatId: '621@c.us', type: 'text', text: 'agent reply' }]);
   await h.emit('current');
-  await h.webhook(request);
-  assert.equal(h.sends.length, 1);
+  assert.ok(h.requests.some(r => r.method === 'POST' && r.url.endsWith('/conversations/55/messages')));
+  assert.ok(!h.requests.some(r => r.method === 'POST' && r.url.endsWith('/conversations')));
+  await adapter.onDisable();
+});
+
+test('an assignment in a conversation linked before its destination was stored is delivered again until a message links it', async () => {
+  const h = setup();
+  await h.store.link('sess', '621@c.us', 'sess', { conversationId: 55, contactId: 17, sourceId: 'old' });
+  const adapter = new ChatwootAdapter();
+  await adapter.onEnable(h.ctx);
+  const body = JSON.stringify({
+    event: 'conversation_updated', account: { id: 3 }, id: 55, inbox_id: 7, meta: { assignee: { id: 9, type: 'user' } },
+    changed_attributes: [{ assignee_id: { previous_value: null, current_value: 9 } }],
+  });
+  await assert.rejects(h.webhook({ sessionId: 'sess', rawBody: body, body, verified: true } as WebhookRequest), /mapping.*current destination/i);
   await adapter.onDisable();
 });

@@ -157,16 +157,44 @@ test('the OTP is addressed to the phone-derived JID, with no engine round-trip',
 // Signature verification and the session-liveness check are host-side; these cover the payload-level
 // permanent failures the handler itself rejects (by returning, so the host does not retry/DLQ them).
 
-test('does not send when phone is missing', async () => {
-  const { sent, deps } = makeDeps({ fallbackSessionId: 's' });
-  await handleSendSms(deps, makeReq({ user: {}, sms: { otp: '123456' } }));
-  assert.equal(sent.length, 0);
+test('a delivery without a phone or a code sends nothing and is reported for healthCheck', async () => {
+  for (const [body, reason] of [
+    [{ user: {}, sms: { otp: '123456' } }, 'Supabase sent no phone number'],
+    [{ user: { phone: '+15551234567' }, sms: {} }, 'Supabase sent no code'],
+  ] as const) {
+    const { sent, deps } = makeDeps({ fallbackSessionId: 's' });
+    const reported: (string | null)[] = [];
+    await handleSendSms({ ...deps, onSendResult: e => void reported.push(e) }, makeReq(body));
+    assert.equal(sent.length, 0);
+    assert.deepEqual(reported, [reason]);
+  }
 });
 
-test('does not send when otp is missing', async () => {
-  const { sent, deps } = makeDeps({ fallbackSessionId: 's' });
-  await handleSendSms(deps, makeReq({ user: { phone: '+15551234567' }, sms: {} }));
-  assert.equal(sent.length, 0);
+test('the code goes to the number Supabase means, which is not always the number on file', async () => {
+  const OLD = '15550000001';
+  const NEW = '15550000002';
+  const recipient = async (body: { user: object; sms: object }) => {
+    const { sent, deps } = makeDeps({ fallbackSessionId: 's' });
+    await handleSendSms(deps, makeReq({ ...body, sms: { otp: '123456', ...body.sms } }));
+    return sent.map(s => s.chatId);
+  };
+
+  // Supabase Auth v2.180.0 and later name the recipient in sms.phone.
+  assert.deepEqual(await recipient({ user: { phone: OLD, new_phone: NEW }, sms: { phone: NEW } }), [`${NEW}@c.us`], 'phone change');
+  assert.deepEqual(await recipient({ user: { phone: OLD }, sms: { phone: NEW, sms_type: 'mfa' } }), [`${NEW}@c.us`], 'MFA on a second number');
+  assert.deepEqual(
+    await recipient({ user: { phone: OLD, new_phone: NEW }, sms: { phone: OLD } }),
+    [`${OLD}@c.us`],
+    'sign-in after an abandoned phone change',
+  );
+  // Older versions name only the user.
+  assert.deepEqual(await recipient({ user: { phone: '', new_phone: NEW }, sms: {} }), [`${NEW}@c.us`], 'first phone of an e-mail user');
+  assert.deepEqual(await recipient({ user: { phone: OLD, new_phone: NEW }, sms: {} }), [`${OLD}@c.us`], 'new_phone never wins over phone');
+  assert.deepEqual(
+    await recipient({ user: { phone: '', new_phone: NEW }, sms: { sms_type: 'mfa' } }),
+    [],
+    'an MFA code is never sent to a number that is not confirmed',
+  );
 });
 
 test('does not send on a malformed JSON body', async () => {
@@ -190,38 +218,89 @@ test('a send that fails immediately fails the delivery, so the host retries it',
   // session has no live engine, and at the concurrent-capability limit. Throwing hands the delivery
   // back to the host, which retries it with backoff and dead-letters it for redrive.
   const { logs, deps } = makeDeps({ fallbackSessionId: 's' });
-  const messages = { sendText: async () => { throw new Error('session down'); } };
+  const down = 'Session is not connected. The WhatsApp client is not ready.';
+  const messages = { sendText: async () => { throw new Error(down); } };
   const reported: (string | null)[] = [];
   await assert.rejects(
     handleSendSms(
       { ...deps, messages, onSendResult: e => void reported.push(e) },
       makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }),
     ),
-    /WhatsApp send failed: session down/,
+    { message: `supabase-otp-hook: WhatsApp send failed: ${down}` },
   );
-  assert.ok(logs.some(l => l.message.includes('sendText failed') && /session down/.test(String(l.meta?.error))));
-  assert.deepEqual(reported, ['session down'], 'the outcome is reported for healthCheck');
+  assert.ok(logs.some(l => l.message.includes('sendText failed') && l.meta?.error === down));
+  assert.deepEqual(reported, [down], 'the outcome is reported for healthCheck');
+});
+
+test('a send that fails once the typing pause is over still fails the delivery', async (t) => {
+  // The host shows typing for about 2 to 2.6 s before the default template goes out, so what WhatsApp makes of
+  // the message comes after that. No failFastMs here: the window under test is the real one.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { deps } = makeDeps({ fallbackSessionId: 's' });
+  const closed = 'The WhatsApp connection closed before the message was sent';
+  const messages = {
+    sendText: () => new Promise<never>((_resolve, reject) => { setTimeout(() => reject(new Error(closed)), 2_600); }),
+  };
+  const reported: (string | null)[] = [];
+  const delivery = handleSendSms(
+    { ...deps, messages, onSendResult: e => void reported.push(e) },
+    makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }),
+  );
+  t.mock.timers.tick(2_600);
+  await assert.rejects(delivery, { message: `supabase-otp-hook: WhatsApp send failed: ${closed}` });
+  assert.deepEqual(reported, [closed]);
+});
+
+test('the number is cut to its last four digits in the log, the health text and the error the host stores', async () => {
+  const { logs, deps } = makeDeps({ fallbackSessionId: 's' });
+  const messages = {
+    sendText: async () => { throw new Error('WhatsApp reports recipient 15551234567@s.whatsapp.net is not registered'); },
+  };
+  const reported: (string | null)[] = [];
+  let thrown = '';
+  await handleSendSms(
+    { ...deps, messages, onSendResult: e => void reported.push(e) },
+    makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }),
+  ).catch((e: Error) => { thrown = e.message; });
+  assert.match(thrown, /recipient \*\*\*4567@s\.whatsapp\.net is not registered/);
+  assert.match(String(reported[0]), /recipient \*\*\*4567@/);
+  assert.ok(!JSON.stringify([logs, reported, thrown]).includes('15551234567'));
 });
 
 test('a send that is merely slow is left running and does not fail the delivery', async () => {
   // The opposite failure mode, and the reason the send is not simply awaited: the worker dispatch is
   // bounded to 5 s, and an overrun reaches the host as a failed delivery, which retries the job and
   // sends the contact a DUPLICATE OTP.
-  const { deps } = makeDeps({ fallbackSessionId: 's' });
-  let settle: (() => void) | undefined;
-  const messages = { sendText: () => new Promise<never>((_res, _rej) => { settle = () => _rej(new Error('late failure')); }) as never };
-  const reported: (string | null)[] = [];
-  // failFastMs shortened so the test does not wait the real window.
-  await handleSendSms(
-    { ...deps, messages, failFastMs: 5, onSendResult: e => void reported.push(e) },
-    makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }),
-  );
-  assert.deepEqual(reported, [], 'nothing is known yet when the handler returns');
+  const lateEnd = async (text: string) => {
+    const { logs, deps } = makeDeps({ fallbackSessionId: 's' });
+    let settle: (() => void) | undefined;
+    const messages = { sendText: () => new Promise<never>((_res, _rej) => { settle = () => _rej(new Error(text)); }) as never };
+    const reported: (string | null)[] = [];
+    // failFastMs shortened so the test does not wait the real window.
+    await handleSendSms(
+      { ...deps, messages, failFastMs: 5, onSendResult: e => void reported.push(e) },
+      makeReq({ user: { phone: '+15551234567' }, sms: { otp: '123456' } }),
+    );
+    assert.deepEqual(reported, [], 'nothing is known yet when the handler returns');
+    settle?.();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return { reported, logged: logs.map(l => l.message) };
+  };
 
   // The send outliving the handler still reports, which is what healthCheck surfaces.
-  settle?.();
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(reported, ['late failure']);
+  for (const lost of [
+    'The WhatsApp connection closed before the message was sent',
+    'The WhatsApp connection was replaced or stopped while the message was being sent, and it may or may not have been sent.',
+    'Evaluation failed: TypeError: Cannot read properties of undefined',
+  ]) assert.deepEqual((await lateEnd(lost)).reported, [lost]);
+
+  // The host ends the call when the delivery's budget is spent, while the message goes on to WhatsApp and
+  // usually arrives: no lost code to report.
+  for (const text of ['webhook dispatch timed out after 5000ms', "capability 'messages.sendText' timed out after 120000ms"]) {
+    const budget = await lateEnd(text);
+    assert.deepEqual(budget.reported, []);
+    assert.deepEqual(budget.logged, ['supabase-otp-hook: no result for a slow send; the code may have arrived']);
+  }
 });
 
 // ── debug logging ────────────────────────────────────────────────────────────

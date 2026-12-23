@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type {
   IncomingMessage,
@@ -12,7 +12,21 @@ import type { TypebotConfig } from './typebot-types.ts';
 import { KeyedAsyncLock } from './chat-lock.ts';
 import { SessionStore } from './session-store.ts';
 import { TypebotClient } from './typebot-client.ts';
-import { handleTurn } from './turn.ts';
+import * as turn from './turn.ts';
+
+// How long the connector waits for more files is no matter here, so that time passes at once.
+mock.timers.enable({ apis: ['setTimeout'] });
+const handleTurn: typeof turn.handleTurn = async (...args) => {
+  let done = false;
+  const over = () => { done = true; };
+  const running = turn.handleTurn(...args);
+  running.then(over, over);
+  while (!done) {
+    await new Promise(resolve => setImmediate(resolve));
+    mock.timers.tick(3000);
+  }
+  return running;
+};
 
 // The REAL client is wired into the REAL turn handler; only the network and the WhatsApp send are faked.
 // typebot-client.test.ts covers uploadFile in isolation and turn.test.ts covers the failure branch — the
@@ -83,7 +97,7 @@ async function runFileTurn(responses: PluginNetResponse[], caption = '') {
       cfg,
       client: new TypebotClient(fetchFn, cfg),
       store,
-      lock: new KeyedAsyncLock(),
+      lock: new KeyedAsyncLock(), canonicalId: async (_, id) => id,
       conversations,
       now: () => 1000,
       log: () => {},
@@ -114,7 +128,7 @@ test('file input, proxy branch: PUT raw bytes, then continueChat carries the ret
   assert.notEqual(gu.fileSize, PNG.toString('base64').length);
   assert.equal(gu.sessionId, 'S1');
   assert.equal(gu.blockId, 'blk');
-  assert.equal(gu.fileName, 'p.png');
+  assert.match(gu.fileName, /^[0-9a-f]{8}-p\.png$/);
   assert.equal(gu.fileType, 'image/png');
 
   // The bytes reach the presigned URL intact.
@@ -221,7 +235,7 @@ test(`text input attachment preserves caption ${JSON.stringify(caption)}`, async
       cfg,
       client: new TypebotClient(fetchFn, cfg),
       store,
-      lock: new KeyedAsyncLock(),
+      lock: new KeyedAsyncLock(), canonicalId: async (_, id) => id,
       conversations,
       now: () => 1000,
       log: () => {},
@@ -243,7 +257,9 @@ for (const scenario of [
   { name: 'audio-only audio file', type: 'audio', attachments: false, audioClip: true, expected: { type: 'audio', url: 'https://cdn/voice.ogg' } },
   { name: 'attachments-only voice note', type: 'voice', attachments: true, audioClip: false, expected: { type: 'text', text: '', attachedFileUrls: ['https://cdn/voice.ogg'] } },
   { name: 'voice note with both permissions', type: 'voice', attachments: true, audioClip: true, expected: { type: 'audio', url: 'https://cdn/voice.ogg' } },
-  { name: 'image with both permissions', type: 'image', attachments: true, audioClip: true, expected: { type: 'text', text: 'Please check order 123', attachedFileUrls: ['https://cdn/voice.ogg'] } },
+  { name: 'image with both permissions', type: 'image', body: 'Please check order 123', attachments: true, audioClip: true, expected: { type: 'text', text: 'Please check order 123', attachedFileUrls: ['https://cdn/voice.ogg'] } },
+  // whatsapp-web.js gives a document without a caption its file name as the body.
+  { name: 'document without a caption', type: 'document', body: 'upload', attachments: true, audioClip: false, expected: { type: 'text', text: '', attachedFileUrls: ['https://cdn/voice.ogg'] } },
 ]) {
   test(`text input maps ${scenario.name} to its Typebot message`, async () => {
     const { fetchFn, calls } = recorder([
@@ -255,6 +271,7 @@ for (const scenario of [
     const store = new SessionStore(fakeStorage());
     const deps = {
       cfg, client: new TypebotClient(fetchFn, cfg), store, lock: new KeyedAsyncLock(),
+      canonicalId: async (_: string, id: string) => id,
       conversations: { send: async () => {} }, now: () => 1000, log: () => {},
     };
     const msg = {
@@ -263,7 +280,7 @@ for (const scenario of [
     } as IncomingMessage;
     await handleTurn(deps, 'sess', 'Engine', msg);
     await handleTurn(deps, 'sess', 'Engine', {
-      ...msg, id: 'm2', type: scenario.type, body: scenario.type === 'image' ? 'Please check order 123' : '',
+      ...msg, id: 'm2', type: scenario.type, body: scenario.body ?? '',
       media: { mimetype: scenario.type === 'image' ? 'image/png' : 'audio/ogg; codecs=opus', filename: 'upload', data: PNG.toString('base64') },
     });
     assert.equal(calls.length, 4);
@@ -308,7 +325,7 @@ test('optional file step: replying with the skip label continues with no message
       cfg,
       client: new TypebotClient(fetchFn, cfg),
       store,
-      lock: new KeyedAsyncLock(),
+      lock: new KeyedAsyncLock(), canonicalId: async (_, id) => id,
       conversations,
       now: () => 1000,
       log: () => {},

@@ -5,7 +5,7 @@
  * critical path: the hook returns `{ continue: true }` synchronously and the STT call + delivery run as
  * a deliberately un-awaited promise, so a slow transcription never blocks (or delays) message delivery.
  * The transcript is delivered out-of-band as a `message.transcription` event POSTed to a configurable
- * webhook — never echoed back into the contact's chat. Disabled until enabled via
+ * webhook, and into WhatsApp when `chatDelivery` says so. Disabled until enabled via
  * `POST /plugins/voice-transcription/enable`.
  */
 import type {
@@ -22,10 +22,18 @@ import {
   KvStore,
   ChatDeliveryMode,
 } from "./transcription.coordinator.ts";
+import { limitHostCalls } from "./host-calls.ts";
 
 // Transformer band: runs after the observers, before any responder. This plugin delivers a transcript
 // out-of-band and must never claim — the contact's message still needs whatever bot would answer it.
 const HOOK_PRIORITY = 40;
+
+// The id Speaches, the backend of the README's setup, knows the small model by.
+const DEFAULT_MODEL = "Systran/faster-whisper-small";
+
+// The host takes 32 calls of one plugin at a time and refuses the others, and a burst of notes makes several storage
+// calls for each of them. Four are enough for calls this short.
+const inStorage = limitHostCalls((call: () => Promise<unknown>) => call(), 4);
 
 function readString(
   cfg: Record<string, unknown>,
@@ -241,7 +249,7 @@ export class VoiceTranscriptionPlugin implements IPlugin {
     return JSON.stringify([
       readString(cfg, "sttBaseUrl", ""),
       readOptionalString(cfg, "sttApiKey") ?? "",
-      readString(cfg, "model", "small"),
+      readString(cfg, "model", DEFAULT_MODEL),
       readOptionalString(cfg, "language") ?? "",
       readTimeoutMs(cfg),
       readString(cfg, "deliveryWebhookUrl", ""),
@@ -294,15 +302,15 @@ export class VoiceTranscriptionPlugin implements IPlugin {
         message: "voice-transcription: STT circuit breaker is open, the backend is failing",
       });
     }
-    for (const slot of this.sessionSlots.values()) {
+    for (const [sessionId, slot] of this.sessionSlots) {
       if (!slot.provider.isHealthy()) {
         return Promise.resolve({
           healthy: false,
-          message: "voice-transcription: STT circuit breaker is open, the backend is failing",
+          message: `voice-transcription: STT circuit breaker of session ${sessionId} is open, its backend is failing`,
         });
       }
     }
-    return Promise.resolve({ healthy: true, message: `voice-transcription: ${readString(cfg, "model", "small")}` });
+    return Promise.resolve({ healthy: true, message: `voice-transcription: ${readString(cfg, "model", DEFAULT_MODEL)}` });
   }
 
   onDisable(context: PluginContext): Promise<void> {
@@ -329,7 +337,7 @@ export class VoiceTranscriptionPlugin implements IPlugin {
     const provider = new OpenAiSttClient({
       baseUrl: readString(cfg, "sttBaseUrl", ""),
       apiKey: readOptionalString(cfg, "sttApiKey"),
-      model: readString(cfg, "model", "small"),
+      model: readString(cfg, "model", DEFAULT_MODEL),
       language: readOptionalString(cfg, "language"),
       timeoutMs: readTimeoutMs(cfg),
       net: context.net,
@@ -344,10 +352,10 @@ export class VoiceTranscriptionPlugin implements IPlugin {
         })
       : undefined;
     const store: KvStore = {
-      get: (key) => context.storage.get(key),
-      set: (key, value) => context.storage.set(key, value),
-      delete: (key) => context.storage.delete(key),
-      list: (prefix) => context.storage.list(prefix),
+      get: <T>(key: string) => inStorage(() => context.storage.get<T>(key)) as Promise<T | null>,
+      set: (key, value) => inStorage(() => context.storage.set(key, value)) as Promise<void>,
+      delete: (key) => inStorage(() => context.storage.delete(key)) as Promise<void>,
+      list: (prefix) => inStorage(() => context.storage.list(prefix)) as Promise<string[]>,
     };
     return {
       coordinator: new TranscriptionCoordinator({
@@ -364,7 +372,7 @@ export class VoiceTranscriptionPlugin implements IPlugin {
           maxPerHour: readNumber(cfg, "maxPerHour", 60),
         },
         providerLabel: readString(cfg, "provider", "faster-whisper"),
-        model: readString(cfg, "model", "small"),
+        model: readString(cfg, "model", DEFAULT_MODEL),
         logger: { warn: (m, meta) => context.logger.warn(m, meta) },
       }),
       provider,

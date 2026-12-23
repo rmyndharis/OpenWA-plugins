@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import type { PluginNetCapability } from '../types/openwa';
 import { buildMultipartBody, MultipartField } from './multipart.ts';
+import { errorText } from './send-outcome.ts';
 
 /** Derive the multipart part Content-Type from an untrusted media mimetype: strip the codec suffix, then
  *  accept only a well-formed `type/subtype` token. Anything else (empty, spaces, an injected CRLF) falls
- *  back to audio/ogg — the part filename is fixed to voice.ogg, so the decoder keys off that regardless. */
+ *  back to audio/ogg, the format of WhatsApp's voice notes. */
 export function sanitizeContentType(mimetype: string): string {
   const token = mimetype.split(';')[0].trim();
   return /^[\w.+-]+\/[\w.+-]+$/.test(token) ? token : 'audio/ogg';
@@ -24,7 +25,7 @@ export interface OpenAiSttOptions {
   baseUrl: string;
   apiKey?: string;
   model: string;
-  /** Optional language hint (BCP-47); empty/undefined = auto-detect. */
+  /** Optional language hint (ISO 639-1; a region behind it is left out); empty/undefined = auto-detect. */
   language?: string;
   timeoutMs: number;
   net: PluginNetCapability;
@@ -42,15 +43,25 @@ export interface OpenAiSttOptions {
  * sandbox→host boundary via structuredClone intact, which a string body could not.
  */
 /**
- * True when the host refused the call because IT is saturated, not because the backend failed. Both
- * limits are shared with every other plugin on the gateway, so this says nothing about the STT service
- * and must not count toward the circuit breaker. The host throws a plain Error carrying no code, so the
- * message is the only discriminator available; the match is deliberately on the phrase both messages
- * share rather than on either exact string.
+ * True when the host refused the call because IT is saturated, not because the backend failed. This says
+ * nothing about the STT service and must not count toward the circuit breaker. The host throws a plain
+ * Error carrying no code, so the message is the only discriminator available; the match is deliberately on
+ * the phrase its messages share rather than on any exact string.
  */
 export function isHostBackpressure(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? '');
-  return /too many concurrent/i.test(message);
+  return /^(?:capability call rejected: )?too many /.test(message);
+}
+
+/** True when a failed call never left for the backend: the breaker was open, or the host refused to make it. */
+export function neverSent(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    isHostBackpressure(err) ||
+    /^(?:STT circuit open$|capability call rejected: |Plugin \S+ may not fetch |Blocked internal address: |Could not resolve host: )/.test(
+      message,
+    )
+  );
 }
 
 /** Strip URL userinfo and query/fragment tokens before surfacing fetch errors to logs or webhooks.
@@ -59,6 +70,11 @@ export function redactUrlSecrets(text: string): string {
   return text
     .replace(/(https?:\/\/)[^/\s?#]+@/gi, '$1***@')
     .replace(/(https?:\/\/[^\s?#]+)[?#](?!\[redacted\])[^\s'")\]]*/gi, '$1?[redacted]');
+}
+
+/** The text of a caught error for a log line, an event or a rethrow: no phone number and no secret of a URL. */
+export function safeErrorText(err: unknown): string {
+  return redactUrlSecrets(errorText(err));
 }
 
 export class OpenAiSttClient implements SttProvider {
@@ -77,7 +93,7 @@ export class OpenAiSttClient implements SttProvider {
   }
 
   isHealthy(): boolean {
-    return this.consecutiveFailures < this.failureThreshold;
+    return this.now() >= this.openUntil;
   }
 
   async transcribe(audio: Uint8Array, mimetype: string): Promise<SttResult> {
@@ -104,11 +120,7 @@ export class OpenAiSttClient implements SttProvider {
           this.openUntil = this.now() + this.cooldownMs;
         }
       }
-      if (err instanceof Error) {
-        const redacted = redactUrlSecrets(err.message);
-        if (redacted !== err.message) throw new Error(redacted);
-      }
-      throw err;
+      throw new Error(safeErrorText(err));
     }
   }
 
@@ -120,14 +132,16 @@ export class OpenAiSttClient implements SttProvider {
       { name: 'model', value: this.opts.model },
       { name: 'response_format', value: 'json' },
     ];
-    if (this.opts.language) fields.push({ name: 'language', value: this.opts.language });
+    // The backends take the bare code only: with "pt-BR" every note would fail.
+    const language = this.opts.language?.trim().split(/[-_]/)[0].toLowerCase();
+    if (language) fields.push({ name: 'language', value: language });
 
-    // Strip the codec suffix ("audio/ogg; codecs=opus" → "audio/ogg") and always name the part
-    // `voice.ogg`: OpenAI-compatible servers key the decoder off the filename extension and reject a
-    // bare ".opus", but accept ogg/oga.
+    // Strip the codec suffix ("audio/ogg; codecs=opus" → "audio/ogg"). OpenAI-compatible servers key the decoder
+    // off the filename extension and reject a bare ".opus"; a file sent as audio need not be OGG.
     const contentType = sanitizeContentType(mimetype);
+    const format = /^audio\/(?:x-)?(flac|m4a|mp3|mp4|mpeg|wav|webm)$/.exec(contentType)?.[1] ?? 'ogg';
     const formBody = buildMultipartBody(boundary, fields, [
-      { name: 'file', filename: 'voice.ogg', contentType, data: audio },
+      { name: 'file', filename: `voice.${format === 'mpeg' ? 'mp3' : format}`, contentType, data: audio },
     ]);
 
     const headers: Record<string, string> = { 'content-type': `multipart/form-data; boundary=${boundary}` };
@@ -140,7 +154,8 @@ export class OpenAiSttClient implements SttProvider {
       timeoutMs: this.opts.timeoutMs,
     });
     if (!response.ok) {
-      throw new Error(`STT request failed: HTTP ${response.status}`);
+      const hint = response.status === 404 ? ' (unknown model or wrong base URL)' : '';
+      throw new Error(`STT request failed: HTTP ${response.status}${hint}`);
     }
     const data = JSON.parse(response.body) as { text?: unknown; language?: unknown };
     if (typeof data?.text !== 'string') {
