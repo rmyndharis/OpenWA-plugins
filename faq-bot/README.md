@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `faq-bot` |
-| **Version** | 0.2.33 |
-| **Released** | 2026-12-24 |
+| **Version** | 0.2.34 |
+| **Released** | 2026-12-25 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.42.0) |
 | **Keywords** | faq, auto-reply, chatbot, support, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/faq-bot](https://github.com/rmyndharis/OpenWA-plugins/tree/main/faq-bot) |
 <!-- END DETAILS -->
@@ -88,7 +88,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services. Rule and fallback replies claim their message before delivery completes, so a slow send cannot activate another plugin. The gateway's own automation rules do not look at that claim: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption is answered once. Pending sends are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services. Rule and fallback replies claim their message before delivery completes, so a slow send cannot activate another plugin. The gateway's own automation rules do not look at that claim: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption is answered once. Pending sends are best-effort and may be interrupted when the worker stops.
 
 A failed send is logged, keeps the claim on its message, and is not tried again for that text (or, for the fallback, in that chat) for 60 seconds. The cooldown is given back only when the gateway's error says that nothing was sent, for example because the session is not connected or because of quiet hours (OpenWA 0.41.3 and later, which refuse every send inside them). After any other error the message may have arrived, so the chat gets no second fallback before the cooldown is over. From OpenWA 0.37.0 a Baileys session reports a send that a reconnect or stop cut short before anything was written, and one whose recipient lookup WhatsApp never answers, as not sent.
 

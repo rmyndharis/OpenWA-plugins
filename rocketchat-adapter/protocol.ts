@@ -56,10 +56,10 @@ function emoji(name: string): string | undefined {
   const plain = emojis.get(base);
   if (known || !plain || !/^\p{Emoji_Modifier_Base}/u.test(plain)) return known;
   // The tone follows the person or hand, in place of the sign that asks for a coloured picture, and the second person
-  // of a couple.
+  // of a couple. That person is an alternation, not a class: Node.js 26.15.1 does not match such a class before `$`.
   const [first, ...rest] = plain;
   const tone = String.fromCodePoint(0x1f3fa + (number ? Number(number) : TONES.indexOf(word) + 1));
-  return first + tone + rest.join('').replace(/^\ufe0f/, '').replace(/\u200d[\u{1f468}\u{1f469}\u{1f9d1}]$/u, `$&${tone}`);
+  return first + tone + rest.join('').replace(/^\ufe0f/, '').replace(/\u200d(?:\u{1f468}|\u{1f469}|\u{1f9d1})$/u, `$&${tone}`);
 }
 
 // What Rocket.Chat writes in a way WhatsApp does not know: links with a title and the names of emoji. Code and plain

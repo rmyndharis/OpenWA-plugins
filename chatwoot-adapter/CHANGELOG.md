@@ -6,6 +6,12 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.33] - 2026-12-25
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.0` and bump `testedOpenWAVersion`.
+
 ## [0.9.32] - 2026-12-24
 
 ### Fixed

@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.41.5, verified
+// Last aligned against OpenWA core v0.42.0, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, conversation-send-facade.ts, plugin-manifest.ts,
 // plugin-storage.service.ts, plugin-lifecycle.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
@@ -21,6 +21,16 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.41.5 -> 0.42.0: src/core/plugins and src/modules/plugins are unchanged, and no interface member changed. Host
+// behavior a plugin can observe:
+//   1. whatsapp-web.js: a send that WhatsApp refuses in a channel rejects, where `messages.sendText` and
+//      `messages.reply` resolved with nothing published. The plugin gets a plain `Error` with a text only.
+//   2. An edit or another change of a message that WhatsApp refuses is no longer stored, nor announced to
+//      webhooks and plugins: on Baileys any such change, on whatsapp-web.js an edit that could not be sent.
+//   3. whatsapp-web.js: `engine.getChatHistory` of a phone number the session has no chat with, such as one
+//      that is not on WhatsApp, resolves `[]`. It rejected.
+//   4. whatsapp-web.js: `isReadOnly` of `engine.getGroupInfo` is `true` once the group no longer exists on
+//      WhatsApp or the account has left it. It was `false` unless the group was announce-only.
 // 0.41.4 -> 0.41.5: src/core/plugins and src/modules/plugins are unchanged, and no interface member changed. Host
 // behavior a plugin can observe, on whatsapp-web.js where it names no engine:
 //   1. A business message withheld from linked devices, such as a one-time passcode, arrives as `masked` with an

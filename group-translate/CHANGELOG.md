@@ -8,6 +8,12 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.3.30] - 2026-12-25
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.0` and bump `testedOpenWAVersion`.
+
 ## [1.3.29] - 2026-12-24
 
 ### Fixed

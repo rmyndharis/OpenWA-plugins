@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `ai-responder` |
-| **Version** | 0.1.17 |
-| **Released** | 2026-12-24 |
+| **Version** | 0.1.18 |
+| **Released** | 2026-12-25 |
 | **Status** | beta |
 | **Author** | Abhinav Raj |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.42.0) |
 | **Keywords** | ai, openai, llm, auto-reply, chatbot, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/ai-responder](https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder) |
 <!-- END DETAILS -->
@@ -137,7 +137,7 @@ still in progress, from the call to the provider to the sent reply.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption draws one model call. The plugin works on at most 8 answers at once (`MAX_IN_FLIGHT = 8`), which matches the 8 `net.fetch` slots the gateway gives one plugin from OpenWA 0.39.0, within 16 for all plugins. When other plugins hold the slots, the call waits up to two minutes for one. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption draws one model call. The plugin works on at most 8 answers at once (`MAX_IN_FLIGHT = 8`), which matches the 8 `net.fetch` slots the gateway gives one plugin from OpenWA 0.39.0, within 16 for all plugins. When other plugins hold the slots, the call waits up to two minutes for one. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` host through
 `net.allowConfigHosts`. OpenWA 0.32.0 is the exception: it refuses a provider call that had to wait for a

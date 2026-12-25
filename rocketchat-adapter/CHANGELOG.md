@@ -7,6 +7,16 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-25
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.0` and bump `testedOpenWAVersion`.
+
+### Fixed
+
+- Give both people of a couple emoji the skin tone an agent names, for example `:couple_with_heart_woman_man_tone2:`, when OpenWA runs on Node.js 26.15.1. The second person was left without it there; Node.js 22 and 24 were not affected.
+
 ## [0.1.11] - 2026-12-24
 
 ### Fixed

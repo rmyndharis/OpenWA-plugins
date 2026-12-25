@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.32 |
-| **Released** | 2026-12-24 |
+| **Version** | 0.9.33 |
+| **Released** | 2026-12-25 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.42.0) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -236,7 +236,7 @@ disabled, so copy the ingress URL again from the instance in the dashboard.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services, and in a local OpenWA against Chatwoot 4.21.0, with a stand-in for WhatsApp. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. A photo or video that WhatsApp delivers in several qualities is relayed once: OpenWA marks the copies (`hdCopyOf`) from 0.34.0 on Baileys and from 0.41.3 on both engines, and the adapter skips them everywhere.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in a local OpenWA against Chatwoot 4.21.0, with a stand-in for WhatsApp. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. A photo or video that WhatsApp delivers in several qualities is relayed once: OpenWA marks the copies (`hdCopyOf`) from 0.34.0 on Baileys and from 0.41.3 on both engines, and the adapter skips them everywhere.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
