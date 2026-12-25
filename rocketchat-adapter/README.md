@@ -13,13 +13,13 @@ Development preview of a text-only bridge between direct WhatsApp conversations 
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `rocketchat-adapter` |
-| **Version** | 0.1.11 |
-| **Released** | 2026-12-24 |
+| **Version** | 0.1.12 |
+| **Released** | 2026-12-25 |
 | **Status** | development |
 | **Author** | yederlv |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.30.0 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.30.0 (tested 0.42.0) |
 | **Keywords** | rocketchat, omnichannel, whatsapp, helpdesk |
 | **Repository** | [OpenWA-plugins/rocketchat-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/rocketchat-adapter) |
 <!-- END DETAILS -->
@@ -123,7 +123,7 @@ The plugin settings expose `deadLetterAction` (`none`, `replay`, `clear`) and `d
 
 Targets OpenWA **≥ 0.30.0**, except 0.32.0, which refuses every request a plugin makes to a host from its settings after its hook has answered: use 0.32.1 or later. The plugin is marked **development**, not stable. Unit/contract tests and local verification are summarized below; `testedOpenWAVersion` is a host verification baseline, not a live WhatsApp guarantee.
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services, and in a local OpenWA against Rocket.Chat 9.1.2, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks and ingress dispatch, capability calls and per-session configuration. Live WhatsApp sessions and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in a local OpenWA against Rocket.Chat 9.1.2, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks and ingress dispatch, capability calls and per-session configuration. Live WhatsApp sessions and dashboard rendering require separate deployment checks.
 
 Rocket.Chat reference environment: 9.1.2 with Omnichannel visitor, room, message and message-history REST endpoints. In the source of 8.0.1, which an earlier version was run against, these endpoints, the webhook and the settings named here are the same. By default a workspace refuses a new room while no agent is online (`Livechat_accept_chats_with_no_agents`); the message then stays queued and is relayed when an agent is available, for up to seven days. Confirm your edition's Omnichannel availability before deployment.
 

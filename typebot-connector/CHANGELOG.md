@@ -6,6 +6,12 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.22] - 2026-12-25
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.0` and bump `testedOpenWAVersion`.
+
 ## [0.3.21] - 2026-12-24
 
 ### Fixed

@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `gsheets-logger` |
-| **Version** | 0.3.31 |
-| **Released** | 2026-12-24 |
+| **Version** | 0.3.32 |
+| **Released** | 2026-12-25 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.42.0) |
 | **Keywords** | google-sheets, logging, audit, crm, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/gsheets-logger](https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger) |
 <!-- END DETAILS -->
@@ -233,7 +233,7 @@ The target tab must exist, **with a header row of your choosing** — the plugin
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services. When the spreadsheet or the service account changes, rows the previous one did not take are stored for it before the new one is used. If that store fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. Every event is recorded unfiltered, also the copies WhatsApp delivers of a photo or video in HD, in another encoding or in the original quality (`hdCopyOf`, set for HD on Baileys from OpenWA 0.34.0 and for every kind on both engines from 0.41.3): each copy has a row of its own, and no column marks it. On OpenWA 0.34.0+ a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services. When the spreadsheet or the service account changes, rows the previous one did not take are stored for it before the new one is used. If that store fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. Every event is recorded unfiltered, also the copies WhatsApp delivers of a photo or video in HD, in another encoding or in the original quality (`hdCopyOf`, set for HD on Baileys from OpenWA 0.34.0 and for every kind on both engines from 0.41.3): each copy has a row of its own, and no column marks it. On OpenWA 0.34.0+ a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
 
 External plugins run **sandboxed in a worker thread** (since OpenWA **v0.6.0**). Requires OpenWA
 **≥ 0.7.0** — all outbound HTTP (OAuth token + Sheets append) goes through the host-proxied,

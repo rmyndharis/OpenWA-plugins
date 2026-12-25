@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chat-flow` |
-| **Version** | 1.1.30 |
-| **Released** | 2026-12-24 |
+| **Version** | 1.1.31 |
+| **Released** | 2026-12-25 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.41.5) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.42.0) |
 | **Keywords** | menu, flow, interactive, auto-reply, chatbot, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chat-flow](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chat-flow) |
 <!-- END DETAILS -->
@@ -112,7 +112,7 @@ plugin's **Flow editor**.
 
 ## Compatibility
 
-Checked against the OpenWA v0.41.5 worker runtime with isolated services. State changes are persisted before replies are queued. Delivery remains ordered per chat while the hook returns its claim without waiting for the send. The claim keeps other plugins from answering the same message. The gateway's own automation rules do not look at it: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption does not start or advance a flow twice. Pending replies are best-effort and may be interrupted when the worker stops.
+Checked against the OpenWA v0.42.0 worker runtime with isolated services. State changes are persisted before replies are queued. Delivery remains ordered per chat while the hook returns its claim without waiting for the send. The claim keeps other plugins from answering the same message. The gateway's own automation rules do not look at it: a message that matches one of them draws both answers. At most 16 replies are open at a time and the others wait their turn, because from OpenWA 0.8.0 the gateway refuses more than 32 open calls of one plugin, and a reconnect can hand over many chats at once. A second copy of a photo or video (`hdCopyOf`: the HD upload on Baileys from OpenWA 0.34.0, and on both engines also another encoding or the original quality from 0.41.3) is skipped, so its caption does not start or advance a flow twice. Pending replies are best-effort and may be interrupted when the worker stops.
 
 A failed reply is logged, is not sent again, and does not block later queued replies. When the gateway's error says that nothing was sent, for example because the session is not connected or because of quiet hours (OpenWA 0.41.3 and later, which refuse every send inside them), the menu goes back to the last one the contact saw, so the same choice can be typed again. After any other error the reply may have arrived, and the menu stays where it moved to.
 
