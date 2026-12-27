@@ -140,6 +140,18 @@ test('a message whose file is missing says what it came with, above its caption'
   ]);
 });
 
+test('a picture is not posted as a text', async t => {
+  const w = pluginWorld(t);
+  await w.start();
+  const picture = `/9j/${'A'.repeat(300)}`; // whatsapp-web.js up to OpenWA 0.42.0, for a message without a file
+  await w.write(picture, { type: 'image' });
+  await w.write(picture, { type: 'unknown' }); // a business message with buttons under a picture
+  await w.write(picture);
+  const invoice = 'lnbc'.repeat(60);
+  await w.write(invoice, { type: 'video' });
+  assert.deepEqual(w.thread(RINA), ['\u{1F4F7} Photo', '\u{1F4AC} unknown', picture, `\u{1F3A5} Video\n${invoice}`]);
+});
+
 test('so does one whose file the settings leave out, or is too large for the retry queue', async t => {
   const w = pluginWorld(t);
   await w.start();
@@ -166,7 +178,25 @@ test('in a group every sender is named, but the account itself only by a name it
   await w.write('We are here.', { ...group, fromMe: true, type: 'location', location: { latitude: 1, longitude: 2 } });
   await w.write('Open again.', { ...group, fromMe: true, contact: { pushName: 'The shop' } });
   assert.deepEqual(w.thread('1203@g.us'), [
-    '*Rina:* hello', '*62822@c.us:* hi', '*unknown:* hey', 'Closed tomorrow.', '📍 https://maps.google.com/?q=1,2', '*The shop:* Open again.',
+    '*Rina:* hello', '*62822@c.us:* hi', '*unknown:* hey', 'Closed tomorrow.', '📍 https://maps.google.com/?q=1,2\nWe are here.', '*The shop:* Open again.',
+  ]);
+});
+
+test('a location reads as its place, its link and the text written with it', async t => {
+  const w = pluginWorld(t);
+  await w.start();
+  const at = { latitude: 1, longitude: 2 };
+  const map = `/9j/${'A'.repeat(300)}`; // the body of a location without a text on whatsapp-web.js
+  await w.write('on my way', { type: 'location', location: at });
+  await w.write('', { type: 'location', location: { ...at, description: 'Office', address: '1 High Street' } });
+  // whatsapp-web.js puts the address into the description as well.
+  await w.write(map, { type: 'location', location: { ...at, description: 'Office\n1 High Street', address: '1 High Street', url: 'https://office.example' } });
+  await w.write(map, { type: 'location', location: { ...at, description: '1 High Street', address: '1 High Street' } });
+  assert.deepEqual(w.thread(RINA), [
+    '📍 https://maps.google.com/?q=1,2\non my way',
+    '📍 Office \u2014 1 High Street\nhttps://maps.google.com/?q=1,2',
+    '📍 Office \u2014 1 High Street\nhttps://office.example',
+    '📍 1 High Street\nhttps://maps.google.com/?q=1,2',
   ]);
 });
 
@@ -190,7 +220,7 @@ test('a quoted message Chatwoot cannot find is quoted in the text', async t => {
     '> Shall I cancel the red one?\n> It is *paid*.\n\nyes please',
     '> Shall I cancel the red one?\n\nlike this<a.jpg>',
     '> Free delivery in May\n\nis that still true?',
-    '> Where are you?\n\n📍 https://maps.google.com/?q=1,2',
+    '> Where are you?\n\n📍 https://maps.google.com/?q=1,2\nhere',
     'this?',
     'there?',
   ]);

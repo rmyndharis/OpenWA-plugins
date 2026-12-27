@@ -58,6 +58,18 @@ test('half a surrogate pair or a NUL in a crafted message does not reach the app
   assert.equal(row[11], 'M1\ufffd');
 });
 
+test('the map picture of a location is no text', () => {
+  const body = (type: string, text: string) => buildRow({
+    event: 'message:received', sessionId: 's1', timestamp: T, source: 'Engine',
+    data: { id: 'M1', from: '62811@c.us', to: '62800@c.us', chatId: '62811@c.us', type, body: text, fromMe: false, isGroup: false },
+  })[10];
+  const map = `/9j/4AAQ${'Sk+Z/Rg'.repeat(300)}==`;
+  assert.equal(body('location', map), '');
+  assert.equal(body('image', map), ''); // a photo without its file, on whatsapp-web.js up to OpenWA 0.42.0
+  assert.equal(body('location', 'I am at the north gate'), 'I am at the north gate');
+  assert.equal(body('text', map), map); // somebody pasted it
+});
+
 test('failed maps error and input fields, no message id', () => {
   const row = buildRow({
     event: 'message:failed', sessionId: 's1', timestamp: T, source: 'MessageService',

@@ -13,13 +13,13 @@ Development preview of a text-only bridge between direct WhatsApp conversations 
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `rocketchat-adapter` |
-| **Version** | 0.1.12 |
-| **Released** | 2026-12-25 |
+| **Version** | 0.1.13 |
+| **Released** | 2026-12-28 |
 | **Status** | development |
 | **Author** | yederlv |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.30.0 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.30.0 (tested 0.42.1) |
 | **Keywords** | rocketchat, omnichannel, whatsapp, helpdesk |
 | **Repository** | [OpenWA-plugins/rocketchat-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/rocketchat-adapter) |
 <!-- END DETAILS -->
@@ -123,7 +123,7 @@ The plugin settings expose `deadLetterAction` (`none`, `replay`, `clear`) and `d
 
 Targets OpenWA **≥ 0.30.0**, except 0.32.0, which refuses every request a plugin makes to a host from its settings after its hook has answered: use 0.32.1 or later. The plugin is marked **development**, not stable. Unit/contract tests and local verification are summarized below; `testedOpenWAVersion` is a host verification baseline, not a live WhatsApp guarantee.
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in a local OpenWA against Rocket.Chat 9.1.2, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks and ingress dispatch, capability calls and per-session configuration. Live WhatsApp sessions and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services, and in a local OpenWA against Rocket.Chat 9.1.2, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks and ingress dispatch, capability calls and per-session configuration. Live WhatsApp sessions and dashboard rendering require separate deployment checks.
 
 Rocket.Chat reference environment: 9.1.2 with Omnichannel visitor, room, message and message-history REST endpoints. In the source of 8.0.1, which an earlier version was run against, these endpoints, the webhook and the settings named here are the same. By default a workspace refuses a new room while no agent is online (`Livechat_accept_chats_with_no_agents`); the message then stays queued and is relayed when an agent is available, for up to seven days. Confirm your edition's Omnichannel availability before deployment.
 
@@ -133,7 +133,7 @@ Supported by re-reading `ctx.config` for each hook/webhook. This first version e
 
 ### Limits and delivery semantics
 
-- One-to-one `text` messages only. No media, captions, groups, calls, contacts, polls, edits, deletions, buttons, own-phone message mirroring or automated handover. Unsupported inputs are ignored. Of a reply that quotes a message only the reply itself is relayed, in both directions.
+- One-to-one `text` messages only. No media, captions, groups, calls, contacts, polls, edits, deletions, buttons, own-phone message mirroring or automated handover. Unsupported inputs are ignored. Of a reply that quotes a message only the reply itself is relayed, in both directions, and of a business message with buttons only its text (on whatsapp-web.js from OpenWA 0.42.1).
 - A contact's text above 4,096 characters reaches the agent as several messages, cut between two words. If your workspace limits what a visitor may write (`Livechat_message_character_limit`), its limit counts. An agent's reply may have 65,536 characters, the most WhatsApp takes; a longer one is not sent, and a warning in the log names the room.
 - In an agent's text the names of emoji (`:blush:`) become the emoji, and a link with a title becomes the title followed by the address in brackets. Up to 8.6 Rocket.Chat's picker writes such names; later versions insert the emoji itself, and a name comes from what an agent types, a canned response or a bot. A name the plugin does not know, for example of an emoji your workspace has added or of a couple in two skin tones, stays as it is.
 - Disable overlapping bot responders for the test session. This plugin is an observer at priority 20; it does not silence bots when an agent takes a room.

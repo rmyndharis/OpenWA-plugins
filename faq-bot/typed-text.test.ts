@@ -16,6 +16,14 @@ test('a caption and a typed text stay', () => {
   assert.equal(typedText({ type: 'sticker', body: undefined as unknown as string }), '');
 });
 
+test('up to OpenWA 0.42.0 whatsapp-web.js can give a preview picture as the text of a message without a file', () => {
+  const picture = `/9j/4AAQ${'Sk+Z/Rg'.repeat(300)}==`;
+  for (const type of ['image', 'document', 'unknown']) assert.equal(typedText({ type, body: picture }), '');
+  assert.equal(typedText({ type: 'unknown', body: 'iVBORw0KGgoAAAANSUhEUg==' }), '');
+  assert.equal(typedText({ type: 'text', body: picture }), picture); // somebody pasted it
+  assert.equal(typedText({ type: 'image', body: '/9j/ is how a JPEG starts' }), '/9j/ is how a JPEG starts');
+});
+
 test('up to OpenWA 0.23.3 a document whose download failed is told by the ending of its name', () => {
   assert.equal(typedText({ type: 'document', body: 'price list.pdf' }), '');
   assert.equal(typedText({ type: 'document', body: 'Notes 2024.DOCX' }), '');

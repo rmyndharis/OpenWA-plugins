@@ -373,10 +373,10 @@ async function sendPart(
   const send = (e: ConversationSendEnvelope) => deps.conversations.send(e) as Promise<{ messageId?: string } | null>;
   // An agent "Reply to" carries the quoted message's source_id, a WA message id for everything this
   // adapter posts, and the engine renders it as a real WhatsApp quote. Best-effort: the target can
-  // sit outside the engine's retained window (whatsapp-web.js keeps ~100 messages per chat, Baileys
-  // 5000 overall) and the engine then throws, so a refused quote retries unquoted rather than burning
-  // the retry budget into the dead-letter queue. Never on a media envelope: the engine media path cannot
-  // quote, and the host rejects an envelope with both.
+  // sit outside what the engine looks through (the newest 100 entries of the chat on whatsapp-web.js, 600 from
+  // OpenWA 0.42.1) or keeps (5000 overall on Baileys). It then throws, so a refused quote retries unquoted
+  // rather than burning the retry budget into the dead-letter queue. Never on a media envelope: the engine
+  // media path cannot quote, and the host rejects an envelope with both.
   const quoted = replyTo && env.type === 'text';
   return send(quoted ? { ...env, replyTo } : env).catch(async err => {
     // Capability rejections cross the worker bridge only as error message text

@@ -8,6 +8,16 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-28
+
+### Fixed
+
+- Give the cooldown back when OpenWA refused the away message because the session was stopped at that moment or another plugin made it unusable. The chat got none until the cooldown was over.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.2.28] - 2026-12-25
 
 ### Changed

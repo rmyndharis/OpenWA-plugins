@@ -306,11 +306,11 @@ export class TranslationPlugin implements IPlugin {
     // POSTs a stranger's name and number to the translation backend, posts the machine-translated card
     // back into the group, and feeds the vCard to language detection, which pins the sender's learned
     // language on their first card. Since host 0.23.5 an order ('order') and a shared product card
-    // ('product') are typed on both engines, and on Baileys carry a body too: the order note, else the
-    // order or product title from the seller's catalog. A commerce message is not conversation, and
+    // ('product') are typed on both engines, and carry a body too (on whatsapp-web.js from 0.42.1): the order
+    // note, else the order or product title from the seller's catalog. A commerce message is not conversation, and
     // translating it posts a quote-reply into the group and lets detection learn the member's language
-    // from the seller's wording. A poll is deliberately NOT denied here: its question is human-typed
-    // prose and squarely inside what this plugin exists to translate.
+    // from the seller's wording. A location is its map picture on whatsapp-web.js. A poll is deliberately NOT
+    // denied here: its question is human-typed prose and squarely inside what this plugin exists to translate.
     // Skip the copies of a photo or video already handed over (`hdCopyOf`: on Baileys from OpenWA 0.34.0 for HD
     // only, on both engines and for every kind of copy from 0.41.3), so a caption neither translates twice nor
     // double-counts language learning.

@@ -1,7 +1,7 @@
 // Vendored OpenWA plugin contract. There is no published @openwa SDK package; keep this in sync
 // with the OpenWA version you target. All imports of this module must be `import type`.
 //
-// Last aligned against OpenWA core v0.42.0, verified
+// Last aligned against OpenWA core v0.42.1, verified
 // field-by-field against src/core/plugins/plugin.interfaces.ts, src/core/hooks/{hook.interfaces,hook-results}.ts,
 // plugin-net.ts, plugin-capability-context.ts, conversation-send-facade.ts, plugin-manifest.ts,
 // plugin-storage.service.ts, plugin-lifecycle.ts, sandbox/{plugin-worker-host,protocol,worker-bootstrap,
@@ -21,6 +21,51 @@
 // the HTTPS origin including its port. Since 0.25.0: IncomingMessage includes poll details and
 // ChatSummary includes lastMessageType. Hook names and capability signatures used by these plugins
 // remain compatible.
+// 0.42.0 -> 0.42.1: src/core/plugins/sandbox, src/modules/plugins and src/modules/integration are unchanged,
+// `ChatSummary` gains the optional `lastMessageFromMe` and `IncomingMessage` the optional `isAiGenerated`. Host
+// behavior a plugin can observe:
+//   1. A text, a reply, an edit or a text status that a `message:sending` handler leaves without its text is refused
+//      with "A message:sending handler left the send without its text" ("its body" for an edit). It went out empty.
+//   2. A message that a `message:sent` handler sends runs no `message:sent` handler itself, however late the engine
+//      hands it over. The mark that says so expired after five minutes, which a slow WhatsApp Web page could outlast.
+//   3. `engine.getGroupInfo` resolves `null` for an id that is no well-formed group id. On Baileys it waited 30 s for
+//      WhatsApp, on whatsapp-web.js it rejected.
+//   4. whatsapp-web.js: `engine.getChatHistory` returns as many messages as `limit` asks for, looking back over up to
+//      500 more entries of the chat, keeps the order WhatsApp Web holds those of one second in, and with `includeMedia`
+//      inlines the newest media first. While the page reloads it rejects with "WhatsApp Web is reloading its page",
+//      where the list could come empty or short.
+//   5. whatsapp-web.js: a business message with buttons or rows is a `text` with the text above them, as on Baileys,
+//      and can have `media` as well. It was `unknown`, its `body` often empty or the bytes of its picture.
+//   6. The text written with a live location, or with an invite to a group or a channel, is the `body`; the types stay
+//      `location` and `unknown`. A whatsapp-web.js location without a text still has its map picture there.
+//   7. whatsapp-web.js: the `body` of an order is its note, else its title, and that of a product card its text, else
+//      its title, as on Baileys. A photo, video or document the page holds no file of keeps its caption there, where
+//      the bytes of its preview picture could stand.
+//   8. Baileys: a photo or video that disappears after a day arrives as `image` or `video` with its caption and file.
+//      It was `unknown`, with neither.
+//   9. whatsapp-web.js: `message:sent` carries `quotedMessage`, `location` and `call`, as `message:received` does.
+//  10. A post the account makes in a channel on another of its devices runs `message:sent` with the channel as its
+//      `chatId`. On Baileys it ran `message:received`, on whatsapp-web.js its `chatId` was the account's own.
+//  11. `message:ack` runs after the `message:sent` of its message. On Baileys it reports no status below the stored
+//      one, no receipt of the account's own devices, and no `failed` for a copy refused to one device while others can
+//      still have the message.
+//  12. Baileys: a message that arrives together with its own edit has the time it was sent as its `timestamp`. It had
+//      that of the edit.
+//  13. whatsapp-web.js: `from`, `to` and `author` name the account where they could name one of its devices
+//      (`<lid>:<n>@lid`). A message comes without `contact` and `quotedMessage` when the page does not answer for them
+//      within MEDIA_DOWNLOAD_TIMEOUT_MS.
+//  14. Baileys: a send to a malformed id is refused at once with nothing sent, as on whatsapp-web.js ("... is not an id
+//      WhatsApp accepts ...").
+//  15. whatsapp-web.js: the log of a call in a group has the group as its `chatId`. It had the chat with the caller.
+//      `message:ack` for a message from before WhatsApp renamed its chat to the contact's lid names the chat by the
+//      lid, as the message does. It named the phone number.
+//  16. `message:persisted` of a message the database took only on a later try has the row as it stands by then. An edit
+//      or a deletion that came in between had been told already, and the text from before it was told last.
+//  17. Baileys: the picture, video or document above the text of a business message is its `media`, and a place there
+//      its `location`. The type stays `text`. A product card has its picture as `media`, as on whatsapp-web.js. Both
+//      came with their text alone.
+//  18. An announcement of WhatsApp itself has its picture or video in `media`, which it came without. A `location`
+//      message that carries no coordinates has no `location`. On Baileys it was a place at 0, 0.
 // 0.41.5 -> 0.42.0: src/core/plugins and src/modules/plugins are unchanged, and no interface member changed. Host
 // behavior a plugin can observe:
 //   1. whatsapp-web.js: a send that WhatsApp refuses in a channel rejects, where `messages.sendText` and
@@ -660,6 +705,11 @@ export interface ChatSummary {
   /** Engine-neutral last-message type, when available on host 0.25.0+. */
   lastMessageType?: string;
   /**
+   * Whether the account sent the message `lastMessage` was built from, on any of its devices (host 0.42.1+). Absent
+   * when the chat has no such message or the engine cannot tell: unknown, not `false`.
+   */
+  lastMessageFromMe?: boolean;
+  /**
    * Archived / pinned / muted state. Host 0.23.4+ only, and REQUIRED on the host's own ChatSummary.
    * Deliberately optional here: the catalogue advertises minOpenWAVersion floors down to 0.7.0, and on
    * every host below 0.23.4 these three are simply absent from the wire payload, so typing them
@@ -684,6 +734,7 @@ export interface ChatSummary {
 }
 
 export interface PluginEngineReadCapability {
+  /** From host 0.42.1 `null` at once for an id that is no well-formed group id. */
   getGroupInfo(sessionId: string, groupId: string): Promise<unknown>;
   getContacts(sessionId: string): Promise<unknown>;
   getContactById(sessionId: string, contactId: string): Promise<unknown>;
@@ -696,7 +747,9 @@ export interface PluginEngineReadCapability {
    *  Available to a SANDBOXED plugin from v0.8.6: 0.8.5 added the capability in-process, 0.8.6 bridged it to the
    *  worker.
    *  From host 0.30.3 a message deleted for everyone ('revoked') is reported under the id of its stored row,
-   *  the id the plugin was handed live, not the id of the delete notice. */
+   *  the id the plugin was handed live, not the id of the delete notice.
+   *  Up to host 0.42.0 the list can be shorter than `limit` though the chat holds more, or empty while the page
+   *  reloads. From 0.42.1 it is filled, and rejects with "WhatsApp Web is reloading its page" meanwhile. */
   getChatHistory(sessionId: string, chatId: string, limit?: number, includeMedia?: boolean): Promise<IncomingMessage[]>;
   /**
    * Canonical (neutral) form of a chat id: resolves a `@lid` privacy id to its stable `<phone>@c.us` when
@@ -1133,17 +1186,21 @@ export interface IncomingMessage {
    * empty body until host 0.31.0; Baileys matched it in host 0.23.2.
    * On Baileys since 0.23.5 an 'order' carries its note (else its title) and a 'product' card its text
    * (else the product title); before that both arrived there as 'unknown' with an empty body.
-   * whatsapp-web.js passes its own `msg.body` for both.
+   * whatsapp-web.js does the same from 0.42.1; until then it gave only the text of a product card, or a picture.
+   * A 'location' has the text written with it (from 0.42.1). Without one it is empty on Baileys, and on
+   * whatsapp-web.js the base64 bytes of its map picture. Up to 0.42.0 a photo, video, document or business prompt
+   * whatsapp-web.js holds no file of can have the bytes of its preview picture there.
    *
    * So `!body.trim()` is NOT a test for "a human typed this". A matcher that treats the body as a
-   * command, a menu key or prose to forward must gate on `type` too, denying 'contact', 'poll', 'order'
-   * and 'product' (hosts below 0.23.5 never emit the last two, so denying them there is a no-op).
+   * command, a menu key or prose to forward must gate on `type` too, denying 'contact', 'poll', 'order',
+   * 'product' and 'location' (hosts below 0.23.5 never emit 'order' and 'product', so denying them there is a no-op).
    * Button, template and list replies are real user input. They are typed 'text' from host 0.23.6 on Baileys
    * (the tapped label in `body`, its id in `button`) and from 0.23.7 on whatsapp-web.js; older hosts type them
    * 'unknown', and whatsapp-web.js does so with the answer to a native-flow prompt up to 0.41.4. So do not deny
    * 'unknown', though some of what arrives so with a `body` is not a person's typed text: a shared event (its
-   * name), on Baileys a whole-catalog share (the catalog title), on whatsapp-web.js for example the `hsm` and
-   * `interactive` prompts of a business.
+   * name), on Baileys a whole-catalog share (the catalog title), on whatsapp-web.js up to 0.42.0 for example the
+   * `hsm` and `interactive` prompts of a business. From 0.42.1 an invite to a group or a channel has the text its
+   * sender wrote.
    * Do NOT allowlist 'text': media captions arrive in `body` under their own media type.
    */
   body: string;
@@ -1226,19 +1283,21 @@ export interface IncomingMessage {
     sizeBytes?: number;
   };
   // The message this one replies to (swipe-to-reply / quote), when present. `id` is the quoted WhatsApp
-  // message id; `body` is its text. Carried on the inbound hook payload for reply-threading relays.
+  // message id; `body` is its text. Carried on both hook payloads for reply-threading relays, on `message:sent`
+  // of whatsapp-web.js from host 0.42.1.
   // Since host 0.23.2 the quote runs through the SAME extractor as the live message, so a quoted poll
   // or contact card carries its text here rather than an empty string; from host 0.27.0 on Baileys it
   // also unwraps disappearing, view-once, edited and document-with-caption envelopes and extracts
   // native-flow reply labels. Same caveat as `body` above.
   quotedMessage?: { id: string; body: string };
-  // Shared location (`type: 'location'`), when present.
+  // Shared location (`type: 'location'`), when present: on `message:sent` of whatsapp-web.js from host 0.42.1. There
+  // `description` is the name and the address of the place, a line each.
   location?: { latitude: number; longitude: number; description?: string; address?: string; url?: string };
   /** WhatsApp disappearing-messages timer in seconds, per chat, on every message. 0 or absent = no
    *  timer. Known values: 86400 (24h), 604800 (7d), 7776000 (90d). */
   ephemeralDuration?: number;
   /** Set for `call` (call_log) messages: video vs voice, and whether an incoming call went
-   *  unanswered. */
+   *  unanswered. On `message:sent` of whatsapp-web.js from host 0.42.1. */
   call?: { video: boolean; missed: boolean };
   /** Set on 'order' (host 0.23.5+, both engines, only when the order id is present). No line items.
    *  `token` is a single-order CREDENTIAL: pass it through unchanged and never log it. */
@@ -1278,6 +1337,8 @@ export interface IncomingMessage {
    * delivered already deleted.
    */
   adReferral?: AdReferral;
+  /** Written by the AI agent of a WhatsApp Business account, which WhatsApp labels "AI"; never `false` (host 0.42.1+). */
+  isAiGenerated?: boolean;
 }
 
 /**

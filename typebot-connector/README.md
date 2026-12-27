@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `typebot-connector` |
-| **Version** | 0.3.22 |
-| **Released** | 2026-12-25 |
+| **Version** | 0.3.23 |
+| **Released** | 2026-12-28 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.2 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.8.2 (tested 0.42.1) |
 | **Keywords** | typebot, chatbot, flow, bot, no-code, two-way, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/typebot-connector](https://github.com/rmyndharis/OpenWA-plugins/tree/main/typebot-connector) |
 <!-- END DETAILS -->
@@ -117,7 +117,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in a local OpenWA against Typebot 3.19.1, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. The copy a phone sends beside a photo or video, in another quality or encoding, is skipped where OpenWA marks it (`hdCopyOf`: Baileys from 0.34.0, whatsapp-web.js from 0.41.3), so one file never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services, and in a local OpenWA against Typebot 3.19.1, with a stand-in for WhatsApp. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. The copy a phone sends beside a photo or video, in another quality or encoding, is skipped where OpenWA marks it (`hdCopyOf`: Baileys from 0.34.0, whatsapp-web.js from 0.41.3), so one file never drives two Typebot turns. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 - Targets OpenWA **≥ 0.8.2** — uses the live Typebot Chat API over `ctx.net.fetch`
   (`allowConfigHosts` resolves `apiHost`/`mediaHost` from config) and `ctx.conversations.send` for
@@ -140,14 +140,15 @@ Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in
   of the turn is still sent.
 - **Auto-starts every chat in scope** (including groups by default). Don't run another auto-reply /
   menu / FAQ plugin on the same session — they will conflict.
-- Shared contact cards, polls, catalog orders and product cards do not answer the current step. From
-  OpenWA 0.23.2 contact cards and polls carry text in the message body, and from 0.23.5 so do Baileys
-  orders (the order note or title) and product cards (the card text or product title), so a bare
-  in-range digit in any of them could otherwise select a numbered choice. The contact is asked to type
-  instead and the flow stays put; sharing a card at a file-upload step still gets that step's own
-  prompt. A calendar event and, on Baileys, a whole-catalog share arrive untyped, with their title as the
-  body. Up to OpenWA 0.23.6 so does a whatsapp-web.js button reply, so the connector takes all three as an
-  answer.
+- Shared contact cards, locations, polls, catalog orders and product cards do not answer the current step.
+  From OpenWA 0.23.2 contact cards and polls carry text in the message body, and so do orders (the order
+  note or title) and product cards (the card text or product title), on Baileys from 0.23.5 and on
+  whatsapp-web.js from 0.42.1, so a bare in-range digit in any of them could otherwise select a numbered
+  choice. The contact is asked to type instead and the flow stays put; sharing a card at a file-upload step
+  still gets that step's own prompt. A calendar event and, on Baileys, a whole-catalog share arrive untyped,
+  with their title as the body, and from OpenWA 0.42.1 so does an invite to a group or a channel, with the
+  text written to it. Up to OpenWA 0.23.6 so does a whatsapp-web.js button reply, so the connector takes all
+  of them as an answer.
 - **A step that takes several pictures from a variable** needs titles without small numbers. Without
   titles, Typebot before 3.11 takes other pictures than the contact picked. From 3.9 on Typebot reads the
   number in a title such as `Room 1` as a pick of its own, on its web page too.

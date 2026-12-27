@@ -38,9 +38,9 @@ test('any other failure may come after the message was handed to WhatsApp', () =
   for (const text of unclear) assert.equal(sendOutcomeUnknown(new Error(text)), true, text);
 });
 
-// The host's own texts, read from OpenWA v0.41.4: send-pacing.service.ts, sending-gate.ts, plugin-worker-host.ts,
-// plugin-capability-context.ts, load-remote-media.ts, media-cap.util.ts and the checks each engine adapter runs
-// before a send.
+// The host's own texts, read from OpenWA v0.42.1: send-pacing.service.ts, sending-gate.ts, plugin-worker-host.ts,
+// plugin-capability-context.ts, message-send.service.ts, session-write-scope.ts, load-remote-media.ts, media-url.ts,
+// media-cap.util.ts and the checks each engine adapter runs before a send.
 test('a refusal that sent nothing is safe to repeat', () => {
   const refusals = [
     'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)',
@@ -49,10 +49,16 @@ test('a refusal that sent nothing is safe to repeat', () => {
     'Daily allowance of 10 new conversation(s) reached for a session 3 day(s) old',
     'Message sending blocked by plugin',
     'Message sending temporarily blocked: a plugin hook did not answer',
+    'Outbound message blocked: plugin hook payload exceeds maximum nesting depth',
+    'A message:sending handler left the send without its text',
+    'A message:sending handler returned a payload without a usable `input`; the send was refused rather than sent unmoderated',
     'capability call rejected: too many concurrent capability calls (limit 32)',
     'capability call rejected: too many unanswered capability calls (limit 64) before the hook handler that made this messages.reply call returned',
     'Plugin after-hours is not activated for session s1',
     'Session s1 has no active engine (unknown or not started)',
+    // Stopped or deleted while the send waited for its turn.
+    "Session 's1' is not active. Start the session first.",
+    "Session 's1' is no longer available",
     'Session is not connected. The WhatsApp client is not ready.',
     // The reload refusal of a request that sent nothing tells the client to ask again.
     'WhatsApp Web is reloading its page and the session is re-injecting. Retry every few seconds: this can last a few minutes.',
@@ -71,6 +77,7 @@ test('a refusal that sent nothing is safe to repeat', () => {
     '0811@c.us names no WhatsApp account: write the number starting with its country code',
     '+62811@c.us is not an id WhatsApp accepts',
     'Destination address is not allowed',
+    'url must be an absolute http(s) URL',
     'Media URL must not contain credentials (userinfo)',
     'Media URL redirect refused (more than 5 redirects, a redirect from https to http, or a redirect to a URL with credentials)',
     'Media fetch failed with status 404',
@@ -80,6 +87,7 @@ test('a refusal that sent nothing is safe to repeat', () => {
     'Media exceeds the 52428800-byte limit',
     'Base64 media exceeds the maximum allowed size of 52428800 bytes',
     'The picture could not be read as an image (SVG is not accepted): unsupported image format',
+    'Image conversion queue is full; retry shortly',
   ];
   for (const text of refusals) assert.equal(sendOutcomeUnknown(new Error(text)), false, text);
 });

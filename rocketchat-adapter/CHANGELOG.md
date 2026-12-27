@@ -7,6 +7,16 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-28
+
+### Fixed
+
+- Make an agent reply a dead letter, with the reason in the log, when another plugin made it unusable, and send it later when the session was stopped at that moment. Both counted as sent.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.1.12] - 2026-12-25
 
 ### Changed

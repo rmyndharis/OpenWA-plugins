@@ -15,13 +15,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `chatwoot-adapter` |
-| **Version** | 0.9.33 |
-| **Released** | 2026-12-25 |
+| **Version** | 0.9.34 |
+| **Released** | 2026-12-28 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.7 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.8.7 (tested 0.42.1) |
 | **Keywords** | chatwoot, helpdesk, inbox, handover, two-way, agent, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/chatwoot-adapter](https://github.com/rmyndharis/OpenWA-plugins/tree/main/chatwoot-adapter) |
 <!-- END DETAILS -->
@@ -236,7 +236,7 @@ disabled, so copy the ingress URL again from the instance in the dashboard.
 
 ## Compatibility
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in a local OpenWA against Chatwoot 4.21.0, with a stand-in for WhatsApp. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. A photo or video that WhatsApp delivers in several qualities is relayed once: OpenWA marks the copies (`hdCopyOf`) from 0.34.0 on Baileys and from 0.41.3 on both engines, and the adapter skips them everywhere.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services, and in a local OpenWA against Chatwoot 4.21.0, with a stand-in for WhatsApp. A webhook carrying a session scope can resolve only mappings owned by that session, including legacy mappings. An unknown scoped conversation cannot send a reply or change handover through another session's mapping. A photo or video that WhatsApp delivers in several qualities is relayed once: OpenWA marks the copies (`hdCopyOf`) from 0.34.0 on Baileys and from 0.41.3 on both engines, and the adapter skips them everywhere.
 
 - **OpenWA** ≥ 0.8.7 — needs Integration SDK v1 (webhook ingress, `ctx.mappings`, the session+chat handover
   gate, `net.allowConfigHosts`), the `conversation.send` media/voice types for outbound attachments, the
@@ -270,10 +270,13 @@ Checked against the OpenWA v0.42.0 worker runtime with isolated services, and in
   they were written. The Chatwoot API cannot change the displayed time: `external_created_at` is stored
   but the dashboard shows only the creation time.
 - **Catalog orders and product cards are labelled from OpenWA 0.23.5.** An order appears as
-  `🛒 Order <id>` followed by the customer's note, a product card as `🛍️ <title> (product <id>)` followed
+  `🛒 Order <id>` followed by the customer's note, else the order's title, a product card as `🛍️ <title> (product <id>)` followed
   by any text sent with it, with the product image attached when the engine delivers one. The order's
-  token is never relayed, and neither is a body that is only the image thumbnail (whatsapp-web.js). On
-  older hosts both arrive as an unlabelled message, as before.
+  token is never relayed, and neither is a body that is only the image thumbnail (whatsapp-web.js up to
+  OpenWA 0.42.0). On older hosts both arrive as an unlabelled message, as before.
+- **A shared location appears as a `📍` line with its name and address, and a link to the map.** From OpenWA
+  0.42.1 the text written with a live location stands below the link. One you sent yourself appears as
+  `📍 Location` alone on whatsapp-web.js up to OpenWA 0.42.0, which gives plugins no coordinates for it.
 - **Polls, contact cards, shared events and button taps carry their text from OpenWA 0.23.2 on the
   Baileys engine.** A poll's question, a shared contact's vCard, an event name and a tapped button's
   label now appear as the Chatwoot message text instead of the `📊 Poll` / `👤 Contact` marker, which

@@ -209,17 +209,21 @@ conversation('a reply that may have gone out is not repeated and does not hold u
 });
 
 conversation('a reply another plugin forbids becomes a dead letter, and the ones after it go out', async (g) => {
+  const refusals = [
+    'Message sending blocked by plugin',
+    'A message:sending handler left the send without its text',
+    'Outbound message blocked: plugin hook payload exceeds maximum nesting depth',
+  ];
   g.on.send = ({ text }) => {
-    if (text === 'one') throw new Error('Message sending blocked by plugin');
+    if (refusals.includes(text!)) throw new Error(text);
   };
-  await g.answer('r1', 'one');
-  await g.answer('r2', 'two');
+  for (const [i, line] of [...refusals, 'the last one'].entries()) await g.answer(`r${i}`, line);
   await g.settle();
-  assert.deepEqual(g.texts(), ['two']);
-  assert.deepEqual(g.logs, ['Rocket.Chat agent reply in room room-1 is now a dead letter: Message sending blocked by plugin']);
+  assert.deepEqual(g.texts(), ['the last one']);
+  assert.deepEqual(g.logs, refusals.map((why) => `Rocket.Chat agent reply in room room-1 is now a dead letter: ${why}`));
   const health = await g.plugin.healthCheck();
   assert.equal(health.healthy, false);
-  assert.match(health.message, /1 dead letter/);
+  assert.match(health.message, /3 dead letter/);
 });
 
 conversation('a reply that this contact can never get becomes a dead letter, and the ones after it go out', async (g) => {

@@ -151,14 +151,14 @@ export default class AIResponder implements IPlugin {
     // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
     // both engines from 0.41.3); it must not draw a second model call.
     if (m.fromMe || m.isForwarded || m.hdCopyOf || !body.trim() || !m.chatId || !m.id) return pass;
-    // A contact card carries its vCard in the body, a poll its question, and from 0.23.5 a Baileys order
-    // its note and a product card its title: text nobody typed at this bot, and a vCard would send a
-    // contact's details to the provider. 'unknown' stays admitted, since a tapped button or list reply
+    // A contact card carries its vCard in the body, a poll its question, and an order its note and a product card
+    // its title (Baileys from 0.23.5, whatsapp-web.js from 0.42.1): text nobody typed at this bot, and a vCard
+    // would send a contact's details to the provider. 'unknown' stays admitted, since a tapped button or list reply
     // arrives that way before host 0.23.7, and 'text' is not allowlisted, since media captions arrive
     // under their own media type.
     if (m.type === 'contact' || m.type === 'poll' || m.type === 'order' || m.type === 'product') return pass;
-    // On whatsapp-web.js a shared location's body is its base64 map thumbnail (Baileys leaves it empty), so
-    // it would reach the provider as a block of image data and draw a meaningless answer.
+    // On whatsapp-web.js a shared location's body is its base64 map thumbnail unless it carries a text, so it
+    // would reach the provider as a block of image data and draw a meaningless answer.
     if (m.type === 'location') return pass;
 
     // Re-parse per event so a per-session config override (resolved by the host for this hook fire) is

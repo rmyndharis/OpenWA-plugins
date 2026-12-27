@@ -6,6 +6,19 @@ All notable changes to the Chatwoot Adapter plugin are documented here. The form
 
 ## [Unreleased]
 
+## [0.9.34] - 2026-12-28
+
+### Fixed
+
+- Show the text written with a live location, which OpenWA delivers from `0.42.1`, below the link to the map.
+- Show the address of a shared place once on whatsapp-web.js. It appeared twice.
+- Show an agent reply as failed, with the reason, when OpenWA refused it because the session was stopped at that moment, another plugin made it unusable or too many pictures were being converted. Chatwoot showed it as sent.
+- Leave out the bytes of a picture that whatsapp-web.js up to OpenWA `0.42.0` can deliver as the text of a message without a file. They were posted as its text.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.9.33] - 2026-12-25
 
 ### Changed

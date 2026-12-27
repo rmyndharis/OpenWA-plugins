@@ -326,8 +326,8 @@ async function sendOwed(
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
         if (!sendOutcomeUnknown(e) && !NO_SUCH_CONTACT.test(why)) {
-          // These two concern the one message; any other refusal holds for all of the session.
-          if (!/^(?:Message sending|Daily allowance) /.test(why)) refusing.add(sessionId);
+          // These concern the one message; any other refusal holds for all of the session.
+          if (!/^(?:Message sending|Outbound message|A message:sending handler|Daily allowance) /.test(why)) refusing.add(sessionId);
           return;
         }
         // It may have arrived, or this contact can get none: not again.
@@ -392,15 +392,15 @@ export default class HttpActionPlugin implements IPlugin {
       if (!typedText(msg).trim()) return { continue: true };
       if (!msg.chatId || !msg.id) return { continue: true };
       // Since host 0.23.2 a poll arrives with its question as the body and a contact card with its
-      // vCard, and from 0.23.5 a Baileys 'order' carries the order note (else its title) and a
-      // 'product' the product card text (else the product title), so a non-empty body no longer means
-      // someone typed a command. This plugin performs real writes against the operator's backend, so
-      // an accidental trigger is the most expensive one in the catalog: a poll titled with a
+      // vCard, and an 'order' carries the order note (else its title) and a 'product' the product card text
+      // (else the product title), on Baileys from 0.23.5 and on whatsapp-web.js from 0.42.1, so a non-empty
+      // body no longer means someone typed a command. This plugin performs real writes against the operator's
+      // backend, so an accidental trigger is the most expensive one in the catalog: a poll titled with a
       // configured prefix would fire a GET or POST and claim the message. 'unknown' stays admitted:
       // older hosts deliver a tapped business button or list reply there ('text' from 0.23.6 on Baileys
-      // and 0.23.7 on whatsapp-web.js), and that is a legitimate way to invoke an action. On Baileys a
-      // whole-catalog share and a calendar event are 'unknown' too, with the title as the body, and
-      // cannot be told apart from a button reply by type.
+      // and 0.23.7 on whatsapp-web.js), and that is a legitimate way to invoke an action. A calendar event
+      // and, on Baileys, a whole-catalog share are 'unknown' too, with the title as the body, and so is from
+      // 0.42.1 an invite to a group or a channel, with its text. None can be told from a button reply by type.
       // A copy of the same photo or video in another quality repeats the caption, and would run the action again.
       if (msg.isForwarded || msg.hdCopyOf) return { continue: true };
       if (

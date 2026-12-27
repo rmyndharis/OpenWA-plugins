@@ -8,6 +8,17 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.1.32] - 2026-12-28
+
+### Fixed
+
+- Keep the contact's place in the menu when OpenWA refused the reply because the session was stopped at that moment or another plugin made it unusable. Their next answer was matched against a menu they never got.
+- Ignore the bytes of a picture that whatsapp-web.js up to OpenWA `0.42.0` can deliver as the text of a message without a file. They were taken for a choice.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [1.1.31] - 2026-12-25
 
 ### Changed

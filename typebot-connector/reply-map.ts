@@ -66,10 +66,10 @@ export function mapReply(awaiting: Awaiting, msg: IncomingMessage): ReplyIntent 
   }
 
   // Since host 0.23.2 a shared contact card arrives with its full vCard as the body and a poll with its
-  // question, and from 0.23.5 a Baileys order carries its note or title and a product card its text or
-  // the product title, so `text` is no longer proof the contact typed an answer. Submitting any of the
-  // four advances the flow with garbage, and a bare in-range digit (a street number, a pack size) would
-  // silently select a numbered choice. Prompt instead and leave the step where it is. Deliberately after
+  // question, and an order carries its note or title and a product card its text or the product title (Baileys
+  // from 0.23.5, whatsapp-web.js from 0.42.1), so `text` is no longer proof the contact typed an answer.
+  // Submitting any of the four advances the flow with garbage, and a bare in-range digit (a street number, a pack
+  // size) would silently select a numbered choice. Prompt instead and leave the step where it is. Deliberately after
   // the file branch above, so sharing a card at a file step still gets that step's own wording.
   // An empty body without an accepted upload is no answer, but Typebot accepts empty text and advances.
   if (card || !text) {

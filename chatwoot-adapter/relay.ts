@@ -66,9 +66,12 @@ export function lockChat<T>(
   });
 }
 
-// On whatsapp-web.js the body of an order or product can be its base64 JPEG thumbnail rather than text, the
-// way a location's body is its map thumbnail: one unbroken run of base64, never something a person typed.
+// On whatsapp-web.js the body of a location without a text is its map as a base64 JPEG, and up to OpenWA 0.42.0 that of
+// an order or product can be its picture: one unbroken run of base64, never something a person typed.
 const IMAGE_DATA = /^(?:\/9j\/|iVBORw0KGgo)\S*$|^[A-Za-z0-9+/]{200,}={0,2}$/;
+
+// The start of a base64 JPEG or PNG, and nothing after it that is not base64.
+const PICTURE = /^(?:\/9j\/|iVBORw0KGgo)[\w+/]*=*$/;
 
 // A catalog order or a shared product card: a marker line an agent can tell apart from typed text, then the
 // text the message carried. Never the order token, a single-order credential. Undefined for every other
@@ -89,16 +92,13 @@ function commerceText(msg: IncomingMessage): string | undefined {
   return text && !body ? `💬 ${msg.type}` : undefined;
 }
 
-// The text a message carries.
+// The text a message carries. On whatsapp-web.js a picture can stand in its place: the map of a location, and up to
+// OpenWA 0.42.0 the preview of a photo, a video or a business message it holds no file of.
 function textOf(msg: IncomingMessage): string {
   const commerce = commerceText(msg);
   if (commerce !== undefined) return commerce;
-  // On whatsapp-web.js own-send (`message:sent`), a location carries no `location` block and puts its
-  // base64 JPEG map thumbnail in `body`. Fall back to the location placeholder instead of posting base64.
-  if (msg.type === 'location' && !msg.location && msg.body && IMAGE_DATA.test(msg.body.trim())) {
-    return '';
-  }
-  return msg.body ?? '';
+  const text = msg.body ?? '';
+  return msg.type !== 'text' && PICTURE.test(text.trim()) ? '' : text;
 }
 
 // Many people write in a group, so each message names its sender. The account itself has no name on a message the
@@ -112,7 +112,8 @@ function prefixSender(msg: IncomingMessage, text: string): string {
 // agent can open (the message's own url, else a maps query).
 function locationText(loc: NonNullable<IncomingMessage['location']>): string {
   const link = loc.url || `https://maps.google.com/?q=${loc.latitude},${loc.longitude}`;
-  const label = [loc.description, loc.address].filter(Boolean).join(' — ');
+  // On whatsapp-web.js the description is the name and the address, a line each.
+  const label = [...new Set([...(loc.description ?? '').split('\n'), loc.address])].filter(Boolean).join(' — ');
   return label ? `📍 ${label}\n${link}` : `📍 ${link}`;
 }
 
@@ -147,11 +148,10 @@ async function quotedText(deps: InboundDeps, sessionId: string, conversationId: 
 
 // A short stand-in for what a message has no text for, so Chatwoot shows a meaningful line instead of an empty bubble.
 export function placeholderFor(msg: IncomingMessage): string {
-  // Type-based markers first: a media message relayed via `message:sent` (own outbound send) carries NO
-  // media object at all — wwjs' message_create path is not enriched — so `msg.media` is absent and only
-  // `msg.type` distinguishes it. Without a per-type marker a caption-less photo/video/etc would post an
-  // empty Chatwoot bubble (or 422 → drop, since it's already markSeen). Location coords are likewise
-  // absent on that path.
+  // Type-based markers first: an own message on whatsapp-web.js has no media object before OpenWA 0.9.0 and no
+  // coordinates up to 0.42.0, and a failed download leaves none before 0.23.4, so only `msg.type` says what it is.
+  // Without a per-type marker a caption-less photo/video/etc would post an empty Chatwoot bubble (or 422 → drop,
+  // since it's already markSeen).
   if (msg.type === 'voice') return '🎤 Voice message';
   if (msg.type === 'sticker') return '🎨 Sticker';
   if (msg.type === 'location') return '📍 Location';
@@ -165,7 +165,7 @@ export function placeholderFor(msg: IncomingMessage): string {
   // Never return an empty string: this is only reached for a message with no relayable body, and Chatwoot
   // rejects empty content with a 422 — which, since the message is already marked seen, dropped it for good.
   // `call`, `revoked`, `masked` and `unknown` all arrive bodyless, and so does any future host type.
-  return msg.body?.trim() || `💬 ${msg.type || 'Message'}`;
+  return textOf(msg).trim() || `💬 ${msg.type || 'Message'}`;
 }
 
 // Marks a message Chatwoot has. A marker that cannot be stored is only logged: as an error it would post the message again.
@@ -237,7 +237,8 @@ async function postMessage(
   const quote = await quotedText(deps, sessionId, conversationId, msg.quotedMessage);
   let created: { id: number };
   if (msg.type === 'location' && msg.location) {
-    created = await deps.client.postText(conversationId, quote + prefixSender(msg, locationText(msg.location)), post);
+    const text = textOf(msg).trim(); // what was written with a live location, from OpenWA 0.42.1
+    created = await deps.client.postText(conversationId, quote + prefixSender(msg, locationText(msg.location) + (text && `\n${text}`)), post);
   } else if (deps.relayMedia && msg.media?.data && !msg.media.omitted) {
     created = await deps.client.postMedia(
       conversationId,

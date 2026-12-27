@@ -16,11 +16,12 @@ const NOTHING_SENT = new RegExp(
       'Sends are paused\\b',
       'Daily send allowance of \\d',
       'Daily allowance of \\d+ new conversation',
-      'Message sending (?:temporarily )?blocked\\b',
+      '(?:Message sending (?:temporarily )?|Outbound message )blocked\\b',
+      'A message:sending handler (?:left|returned)\\b',
       'capability call rejected: ',
       // no session to send with, or none this plugin may use
       'Plugin \\S+ is not (?:permitted to act on|activated for) session\\b',
-      'Session \\S+ has no active engine\\b',
+      'Session \\S+ (?:has no active engine|is not active|is no longer available)\\b',
       'Session is not connected\\.',
       'WhatsApp Web is reloading its page\\b',
       'The WhatsApp connection closed before the message was sent',
@@ -37,9 +38,11 @@ const NOTHING_SENT = new RegExp(
       'Message \\S+ not found\\b',
       // the file of a media message, which the host fetches and reads before the send
       'Destination address is not allowed',
+      'url must be an absolute http',
       'Media (?:URL|fetch|response|exceeds)\\b',
       'Base64 media exceeds\\b',
       'The picture could not be read as an image\\b',
+      'Image conversion queue is full\\b',
     ].join('|') +
     ')',
 );

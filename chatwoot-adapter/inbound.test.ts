@@ -243,7 +243,7 @@ test('a product card with an image uploads it with the product line as its conte
   assert.equal(content, '🛍️ Sample (product 2)');
 });
 
-// On whatsapp-web.js the body of an order or product can be its base64 JPEG thumbnail, as a location's is.
+// On whatsapp-web.js up to OpenWA 0.42.0 the body of an order or product can be its base64 JPEG thumbnail, as a location's is.
 test('an order or product body that is image data is never relayed as text', async () => {
   const { deps: d, posted } = makeDeps();
   await handleInbound(d, 'sess', 'Engine', {
