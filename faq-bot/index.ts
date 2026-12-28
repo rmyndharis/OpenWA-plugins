@@ -130,13 +130,14 @@ export default class FaqBot implements IPlugin {
     // could actually handle media. chat-flow guards the same way.
     if (m.fromMe || !text.trim() || !m.chatId || !m.id) return false;
     // Since host 0.23.2 a shared contact card arrives with its full vCard as the body and a poll with
-    // its question, and since 0.23.5 a Baileys 'order' carries the order note and a 'product' card the
-    // product title, so a non-empty body no longer means a human typed it. A vCard is free text (name,
-    // org, notes, numbers) and readily matches a `contains` or `regex` rule; with `fallbackReply` set,
+    // its question, and an 'order' carries the order note and a 'product' card the product title (Baileys since
+    // 0.23.5, whatsapp-web.js since 0.42.1), so a non-empty body no longer means a human typed it. A vCard is
+    // free text (name, org, notes, numbers) and readily matches a `contains` or `regex` rule; with `fallbackReply` set,
     // an unmatched card would answer and claim the event. 'unknown' stays admitted: before host 0.23.7 a
     // tapped button or list reply arrives that way, a real answer to a question this bot asked. On newer
-    // hosts it is a shared catalog or calendar event (Baileys) or a prompt with buttons (whatsapp-web.js),
-    // and the type alone does not tell them apart.
+    // hosts it is a calendar event, a shared catalog (Baileys), up to 0.42.0 a prompt with buttons
+    // (whatsapp-web.js) and from 0.42.1 the text of an invite to a group or a channel, and the type alone
+    // does not tell them apart.
     // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
     // both engines from 0.41.3).
     if (m.isForwarded || m.hdCopyOf) return false;

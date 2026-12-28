@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `http-action` |
-| **Version** | 0.2.32 |
-| **Released** | 2026-12-25 |
+| **Version** | 0.2.33 |
+| **Released** | 2026-12-28 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.42.1) |
 | **Keywords** | api, rest, automation, connector, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/http-action](https://github.com/rmyndharis/OpenWA-plugins/tree/main/http-action) |
 <!-- END DETAILS -->
@@ -106,7 +106,7 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 
 ## Compatibility
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. A copy of a photo or video in another quality repeats the caption, so it is skipped where OpenWA marks it (`hdCopyOf`): every copy on both engines from OpenWA 0.41.3, only HD copies on Baileys from 0.34.0. On an older version a command in a caption can run twice when the copy arrives after `cooldownSeconds`. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. From OpenWA 0.37.0 on Baileys, a reply that a reconnect or stop cut short before anything was written no longer reports that it may or may not have been sent, and one whose recipient lookup WhatsApp never answers fails within a minute saying nothing was sent; both give the chat's cooldown slot back like any other reply WhatsApp refused. A copy of a photo or video in another quality repeats the caption, so it is skipped where OpenWA marks it (`hdCopyOf`): every copy on both engines from OpenWA 0.41.3, only HD copies on Baileys from 0.34.0. On an older version a command in a caption can run twice when the copy arrives after `cooldownSeconds`. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, the release that introduced both capabilities it relies on
 (`net.allowConfigHosts` and `conversation:send`). OpenWA 0.32.0 cannot be used: it refuses what a
@@ -114,14 +114,17 @@ plugin calls right after its hook has answered, so no command runs (fixed in 0.3
 apply on the next inbound message (config is re-read per event).
 
 Shared contact cards, polls, catalog orders and shared product cards never trigger an action: from
-OpenWA 0.23.2 contact cards and polls carry text in the message body, and from 0.23.5 so do Baileys
-orders (the order note or title) and product cards (the card text or product title), so a poll titled
-with one of your prefixes would otherwise fire a real request against your backend. Nor does the name of
-a document sent without a caption, which whatsapp-web.js delivers as the body. Tapped business buttons
-and list replies still trigger actions. OpenWA before 0.23.6 (Baileys) and 0.23.7 (whatsapp-web.js)
-delivers them as `unknown`, so that type is not left out, and on Baileys it also holds a whole-catalog
-share and a calendar event, with the title as the body: one titled with one of your prefixes still
-triggers an action.
+OpenWA 0.23.2 contact cards and polls carry text in the message body, and so do orders (the order note or
+title) and product cards (the card text or product title), on Baileys from 0.23.5 and on whatsapp-web.js
+from 0.42.1, so a poll titled with one of your prefixes would otherwise fire a real request against your
+backend. Nor does a shared location, a live one's text included, or the name of a document sent without a
+caption, which whatsapp-web.js delivers as the body.
+
+Tapped business buttons and list replies still trigger actions. OpenWA before 0.23.6 (Baileys) and 0.23.7
+(whatsapp-web.js) delivers them as `unknown`, so that type is not left out. It also holds a calendar event
+and, on Baileys, a whole-catalog share, with the title as the body, and from OpenWA 0.42.1 an invite to a
+group or a channel, with the text written to it: one that starts with one of your prefixes still triggers
+an action.
 
 A `POST` action is not run when its command reaches the plugin more than five minutes after WhatsApp
 accepted it. This happens from OpenWA 0.23.6, when a Baileys session reconnects and receives the

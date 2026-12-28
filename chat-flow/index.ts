@@ -116,9 +116,10 @@ export default class ChatFlow implements IPlugin {
     // from sibling auto-repliers.
     if (!m || m.fromMe || !text.trim() || !m.chatId || !m.id) return { continue: true };
     // The type denylist drops what DOES carry text but was never typed at this menu. Since host 0.23.2
-    // a shared contact card arrives with its full vCard as the body and a poll with its question, and
-    // on Baileys from 0.23.5 an 'order' carries its order note and a 'product' card its product title,
-    // so body alone no longer means "a human typed this". 'unknown' is deliberately admitted: before host
+    // a shared contact card arrives with its full vCard as the body and a poll with its question, and an
+    // 'order' carries its order note and a 'product' card its product title (on Baileys from 0.23.5, on
+    // whatsapp-web.js from 0.42.1), so body alone no longer means "a human typed this". A 'location' has its map
+    // picture there on whatsapp-web.js. 'unknown' is deliberately admitted: before host
     // 0.23.7 a tapped button or list reply arrives that way, and it is exactly what this plugin wants.
     // A second copy of a photo or video repeats the caption and carries `hdCopyOf` (Baileys from host 0.34.0,
     // both engines from 0.41.3); it must not advance the menu twice.

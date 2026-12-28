@@ -8,6 +8,17 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [1.3.31] - 2026-12-28
+
+### Fixed
+
+- Post the introduction with the next message, and answer the next help command, when OpenWA refused them because the session was stopped at that moment or another plugin made them unusable.
+- Ignore the bytes of a picture that whatsapp-web.js up to OpenWA `0.42.0` can deliver as the text of a message without a file. They were translated.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [1.3.30] - 2026-12-25
 
 ### Changed

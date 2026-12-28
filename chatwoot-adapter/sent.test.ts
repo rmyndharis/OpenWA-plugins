@@ -121,7 +121,7 @@ test('a caption-less own media send (no media object in the message:sent payload
   const { deps: d, posted } = deps({
     store: { getByChat: async () => ({ conversationId: 55, contactId: 9, sourceId: 'src', name: 'x' }) },
   });
-  // The real wwjs message:sent shape for a phone photo without a caption: type only, no media, no body.
+  // The wwjs message:sent shape of a phone photo without a caption before OpenWA 0.9.0: type only, no media, no body.
   const photo = { ...own, id: 'o9', body: '', type: 'image' } as IncomingMessage;
   await handleSent(d, 'sess', 'Engine', photo);
   assert.deepEqual(posted, [{ id: 55, c: '📷 Photo', type: 'outgoing' }]);

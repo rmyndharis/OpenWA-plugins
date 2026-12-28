@@ -8,6 +8,17 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-12-28
+
+### Fixed
+
+- Give the cooldown back when OpenWA refused a reply because the session was stopped at that moment or another plugin made it unusable. The chat got no answer until the cooldown was over.
+- Ignore the bytes of a picture that whatsapp-web.js up to OpenWA `0.42.0` can deliver as the text of a message without a file. They were taken for a question.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.2.34] - 2026-12-25
 
 ### Changed

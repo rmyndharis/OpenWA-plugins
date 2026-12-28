@@ -21,7 +21,7 @@ const SENDS_PER_SESSION = 8;
 // Refusals that a later attempt would meet again, those of a file included. The part is left out, or the chat would
 // stay stuck behind it.
 const FINAL =
-  /^(?:Message sending blocked by plugin|WhatsApp reports recipient |Recipient |\S+ (?:names no WhatsApp account|is not an id )|Destination address |Media |Base64 media |The picture )/;
+  /^(?:(?:Message sending|Outbound message) blocked\b|A message:sending handler |WhatsApp reports recipient |Recipient |\S+ (?:names no WhatsApp account|is not an id )|Destination address |url must be |Media |Base64 media |The picture )/;
 const QUOTE_GONE = /^Message \S+ not found/;
 
 /**

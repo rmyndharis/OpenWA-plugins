@@ -442,11 +442,14 @@ withClock('a part that may have gone out is not repeated, and one the gateway wi
   for (const text of [
     "capability 'conversation.send' timed out after 120000ms",
     'Message sending blocked by plugin',
+    'A message:sending handler left the send without its text',
+    'Outbound message blocked: plugin hook payload exceeds maximum nesting depth',
     'WhatsApp reports recipient 6281@c.us is not registered',
     'Recipient 6281@c.us is not a valid WhatsApp id',
     '6281@c.us names no WhatsApp account: write the number starting with its country code',
     // the file of a bubble
     'Destination address is not allowed',
+    'url must be an absolute http(s) URL',
     'Media fetch failed with status 404',
     'Media exceeds the 52428800-byte limit',
     'The picture could not be read as an image (SVG is not accepted): unsupported',

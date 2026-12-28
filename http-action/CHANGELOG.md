@@ -5,6 +5,16 @@ and the top entry's version must match `manifest.json`.
 
 ## [Unreleased]
 
+## [0.2.33] - 2026-12-28
+
+### Fixed
+
+- Send the reply to a `POST` later also when OpenWA refused it because the session was stopped at that moment or another plugin made it unusable. The contact heard nothing.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.2.32] - 2026-12-25
 
 ### Changed

@@ -1128,8 +1128,13 @@ test('a saved reply that may have gone out, or has nobody to go to, is not sent 
 test('a reply refused for its own chat does not hold up the others', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
   let quiet = true;
-  const p = await runPlugin((env) => (quiet ? QUIET : env.chatId === 'vetoed' ? 'Message sending blocked by plugin' : undefined));
-  for (let i = 0; i < 8; i++) await p.command({ ...msg('buat X', `m${i}`), chatId: i % 2 ? 'vetoed' : `c${i}` });
+  const refusals = [
+    'Message sending blocked by plugin',
+    'A message:sending handler left the send without its text',
+    'Outbound message blocked: plugin hook payload exceeds maximum nesting depth',
+  ];
+  const p = await runPlugin((env) => (quiet ? QUIET : refusals.find((why) => why === env.chatId)));
+  for (let i = 0; i < 8; i++) await p.command({ ...msg('buat X', `m${i}`), chatId: i % 2 ? refusals[(i - 1) / 2] ?? 'c7' : `c${i}` });
   const before = p.tried.length;
   t.mock.timers.tick(TEN_MINUTES);
   await p.settle();
@@ -1137,7 +1142,7 @@ test('a reply refused for its own chat does not hold up the others', async (t) =
   quiet = false;
   t.mock.timers.tick(TEN_MINUTES);
   await p.settle();
-  assert.deepEqual(p.sent.map((s) => s.chatId).sort(), ['c0', 'c2', 'c4', 'c6']);
+  assert.deepEqual(p.sent.map((s) => s.chatId).sort(), ['c0', 'c2', 'c4', 'c6', 'c7']);
   await p.plugin.onDisable();
 });
 

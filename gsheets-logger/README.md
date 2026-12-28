@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `gsheets-logger` |
-| **Version** | 0.3.32 |
-| **Released** | 2026-12-25 |
+| **Version** | 0.3.33 |
+| **Released** | 2026-12-28 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.7.0 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.7.0 (tested 0.42.1) |
 | **Keywords** | google-sheets, logging, audit, crm, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/gsheets-logger](https://github.com/rmyndharis/OpenWA-plugins/tree/main/gsheets-logger) |
 <!-- END DETAILS -->
@@ -77,6 +77,8 @@ versions before 0.3.31 both hold the group.
 
 `message:ack` rows fill the `messageId` and `ackStatus` columns and require OpenWA ≥ v0.6.1 (older
 builds never emitted the hook).
+
+The place of a shared location is not logged. Its `body` holds the text written with it, if any.
 
 What OpenWA hands to no plugin has no row: a send it refuses before it tries, in quiet hours or over a
 sending cap, and, with `STORE_EPHEMERAL_MESSAGES=false` on the gateway, every incoming message of a chat
@@ -233,7 +235,7 @@ The target tab must exist, **with a header row of your choosing** — the plugin
 
 ## Compatibility
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services. When the spreadsheet or the service account changes, rows the previous one did not take are stored for it before the new one is used. If that store fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. Every event is recorded unfiltered, also the copies WhatsApp delivers of a photo or video in HD, in another encoding or in the original quality (`hdCopyOf`, set for HD on Baileys from OpenWA 0.34.0 and for every kind on both engines from 0.41.3): each copy has a row of its own, and no column marks it. On OpenWA 0.34.0+ a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services. When the spreadsheet or the service account changes, rows the previous one did not take are stored for it before the new one is used. If that store fails, the plugin logs the error, retains the rows and keeps the previous client so a later retry can deliver to the original destination. Every event is recorded unfiltered, also the copies WhatsApp delivers of a photo or video in HD, in another encoding or in the original quality (`hdCopyOf`, set for HD on Baileys from OpenWA 0.34.0 and for every kind on both engines from 0.41.3): each copy has a row of its own, and no column marks it. On OpenWA 0.34.0+ a `send-album` failure before any photo starts logs with `type` set to `album`. From OpenWA 0.36.0, a `message:failed` row carries the chat id as the host files it (trimmed, lower-cased, without a `:` or `.0` suffix) instead of as the request wrote it.
 
 External plugins run **sandboxed in a worker thread** (since OpenWA **v0.6.0**). Requires OpenWA
 **≥ 0.7.0** — all outbound HTTP (OAuth token + Sheets append) goes through the host-proxied,
@@ -251,15 +253,25 @@ capabilities are version-dependent:
   an empty `body`). The answer to a native-flow prompt logs as `unknown` on whatsapp-web.js up to
   OpenWA 0.41.4, with its text in `body`.
 - **Orders and product cards log as `order` and `product` from OpenWA ≥ 0.23.5** on both engines, where
-  they logged as `unknown` before. On Baileys, `body` now carries the order note (else its title) or the
-  product card text (else the product title) instead of an empty string. A share of the whole catalog
-  still logs as `unknown`, with the catalog title in `body` on Baileys.
+  they logged as `unknown` before. `body` then carries the order note (else its title) or the product card
+  text (else the product title) on Baileys, and from OpenWA 0.42.1 on whatsapp-web.js too, which gave only
+  the text of a product card. A share of the whole catalog still logs as `unknown`, with the catalog title
+  in `body` on Baileys.
+- **More messages log their text from OpenWA ≥ 0.42.1.** On both engines the text written with a live
+  location or with an invite to a group or a channel is in `body`; the invite logs as `unknown`. On
+  whatsapp-web.js a business message with buttons or rows logs as `text` with the text above them, where it
+  was `unknown` and often had none, and a photo, video or document OpenWA has no file of keeps its caption.
+  On Baileys a photo or video that disappears after a day logs as `image` or `video` with its caption, where
+  it was `unknown`, and a post the account makes in a channel on its phone as `message:sent`, where it was
+  `message:received`.
 - **`message:ack` rows** require OpenWA **≥ v0.6.1** (#427). On v0.6.0 the hook was declared but never
   fired, so ack rows are absent. From OpenWA **0.27.0**, `message:ack` fires only for outbound messages
   (and on Baileys drops receipts whose chat does not match the stored message's chat), matching the
   `out` direction this plugin writes on `message:ack` rows. From OpenWA **0.28.0**, Baileys also emits
   `delivered` and `read` for outbound group messages once every group member has received or read the
-  message (status broadcast posts remain at `sent`).
+  message (status broadcast posts remain at `sent`). From OpenWA **0.42.1** an ack row comes after the
+  `message:sent` row of its message, and on Baileys none falls back to a lower status or stems from
+  another device of the account itself.
 - **Bulk voice-note failure rows** log `type` as `voice` from OpenWA **0.27.0** (matching single voice
   sends); earlier hosts reported bulk `audio` items with `ptt: true` as `audio` on `message:failed`.
 - **`whatsapp-web.js` system notices** (`E2E_NOTIFICATION`, `NOTIFICATION_TEMPLATE`, `NOTIFICATION`,

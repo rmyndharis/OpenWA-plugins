@@ -8,6 +8,16 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.3.33] - 2026-12-28
+
+### Fixed
+
+- Leave `body` empty where whatsapp-web.js delivers the bytes of a picture as the text: the map of a shared location and, up to OpenWA `0.42.0`, the preview of a message without a file.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.3.32] - 2026-12-25
 
 ### Changed

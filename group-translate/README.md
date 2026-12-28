@@ -14,13 +14,13 @@
 | Field | Value |
 | ----- | ----- |
 | **Identifier** | `group-translate` |
-| **Version** | 1.3.30 |
-| **Released** | 2026-12-25 |
+| **Version** | 1.3.31 |
+| **Released** | 2026-12-28 |
 | **Status** | stable |
 | **Author** | Yudhi Armyndharis |
 | **License** | MIT |
 | **Type** | `extension` |
-| **Requires OpenWA** | ≥ 0.8.0 (tested 0.42.0) |
+| **Requires OpenWA** | ≥ 0.8.0 (tested 0.42.1) |
 | **Keywords** | translation, libretranslate, i18n, groups, whatsapp, openwa |
 | **Repository** | [OpenWA-plugins/group-translate](https://github.com/rmyndharis/OpenWA-plugins/tree/main/group-translate) |
 <!-- END DETAILS -->
@@ -126,7 +126,7 @@ Then, in the group, an admin runs `/tr on`. Or install the packaged `.zip` from
 
 ## Compatibility
 
-Checked against the OpenWA v0.42.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A copy of a photo or video that was already handed over (`hdCopyOf`: HD copies on Baileys from OpenWA 0.34.0, every kind of copy on both engines from 0.41.3) is skipped, so a caption is neither translated twice nor counted twice for language learning. From OpenWA 0.39.0 a plugin may have 8 `net.fetch` calls open at a time (within a global pool of 16): further calls wait their turn, and one the host still refuses is made again without counting against the LibreTranslate circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
+Checked against the OpenWA v0.42.1 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. A copy of a photo or video that was already handed over (`hdCopyOf`: HD copies on Baileys from OpenWA 0.34.0, every kind of copy on both engines from 0.41.3) is skipped, so a caption is neither translated twice nor counted twice for language learning. From OpenWA 0.39.0 a plugin may have 8 `net.fetch` calls open at a time (within a global pool of 16): further calls wait their turn, and one the host still refuses is made again without counting against the LibreTranslate circuit breaker. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
 Targets OpenWA **≥ 0.8.0**, the release that introduced `net.allowConfigHosts`. Outbound HTTP itself
 uses the v0.7 `ctx.net.fetch` capability, but on a 0.7.x host only the shipped loopback entries are
@@ -146,10 +146,14 @@ machine-translated card into the group, and let language detection pin the sende
 vCard field names. Poll questions are translated normally.
 
 Catalog orders and shared product cards are never translated either. From OpenWA 0.23.5 they arrive
-typed `order` and `product` on both engines, and on Baileys they now carry the order note or the
-product title as the body. Earlier hosts deliver both as `unknown`, which the plugin cannot tell apart
+typed `order` and `product` on both engines, with the order note or the product title as the body (on
+whatsapp-web.js from 0.42.1). Earlier hosts deliver both as `unknown`, which the plugin cannot tell apart
 from other messages. On Baileys a share of a whole catalog still arrives as `unknown` with the catalog
-title as its body, and is translated like any other text.
+title as its body, and is translated like any other text. So is, from OpenWA 0.42.1, the text written with
+an invite to a group or a channel.
+
+A shared location is never translated, nor is the text written with a live one, which OpenWA delivers from
+0.42.1.
 
 Messages delivered late are not acted on. From OpenWA 0.23.6 a Baileys session delivers, after it
 reconnects, the messages WhatsApp queued while it was disconnected. A message that reaches the plugin

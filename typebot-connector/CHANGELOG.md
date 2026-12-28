@@ -6,6 +6,17 @@ All notable changes to the Typebot Connector plugin are documented here. The for
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-28
+
+### Fixed
+
+- Send a part of a turn later when OpenWA is converting too many pictures at once or the session was stopped at that moment. It was left out.
+- Ignore the bytes of a picture that whatsapp-web.js up to OpenWA `0.42.0` can deliver as the text of a message without a file. They were recorded as the contact's answer.
+
+### Changed
+
+- Verify compatibility with OpenWA `0.42.1` and bump `testedOpenWAVersion`.
+
 ## [0.3.22] - 2026-12-25
 
 ### Changed

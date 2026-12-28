@@ -13,7 +13,7 @@ const STOP_MS = 8000;
 // Refusals that a later try would meet again. The reply becomes a dead letter at once, or it would hold back the
 // ones after it.
 const FINAL =
-  /^(?:Message sending blocked by plugin|WhatsApp reports recipient |Recipient |\S+ (?:names no WhatsApp account|is not an id ))/;
+  /^(?:(?:Message sending|Outbound message) blocked\b|A message:sending handler |WhatsApp reports recipient |Recipient |\S+ (?:names no WhatsApp account|is not an id ))/;
 
 // Before OpenWA 0.41.4 a read that failed answers null like a missing key, and here the key always exists.
 const UNREAD = new Error('Rocket.Chat state could not be read');

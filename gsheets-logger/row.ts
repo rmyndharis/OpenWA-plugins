@@ -74,6 +74,10 @@ function strText(value: unknown): string {
   return cap(/^[^\d.]/.test(rest) || /[(&!]/.test(rest) ? `'${s}` : s);
 }
 
+// The body of a location on whatsapp-web.js is its map unless it carries a text, and up to OpenWA 0.42.0 that of some
+// other kinds can be a preview picture too: a base64 JPEG or PNG, nothing anybody wrote.
+const PICTURE = /^(\/9j\/|iVBORw0KGgo)[\w+/]*=*$/;
+
 export function buildRow(ctx: HookContext): string[] {
   const event = ctx.event;
   const handledAt = new Date(ctx.timestamp ?? Date.now());
@@ -105,6 +109,7 @@ export function buildRow(ctx: HookContext): string[] {
   // make toISOString throw and lose the row).
   const sent = new Date((m.timestamp ?? 0) * 1000);
   const sentAt = (sent.getTime() > 0 ? sent : handledAt).toISOString();
+  const text = m.type !== 'text' && PICTURE.test(m.body ?? '') ? '' : m.body;
   return [sentAt, sessionId, event, direction, strId(m.chatId), strId(sender), strId(m.to),
-          strText(senderName), strId(m.isGroup), strId(m.type), strText(m.body), strId(m.id), '', ''];
+          strText(senderName), strId(m.isGroup), strId(m.type), strText(text), strId(m.id), '', ''];
 }
